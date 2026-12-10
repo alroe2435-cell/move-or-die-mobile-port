@@ -25,10 +25,14 @@ jobs:
         run: |
           mkdir -p download extracted decrypted wine_game
           gh release download Fun -R ${{ github.repository }} -D download
+          ls -la download/
           7z x download/src+engine -oextracted -y
-          7z x download/dlls.zip -owine_game -y || true
+          for z in download/*.zip download/*.7z; do
+            [ -f "$z" ] && 7z x "$z" -owine_game -y || true
+          done
           cp download/*.dll download/*.exe wine_game/ 2>/dev/null || true
           find wine_game -mindepth 2 -type f \( -name "*.dll" -o -name "*.exe" \) -exec cp -n {} wine_game/ \;
+          ls -la wine_game/*.dll
           cp -r extracted/* wine_game/
 
       - name: Decrypt All 287 Files via Native Engine
@@ -67,7 +71,7 @@ jobs:
           end
           EOF
 
-          xvfb-run -a wine wine_game/love.exe wine_game 2>&1 | tail -n 15 || true
+          (cd wine_game && xvfb-run -a wine love.exe .) 2>&1 | tail -n 15 || true
           find /home/runner -path "*/mod_dump/dumped/*" -type f | while read f; do
               rel="${f#*/mod_dump/dumped/}"
               mkdir -p "decrypted/$(dirname "$rel")"
