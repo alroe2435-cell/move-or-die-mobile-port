@@ -23,19 +23,18 @@ jobs:
           mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
 
-      - name: Inspect Love Engine Binaries
+      - name: Find Real EL Loader
         run: |
           python3 -c '
-          import glob, re
+          import re
 
-          for path in glob.glob("download/*"):
-              if path.endswith((".dll", ".exe")) and "MoveOrDie" not in path:
-                  print("=== Scanning:", path, "===")
-                  with open(path, "rb") as f:
-                      data = f.read()
-                  strings = re.findall(b"[ -~]{4,}", data)
-                  for i, s in enumerate(strings):
-                      if b".el" in s.lower() or b"el_" in s.lower() or b"decrypt" in s.lower():
-                          context = [x.decode("ascii", errors="ignore") for x in strings[max(0, i-3):min(len(strings), i+6)]]
-                          print("MATCH:", " | ".join(context))
+          with open("download/liblove.dll", "rb") as f:
+              data = f.read()
+
+          strings = re.findall(b"[ -~]{4,}", data)
+          for i, s in enumerate(strings):
+              low = s.lower()
+              if (b".el" in low or b"decrypt" in low or b"encrypted" in low or b"cipher" in low or b"aes" in low) and not s.startswith((b"GL_", b"WGL_", b"gl")):
+                  context = [x.decode("ascii", errors="ignore") for x in strings[max(0, i-4):min(len(strings), i+6)]]
+                  print("REAL_MATCH:", " | ".join(context))
           '
