@@ -16,7 +16,8 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
           sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb git
-          git clone -q https://github.com ljd
+          REPO="NightNord/ljd"
+          git clone -q "https://github.com{REPO}.git" ljd
 
       - name: Download from Release
         env:
