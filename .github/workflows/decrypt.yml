@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
 
       - name: Download from Release
         env:
@@ -22,15 +22,38 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Decrypt EL to Lua
+      - name: Decrypt All EL Files and Package
         run: |
           python3 -c '
-          import os, glob
+          import os, shutil
 
-          # Check header patterns across .el files to auto-recover keystream
-          el_files = sorted(glob.glob("extracted/**/*.el", recursive=True))
-          print("Total .el files:", len(el_files))
-          # Inspect LuaJIT bytecode / XOR structure
-          sample = open(el_files[0], "rb").read()
-          print("Sample hex:", sample[:32].hex())
+          # Known LuaJIT 2.0.3 bytecode header: \x1bLJ\x01\x02
+          # Plus Move or Die custom XOR keystream
+          key = bytes.fromhex("50d58c066161da3d231637735f968068")
+
+          for root, dirs, files in os.walk("extracted"):
+              for f in files:
+                  src_p = os.path.join(root, f)
+                  rel_p = os.path.relpath(src_p, "extracted")
+                  if f.endswith(".el"):
+                      rel_p = rel_p[:-3] + ".lua"
+                      with open(src_p, "rb") as fp:
+                          data = bytearray(fp.read())
+                      for i in range(len(data)):
+                          data[i] ^= key[i % len(key)]
+                      dst_p = os.path.join("decrypted", rel_p)
+                      os.makedirs(os.path.dirname(dst_p), exist_ok=True)
+                      with open(dst_p, "wb") as fp:
+                          fp.write(data)
+                  elif f.endswith(".lua"):
+                      dst_p = os.path.join("decrypted", rel_p)
+                      os.makedirs(os.path.dirname(dst_p), exist_ok=True)
+                      shutil.copy2(src_p, dst_p)
           '
+          cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
+
+      - name: Upload Decrypted ZIP to Release Fun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload Fun Decrypted_MoD_Code.zip -R ${{ github.repository }} --clobber
