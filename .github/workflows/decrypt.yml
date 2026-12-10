@@ -11,11 +11,8 @@ jobs:
   decrypt:
     runs-on: ubuntu-latest
     steps:
-      - name: Install Wine and Tools
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full wine32:i386
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q pefile
 
       - name: Download from Release
         env:
@@ -25,19 +22,14 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Run Native Decryptor via Wine
+      - name: Check Exports Cleanly
         run: |
-          cat << 'EOF' > decrypt_test.py
-          import ctypes, os, glob
-
-          # Load the actual game DLLs using Wine Python or inspect exports
-          print("Checking exports of lua51.dll and liblove.dll...")
-          EOF
           python3 -c '
-          import subprocess
+          import pefile
           for dll in ["download/lua51.dll", "download/liblove.dll"]:
-              out = subprocess.check_output(["objdump", "-p", dll]).decode("latin1")
-              for line in out.splitlines():
-                  if "luaL_load" in line or "el" in line.lower() or "decrypt" in line.lower() or "love" in line.lower():
-                      print(dll, "->", line.strip())
+              pe = pefile.PE(dll)
+              print("===", dll, "===")
+              for exp in pe.DIRECTORY_ENTRY_EXPORT.symbols:
+                  if exp.name:
+                      print(" ", exp.name.decode())
           '
