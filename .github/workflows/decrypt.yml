@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q luajit-decompiler
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
 
       - name: Download from Release
         env:
@@ -22,12 +22,11 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Decrypt All EL Files
+      - name: Package Code Files
         run: |
           python3 -c '
-          import os, glob, shutil
+          import os, shutil
 
-          # Copy only code files (.el and .lua) so the zip is tiny (under 5MB)
           for root, dirs, files in os.walk("extracted"):
               for f in files:
                   if f.endswith((".el", ".lua")):
