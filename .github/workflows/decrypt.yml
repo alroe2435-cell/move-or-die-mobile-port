@@ -2,8 +2,6 @@ name: Decrypt Move or Die EL files
 
 on:
   push:
-  release:
-    types: [published, edited]
   workflow_dispatch:
 
 permissions:
@@ -14,22 +12,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip && pip install -q pefile
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip && pip install -q pefile unicorn
 
       - name: Download from Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download
+          mkdir -p download extracted
           gh release download Fun -R ${{ github.repository }} -D download
+          7z x download/src+engine -oextracted -y
 
-      - name: Summarize Crypto Ops
+      - name: Inspect 0x10281fd0 & Test Decrypt
         run: |
-          python3 -c '
-          import subprocess, re, pefile
-
-          out = subprocess.check_output(["objdump", "-d", "-M", "intel", "--start-address=0x10281e90", "--stop-address=0x10282150", "download/liblove.dll"]).decode("latin1")
-          for line in out.splitlines():
-              if any(op in line for op in ["xor", "pxor", "rol", "ror", "shl", "shr", "call", "0x104"]):
-                  print(line.strip())
-          '
+          objdump -d -M intel --start-address=0x10281ef0 --stop-address=0x10282060 download/liblove.dll
