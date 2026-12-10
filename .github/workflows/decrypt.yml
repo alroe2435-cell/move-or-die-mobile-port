@@ -13,8 +13,8 @@ jobs:
   decrypt:
     runs-on: ubuntu-latest
     steps:
-      - name: Install 7zip
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils
 
       - name: Download from Release
         env:
@@ -22,19 +22,23 @@ jobs:
         run: |
           mkdir -p download extracted
           gh release download Fun -R ${{ github.repository }} -D download
-          7z x download/* -oextracted -y
+          7z x download/src+engine -oextracted -y
 
-      - name: Inspect and Test Decrypt
+      - name: Extract Key and Inspect Binary
         run: |
           python3 -c '
-          import glob
+          import os, re
 
-          files = glob.glob("extracted/**/*.el", recursive=True)
-          print(f"Found {len(files)} .el files")
-          if files:
-              sample = files[0]
-              with open(sample, "rb") as f:
-                  data = f.read(64)
-              print("Sample file:", sample)
-              print("First 64 bytes hex:", data.hex())
+          exe_path = "download/MoveOrDie.exe"
+          if not os.path.exists(exe_path):
+              print("MoveOrDie.exe not found in release yet!")
+              exit(1)
+
+          with open(exe_path, "rb") as f:
+              data = f.read()
+
+          strings = re.findall(b"[ -~]{6,}", data)
+          for s in strings:
+              if any(k in s.lower() for k in [b".el", b"decrypt", b"cipher", b"aes", b"key", b"love"]):
+                  print(s.decode("ascii", errors="ignore"))
           '
