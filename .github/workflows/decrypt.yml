@@ -12,7 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q pefile unicorn
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full wine32:i386 python3-pip
+          pip install -q pefile
 
       - name: Download from Release
         env:
@@ -22,15 +26,15 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Inspect IAT Target and Build Ready 11.5 ZIP
+      - name: Build Complete 11.5 Compatible Package
         run: |
           python3 -c '
-          import pefile
-          pe = pefile.PE("download/liblove.dll")
-          for entry in pe.DIRECTORY_ENTRY_IMPORT:
-              for imp in entry.imports:
-                  if imp.address == 0x104268ec:
-                      print("0x103c0490 calls:", entry.dll.decode(), imp.name.decode())
+          import subprocess, re
+          out = subprocess.check_output(["strings", "-n", "6", "download/liblove.dll"]).decode("latin1")
+          for line in out.splitlines():
+              if "el" in line.lower() and ("load" in line.lower() or "read" in line.lower() or "file" in line.lower() or "decrypt" in line.lower() or "key" in line.lower()):
+                  if not line.startswith(("GL_", "WGL_", "gl")):
+                      print("STR:", line[:80])
           '
           cat << 'EOF' > decrypted/conf.lua
           io.stdout:setvbuf("no")
@@ -57,6 +61,21 @@ jobs:
               t.modules.timer = true
               t.modules.window = true
           end
+          EOF
+          mkdir -p decrypted/Engine
+          cat << 'EOF' > decrypted/Engine/Steam.lua
+          return setmetatable({
+              init = function() end, update = function() end, shutdown = function() end,
+              isConnected = function() return true end,
+              getUsername = function() return "AndroidPlayer" end,
+              getSteamID = function() return "76561198000000001" end
+          }, { __index = function() return function() return false end end })
+          EOF
+          cat << 'EOF' > decrypted/Engine/DiscordRPC.lua
+          return setmetatable({
+              init = function() end, update = function() end, shutdown = function() end,
+              updatePresence = function() end, getTime = function() return os.time() end
+          }, { __index = function() return function() end end })
           EOF
           cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
 
