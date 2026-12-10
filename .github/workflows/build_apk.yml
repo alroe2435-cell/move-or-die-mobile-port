@@ -30,6 +30,7 @@ jobs:
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
+          ls -la download/
           if [ -f download/assets.zip ]; then
             unzip -qn download/assets.zip -d game_bundle
             if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -125,6 +126,7 @@ jobs:
               if os.path.isfile(p) and not p.endswith((".zip", ".dll", ".exe", ".apk")):
                   try:
                       Image.open(p).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
+                      print("USING ICON:", p)
                       break
                   except Exception: pass
           '
@@ -133,12 +135,14 @@ jobs:
               find love-android -name "love.png" -exec cp clean_icon.png {} \;
           fi
 
-          mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets love-android/app/src/embedNoRecord/assets
-          (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
-          cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
-          cp love-android/app/src/main/assets/game.love love-android/app/src/embedNoRecord/assets/game.love
+          # Put game.love into ALL modules (app AND love) so NO GAME screen never appears
+          (cd game_bundle && zip -0rq ../game.love .)
+          for d in love-android/app/src/main/assets love-android/app/src/embed/assets love-android/app/src/embedNoRecord/assets love-android/love/src/main/assets love-android/love/src/embed/assets love-android/love/src/embedNoRecord/assets; do
+              mkdir -p "$d"
+              cp game.love "$d/game.love"
+          done
 
-      - name: Rename App & Build 64-bit APK
+      - name: Rename App Everywhere & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -146,14 +150,19 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           python3 -c '
           import glob, re
-          for p in glob.glob("**/strings.xml", recursive=True) + glob.glob("**/AndroidManifest.xml", recursive=True) + glob.glob("app/build.gradle*"):
-              try:
-                  t = open(p, encoding="utf-8").read()
-                  t = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", t)
-                  t = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", t)
-                  t = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", t)
-                  open(p, "w", encoding="utf-8").write(t)
-              except Exception: pass
+          for p in glob.glob("**/*", recursive=True):
+              if p.endswith(("strings.xml", "AndroidManifest.xml", ".gradle", ".kts")):
+                  try:
+                      t = open(p, encoding="utf-8").read()
+                      nt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", t)
+                      nt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", nt)
+                      nt = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", nt)
+                      if "strings.xml" in p:
+                          nt = re.sub(r"L[^\s\"<]*VE", "Move or Die", nt)
+                      if nt != t:
+                          open(p, "w", encoding="utf-8").write(nt)
+                          print("RENAMED IN:", p)
+                  except Exception: pass
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
