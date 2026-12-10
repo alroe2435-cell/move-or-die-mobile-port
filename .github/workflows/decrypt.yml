@@ -12,16 +12,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip && pip install -q pefile unicorn
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip && pip install -q pefile
 
       - name: Download from Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download extracted
+          mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
-          7z x download/src+engine -oextracted -y
 
-      - name: Inspect 0x10281fd0 & Test Decrypt
+      - name: Find All .el References in DLL
         run: |
-          objdump -d -M intel --start-address=0x10281ef0 --stop-address=0x10282060 download/liblove.dll
+          python3 -c '
+          import pefile, subprocess, re
+
+          pe = pefile.PE("download/liblove.dll")
+          with open("download/liblove.dll", "rb") as f:
+              data = f.read()
+
+          out = subprocess.check_output(["objdump", "-d", "-M", "intel", "download/liblove.dll"]).decode("latin1")
+
+          for m in re.finditer(b".{0,4}\\.el\\x00", data):
+              off = m.start()
+              rva = pe.get_rva_from_offset(off)
+              va = pe.OPTIONAL_HEADER.ImageBase + rva
+              s = data[off:off+15].split(b"\x00")[0].decode("latin1", errors="ignore")
+              target = hex(va)[2:].lower()
+              print(f"String: {repr(s)} | VA: 0x{target}")
+              for line in out.splitlines():
+                  if target in line.lower():
+                      print("  Used at:", line.strip())
+          '
