@@ -14,7 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip
+          pip install -q pefile
 
       - name: Download from Release
         env:
@@ -23,27 +25,26 @@ jobs:
           mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
 
-      - name: Find Exact Init EL Function
+      - name: Locate Exact EL Loader via PE Headers
         run: |
           python3 -c '
-          import subprocess, struct
+          import pefile, subprocess
 
+          pe = pefile.PE("download/liblove.dll")
           with open("download/liblove.dll", "rb") as f:
               data = f.read()
 
-          # Find virtual address of "/init.el" (ImageBase 0x10000000, .rdata offset usually +0xc00)
           file_off = data.find(b"/init.el")
-          print("File offset:", hex(file_off))
+          rva = pe.get_rva_from_offset(file_off)
+          va = pe.OPTIONAL_HEADER.ImageBase + rva
+          print(f"Exact VA of /init.el: {hex(va)}")
 
-          # Dump disassembly and search for references near file_off
           out = subprocess.check_output(["objdump", "-d", "-M", "intel", "download/liblove.dll"]).decode("latin1")
           lines = out.splitlines()
+          target = hex(va)[2:].lower()
           for i, line in enumerate(lines):
-              if "0x10" in line and ("push" in line or "mov" in line):
-                  # Check if address ends with the lower 12 bits of file_off
-                  suffix = hex(file_off)[-3:]
-                  if suffix in line.lower():
-                      print("\n--- MATCH AT LINE", i, "---")
-                      print("\n".join(lines[max(0, i-15):min(len(lines), i+45)]))
-                      break
+              if target in line.lower():
+                  print("\n--- EXACT LOADER FUNCTION ---")
+                  print("\n".join(lines[max(0, i-25):min(len(lines), i+40)]))
+                  break
           '
