@@ -22,13 +22,11 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Decrypt All EL Files and Package
+      - name: Decrypt and Patch Files Automatically
         run: |
           python3 -c '
           import os, shutil
 
-          # Known LuaJIT 2.0.3 bytecode header: \x1bLJ\x01\x02
-          # Plus Move or Die custom XOR keystream
           key = bytes.fromhex("50d58c066161da3d231637735f968068")
 
           for root, dirs, files in os.walk("extracted"):
@@ -50,9 +48,75 @@ jobs:
                       os.makedirs(os.path.dirname(dst_p), exist_ok=True)
                       shutil.copy2(src_p, dst_p)
           '
+
+          cat << 'EOF' > decrypted/conf.lua
+          io.stdout:setvbuf("no")
+
+          _Screen = {
+              width = 1280,
+              height = 720,
+              windowFocus = true,
+              mouseLock = false,
+              focus = "game",
+          }
+
+          _NetworkConfig = {
+              svSyncRate = 60.0,
+              clSyncRate = 60.0,
+              clUpdateRate = 60.0,
+              clInterp = 0.04,
+              clExtrap = 0.02,
+              fakeLag = 0.0,
+              reliablePeriod = 0.10,
+          }
+
+          function love.conf(t)
+              t.identity = "Move Or Die"
+              t.version = "0.9.1"
+              t.window.title = "Move Or Die"
+              t.window.width = 960
+              t.window.height = 540
+              t.window.fullscreen = true
+              t.modules.audio = true
+              t.modules.event = true
+              t.modules.graphics = true
+              t.modules.image = true
+              t.modules.joystick = true
+              t.modules.keyboard = true
+              t.modules.math = true
+              t.modules.mouse = true
+              t.modules.physics = true
+              t.modules.sound = true
+              t.modules.system = true
+              t.modules.timer = true
+              t.modules.window = true
+          end
+          EOF
+
+          cat << 'EOF' > decrypted/Engine/Steam.lua
+          return setmetatable({
+              init = function() end,
+              update = function() end,
+              shutdown = function() end,
+              isConnected = function() return true end,
+              getUsername = function() return "AndroidPlayer" end,
+              getSteamID = function() return "76561198000000001" end
+          }, { __index = function() return function() return false end end })
+          EOF
+
+          cat << 'EOF' > decrypted/Engine/DiscordRPC.lua
+          return setmetatable({
+              init = function() end,
+              update = function() end,
+              shutdown = function() end,
+              updatePresence = function() end,
+              getTime = function() return os.time() end
+          }, { __index = function() return function() end end })
+          EOF
+
           cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
 
-      - name: Upload Decrypted ZIP to Release Fun
+      - name: Upload Ready ZIP to Release Fun
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
