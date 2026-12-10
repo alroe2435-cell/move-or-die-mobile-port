@@ -35,6 +35,7 @@ jobs:
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
+          ls -la download/
           if [ -f download/assets.zip ]; then
             unzip -qn download/assets.zip -d game_bundle
             if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -155,15 +156,39 @@ jobs:
 
           find love-android -path "*mipmap-anydpi*" -delete || true
           python3 -c '
-          import glob
+          import os, glob
           from PIL import Image
-          candidates = glob.glob("download/*.png") + glob.glob("download/*.jpg") + glob.glob("download/*.jpeg") + glob.glob("download/*.webp")
-          assert len(candidates) > 0, "No icon image found!"
-          img = Image.open(candidates[0]).convert("RGBA").resize((512, 512))
-          img.save("clean_icon.png", "PNG")
+
+          # Try opening ANY file in download/ as an image (regardless of extension)
+          icon_saved = False
+          for f in sorted(os.listdir("download")):
+              p = os.path.join("download", f)
+              if os.path.isfile(p) and not f.endswith((".zip", ".dll", ".exe", ".apk")):
+                  try:
+                      img = Image.open(p).convert("RGBA").resize((512, 512))
+                      img.save("clean_icon.png", "PNG")
+                      print("SUCCESS: Converted uploaded icon:", f)
+                      icon_saved = True
+                      break
+                  except Exception:
+                      pass
+
+          # Fallback to largest image inside game_bundle
+          if not icon_saved:
+              imgs = sorted(glob.glob("game_bundle/**/*.png", recursive=True), key=os.path.getsize, reverse=True)
+              for p in imgs:
+                  try:
+                      img = Image.open(p).convert("RGBA").resize((512, 512))
+                      img.save("clean_icon.png", "PNG")
+                      print("FALLBACK: Used game image:", p)
+                      break
+                  except Exception:
+                      pass
           '
-          find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
-          find love-android -name "love.png" -exec cp clean_icon.png {} \;
+          if [ -f clean_icon.png ]; then
+              find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
+              find love-android -name "love.png" -exec cp clean_icon.png {} \;
+          fi
 
           mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
