@@ -13,13 +13,13 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Java 17 & Image Tools
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow for Clean PNG Icon Conversion
+      - name: Install Pillow & Tools
         run: pip install -q Pillow
 
       - name: Clone Official love-android 11.5 with Submodules
@@ -45,7 +45,7 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Safe Boot Wrapper, Touch Controls & Real PNG Icon
+      - name: Inject Crash Screen Catcher, Touch Controls & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local touch = { left = false, right = false, jump = false }
@@ -93,16 +93,33 @@ jobs:
           fi
 
           cat << 'EOF' > game_bundle/main.lua
-          if jit then jit.off() end
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
 
           local crash_msg = nil
           local touch = require("touch_controls")
 
+          function love.errorhandler(msg)
+              crash_msg = tostring(msg) .. "\n\n" .. debug.traceback("", 2)
+              return function()
+                  love.event.pump()
+                  for name, a in love.event.poll() do
+                      if name == "quit" then return 1 end
+                  end
+                  love.graphics.reset()
+                  love.graphics.clear(0.15, 0.25, 0.55)
+                  love.graphics.setColor(1, 1, 1)
+                  love.graphics.printf("Move or Die Error:\n\n" .. crash_msg, 30, 30, love.graphics.getWidth() - 60)
+                  love.graphics.present()
+                  love.timer.sleep(0.05)
+              end
+          end
+
           local ok, err = xpcall(function()
               if love.filesystem.getInfo("orig_main.lua") then
                   require("orig_main")
+              else
+                  error("orig_main.lua not found inside game.love")
               end
           end, debug.traceback)
 
@@ -123,9 +140,9 @@ jobs:
           local orig_draw = love.draw
           function love.draw()
               if crash_msg then
-                  love.graphics.clear(0.1, 0.15, 0.35)
+                  love.graphics.clear(0.15, 0.25, 0.55)
                   love.graphics.setColor(1, 1, 1)
-                  love.graphics.printf("Move or Die Debug Info:\n\n" .. crash_msg, 30, 30, love.graphics.getWidth() - 60)
+                  love.graphics.printf("Move or Die Error:\n\n" .. crash_msg, 30, 30, love.graphics.getWidth() - 60)
                   return
               end
               if orig_draw then
@@ -136,32 +153,23 @@ jobs:
           end
           EOF
 
-          # Remove adaptive XML icons and convert any downloaded icon into a valid 512x512 RGBA PNG
-          find love-android/app/src -path "*mipmap-anydpi*" -delete || true
+          find love-android -path "*mipmap-anydpi*" -delete || true
           python3 -c '
-          import glob, os
+          import glob
           from PIL import Image
-
           candidates = glob.glob("download/*.png") + glob.glob("download/*.jpg") + glob.glob("download/*.jpeg") + glob.glob("download/*.webp")
-          if not candidates:
-              candidates = glob.glob("game_bundle/**/*cover*.png", recursive=True) + glob.glob("game_bundle/**/*poster*.png", recursive=True)
-
-          if candidates:
-              src = candidates[0]
-              print("Converting icon to true PNG:", src)
-              img = Image.open(src).convert("RGBA").resize((512, 512))
-              img.save("clean_icon.png", "PNG")
+          assert len(candidates) > 0, "No icon image found!"
+          img = Image.open(candidates[0]).convert("RGBA").resize((512, 512))
+          img.save("clean_icon.png", "PNG")
           '
-          if [ -f clean_icon.png ]; then
-              find love-android/app/src -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
-              find love-android/app/src -name "love.png" -exec cp clean_icon.png {} \;
-          fi
+          find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
+          find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
           mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
           cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
 
-      - name: Force App Name to Move or Die & Build 64-bit APK
+      - name: Force App Name Everywhere & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -169,27 +177,29 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           python3 -c '
           import glob, re
-          for path in glob.glob("app/**/*", recursive=True):
-              if path.endswith((".gradle", ".kts", "strings.xml", "AndroidManifest.xml")):
+          for path in glob.glob("**/*", recursive=True):
+              if path.endswith((".gradle", ".kts", ".xml")):
                   try:
                       txt = open(path, "r", encoding="utf-8").read()
                       new_txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", txt)
                       new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", new_txt)
+                      new_txt = re.sub(r"L[^\s\"<]*VE", "Move or Die", new_txt) if "strings.xml" in path else new_txt
                       new_txt = new_txt.replace("org.love2d.android", "com.thoseawesomeguys.moveordie")
                       if new_txt != txt:
                           open(path, "w", encoding="utf-8").write(new_txt)
-                          print("Updated:", path)
                   except Exception:
                       pass
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Sign & Upload MoveOrDie.apk to Release Fun
+      - name: Verify APK Contents, Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK_PATH=$(find love-android -name "*.apk" | head -n 1)
+          unzip -l "$APK_PATH" | grep "arm64-v8a/liblove.so"
+          unzip -l "$APK_PATH" | grep "assets/game.love"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK_PATH"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
