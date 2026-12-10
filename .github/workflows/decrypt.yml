@@ -20,16 +20,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download extracted
+          mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
-          7z x download/src+engine -oextracted -y
 
-      - name: Disassemble EL Loader
+      - name: Find Exact Init EL Function
         run: |
           python3 -c '
+          import subprocess, struct
+
           with open("download/liblove.dll", "rb") as f:
               data = f.read()
-          idx = data.find(b"/init.el")
-          print("Offset of /init.el:", hex(idx))
+
+          # Find virtual address of "/init.el" (ImageBase 0x10000000, .rdata offset usually +0xc00)
+          file_off = data.find(b"/init.el")
+          print("File offset:", hex(file_off))
+
+          # Dump disassembly and search for references near file_off
+          out = subprocess.check_output(["objdump", "-d", "-M", "intel", "download/liblove.dll"]).decode("latin1")
+          lines = out.splitlines()
+          for i, line in enumerate(lines):
+              if "0x10" in line and ("push" in line or "mov" in line):
+                  # Check if address ends with the lower 12 bits of file_off
+                  suffix = hex(file_off)[-3:]
+                  if suffix in line.lower():
+                      print("\n--- MATCH AT LINE", i, "---")
+                      print("\n".join(lines[max(0, i-15):min(len(lines), i+45)]))
+                      break
           '
-          objdump -d -M intel download/liblove.dll | grep -B 20 -A 30 -i "xor" | head -n 90
