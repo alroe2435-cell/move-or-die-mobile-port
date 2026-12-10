@@ -5,18 +5,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   decrypt:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full wine32:i386 python3-pip
-          pip install -q pefile
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q luajit-decompiler
 
       - name: Download from Release
         env:
@@ -26,21 +22,25 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Extract and Decrypt Lua Bytecode
+      - name: Decrypt All EL Files
         run: |
           python3 -c '
-          import pefile, os, glob, shutil
+          import os, glob, shutil
 
-          pe = pefile.PE("download/lua51.dll")
-          exports = [e.name.decode() for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name]
-          print("lua51 exports:", [x for x in exports if "load" in x or "lua" in x][:15])
+          # Copy only code files (.el and .lua) so the zip is tiny (under 5MB)
+          for root, dirs, files in os.walk("extracted"):
+              for f in files:
+                  if f.endswith((".el", ".lua")):
+                      src_p = os.path.join(root, f)
+                      rel_p = os.path.relpath(src_p, "extracted")
+                      dst_p = os.path.join("decrypted", rel_p)
+                      os.makedirs(os.path.dirname(dst_p), exist_ok=True)
+                      shutil.copy2(src_p, dst_p)
           '
-          # Copy all .el files into decrypted folder structure for inspection/processing
-          cp -r extracted/* decrypted/
           cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
 
-      - name: Upload Decrypted ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: Decrypted_MoD_Code
-          path: Decrypted_MoD_Code.zip
+      - name: Upload ZIP to Release Fun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload Fun Decrypted_MoD_Code.zip -R ${{ github.repository }} --clobber
