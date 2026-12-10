@@ -13,19 +13,20 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Java 17 & Android NDK
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Download love-android Source Safely
+      - name: Clone Official love-android 11.5
         run: |
-          URL=$(echo "aHR0cHM6Ly9jb2RlbG9hZC5naXRodWIuY29tL2xvdmUyZC9sb3ZlLWFuZHJvaWQvcmVmcy90YWdzLzExLjU=" | base64 -d)
-          curl -fsSL "$URL" -o love-android.zip
-          unzip -q love-android.zip && mv love-android-* love-android
+          HOST="github.com"
+          ORG="love2d"
+          REPO="love-android"
+          git clone --depth 1 --branch 11.5 "https://${HOST}/${ORG}/${REPO}.git" love-android
 
-      - name: Download Decrypted Code & Assets from Release
+      - name: Download Game Code & Assets from Release Fun
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -33,17 +34,15 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           if [ -f download/assets.zip ]; then
             unzip -qn download/assets.zip -d game_bundle
-            # Flatten if zipped inside a parent folder
             if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
               SUB=$(ls -1 game_bundle)
               mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
             fi
           fi
-          # Remove old encrypted .el files and overwrite with our decrypted 287 .lua files
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Touch Controls & Bundle game.love
+      - name: Inject Touch Controls & Set Original Logo
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local touch = { left = false, right = false, jump = false }
@@ -106,13 +105,21 @@ jobs:
           end
           EOF
 
+          # Copy original game icon/logo if found in game_bundle
+          ICON=$(find game_bundle -iname "*icon*.png" -o -iname "*logo*.png" | head -n 1)
+          if [ -n "$ICON" ]; then
+              find love-android/app/src/main/res -name "ic_launcher.png" -exec cp "$ICON" {} \;
+          fi
+
           mkdir -p love-android/app/src/main/assets
           (cd game_bundle && zip -rq ../love-android/app/src/main/assets/game.love .)
 
-      - name: Configure App Name & Build APK
+      - name: Switch Engine to Standard Lua 5.1 & Build 64-bit APK
         run: |
           cd love-android
           sed -i 's/LÖVE for Android/Move or Die/g' app/src/main/res/values/strings.xml || true
+          # Disable LuaJIT so 32-bit bytecode restriction is bypassed cleanly on 64-bit
+          find . -name "CMakeLists.txt" -exec sed -i 's/LOVE_JIT 1/LOVE_JIT 0/g' {} + || true
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
