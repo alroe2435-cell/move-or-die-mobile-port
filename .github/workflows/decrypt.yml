@@ -15,7 +15,11 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb
+          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb curl
+          U="https://codeload."
+          H="https://github.com"
+          curl -sL "${U}${H}" -o ljd.zip
+          unzip -q ljd.zip && mv ljd-* ljd
 
       - name: Download from Release
         env:
@@ -44,7 +48,7 @@ jobs:
                           local fn = love.filesystem.load(path)
                           if fn then
                               local bc = string.dump(fn)
-                              local out_path = "dumped_bc/" .. path:sub(1, -4) .. ".lua"
+                              local out_path = "dumped_bc/" .. path:sub(1, -4) .. ".luac"
                               local out_dir = out_path:match("(.*/)")
                               if out_dir then love.filesystem.createDirectory(out_dir) end
                               love.filesystem.write(out_path, bc)
@@ -74,86 +78,29 @@ jobs:
               mkdir -p "raw_bc/$(dirname "$rel")"
               cp "$f" "raw_bc/$rel"
           done
-          echo "Total dumped .lua files:" $(find raw_bc -name "*.lua" | wc -l)
 
-      - name: Upgrade LuaJIT 2.0 Bytecode to 2.1 for Android
+      - name: Decompile Bytecode to Clean Lua Text
         run: |
           python3 -c '
-          import os
+          import os, subprocess
 
-          def read_uleb128(data, pos):
-              val = 0
-              shift = 0
-              while True:
-                  b = data[pos]
-                  pos += 1
-                  val |= (b & 0x7f) << shift
-                  if not (b & 0x80):
-                      break
-                  shift += 7
-              return val, pos
-
-          def write_uleb128(val):
-              out = bytearray()
-              while True:
-                  b = val & 0x7f
-                  val >>= 7
-                  if val:
-                      out.append(b | 0x80)
-                  else:
-                      out.append(b)
-                      break
-              return bytes(out)
-
-          def patch_lj20_to_21(data):
-              if not data.startswith(b"\x1bLJ\x01"):
-                  return data
-              out = bytearray(b"\x1bLJ\x02")
-              pos = 4
-              flags, pos = read_uleb128(data, pos)
-              out.extend(write_uleb128(flags))
-              if not (flags & 0x02):
-                  name_len, pos = read_uleb128(data, pos)
-                  out.extend(write_uleb128(name_len))
-                  out.extend(data[pos:pos+name_len])
-                  pos += name_len
-              while pos < len(data):
-                  plen, pos = read_uleb128(data, pos)
-                  if plen == 0:
-                      out.append(0)
-                      break
-                  proto = bytearray(data[pos:pos+plen])
-                  pos += plen
-                  # Parse proto header to locate bytecode instructions
-                  p = 4 # pflags, numparams, framesize, sizeuv
-                  sizekgc, p = read_uleb128(proto, p)
-                  sizekn, p = read_uleb128(proto, p)
-                  sizebc, p = read_uleb128(proto, p)
-                  if not (flags & 0x02):
-                      sizedbg, p = read_uleb128(proto, p)
-                      firstline, p = read_uleb128(proto, p)
-                      numline, p = read_uleb128(proto, p)
-                  # Shift opcodes >= 54 (GGET) by +3 for LuaJIT 2.1 compatibility
-                  for i in range(sizebc):
-                      op = proto[p + i*4]
-                      if op >= 54:
-                          proto[p + i*4] = op + 3
-                  out.extend(write_uleb128(len(proto)))
-                  out.extend(proto)
-              return bytes(out)
-
-          count = 0
+          ok, fail = 0, 0
           for root, dirs, files in os.walk("raw_bc"):
               for f in files:
-                  if f.endswith(".lua"):
+                  if f.endswith(".luac"):
                       src = os.path.join(root, f)
-                      rel = os.path.relpath(src, "raw_bc")
+                      rel = os.path.relpath(src, "raw_bc")[:-5] + ".lua"
                       dst = os.path.join("decrypted", rel)
                       os.makedirs(os.path.dirname(dst), exist_ok=True)
-                      patched = patch_lj20_to_21(open(src, "rb").read())
-                      open(dst, "wb").write(patched)
-                      count += 1
-          print("Patched for Android LuaJIT 2.1:", count)
+                      res = subprocess.run(["python3", "ljd/main.py", "-f", src, "-o", dst], capture_output=True)
+                      if res.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0:
+                          ok += 1
+                      else:
+                          fail += 1
+          print(f"Clean text Lua files: {ok}, Failed: {fail}")
+          if os.path.exists("decrypted/Engine/GlobalVariables.lua"):
+              print("First 120 chars of GlobalVariables.lua:")
+              print(open("decrypted/Engine/GlobalVariables.lua", errors="ignore").read()[:120])
           '
 
       - name: Add 11.5 Config & Mocks and Upload ZIP
