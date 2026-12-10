@@ -13,11 +13,14 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Java 17
+      - name: Setup Java 17 & Image Tools
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Install Pillow for Clean PNG Icon Conversion
+        run: pip install -q Pillow
 
       - name: Clone Official love-android 11.5 with Submodules
         run: |
@@ -42,7 +45,7 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Safe Boot Wrapper, Touch Controls & App Icon
+      - name: Inject Safe Boot Wrapper, Touch Controls & Real PNG Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local touch = { left = false, right = false, jump = false }
@@ -89,9 +92,7 @@ jobs:
               mv game_bundle/main.lua game_bundle/orig_main.lua
           fi
 
-          # Safe boot wrapper: prevents silent crash & stubs PC-only C libraries
           cat << 'EOF' > game_bundle/main.lua
-          -- Stub PC FFI / Steam / Discord libraries before game loads
           if jit then jit.off() end
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
@@ -135,19 +136,25 @@ jobs:
           end
           EOF
 
-          # Remove adaptive XML icons so Android uses our PNG logo everywhere
+          # Remove adaptive XML icons and convert any downloaded icon into a valid 512x512 RGBA PNG
           find love-android/app/src -path "*mipmap-anydpi*" -delete || true
-          
-          # Use uploaded app_icon.png first, otherwise search for main poster/cover (excluding minigame logos)
-          if [ -f download/app_icon.png ]; then
-              ICON="download/app_icon.png"
-          else
-              ICON=$(find game_bundle -type f -iname "*.png" \( -iname "*cover*" -o -iname "*poster*" -o -iname "*splash*" -o -iname "*characters*" -o -iname "*main*" \) | head -n 1)
-          fi
-          echo "Selected App Icon: $ICON"
-          if [ -n "$ICON" ]; then
-              find love-android/app/src -name "ic_launcher*.png" -exec cp "$ICON" {} \;
-              find love-android/app/src -name "love.png" -exec cp "$ICON" {} \;
+          python3 -c '
+          import glob, os
+          from PIL import Image
+
+          candidates = glob.glob("download/*.png") + glob.glob("download/*.jpg") + glob.glob("download/*.jpeg") + glob.glob("download/*.webp")
+          if not candidates:
+              candidates = glob.glob("game_bundle/**/*cover*.png", recursive=True) + glob.glob("game_bundle/**/*poster*.png", recursive=True)
+
+          if candidates:
+              src = candidates[0]
+              print("Converting icon to true PNG:", src)
+              img = Image.open(src).convert("RGBA").resize((512, 512))
+              img.save("clean_icon.png", "PNG")
+          '
+          if [ -f clean_icon.png ]; then
+              find love-android/app/src -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
+              find love-android/app/src -name "love.png" -exec cp clean_icon.png {} \;
           fi
 
           mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
