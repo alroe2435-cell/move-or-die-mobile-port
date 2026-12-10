@@ -1,6 +1,9 @@
 name: Decrypt Move or Die EL files
 
 on:
+  push:
+  release:
+    types: [published, edited]
   workflow_dispatch:
 
 permissions:
