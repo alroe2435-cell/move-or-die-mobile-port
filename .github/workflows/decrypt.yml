@@ -12,13 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb
-          gh repo clone NightNord/ljd ljd
+          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb luajit
 
       - name: Download from Release
         env:
@@ -34,7 +31,7 @@ jobs:
           find wine_game -mindepth 2 -type f \( -name "*.dll" -o -name "*.exe" \) -exec cp -n {} wine_game/ \;
           cp -r extracted/* wine_game/
 
-      - name: Dump Decrypted Bytecode via love.filesystem.load
+      - name: Dump and Disassemble Bytecode via Native Engine
         run: |
           cat << 'EOF' > wine_game/main.lua
           function love.load()
@@ -51,8 +48,6 @@ jobs:
                               local out_dir = out_path:match("(.*/)")
                               if out_dir then love.filesystem.createDirectory(out_dir) end
                               love.filesystem.write(out_path, bc)
-                          else
-                              print("LOAD_ERR:", path, err)
                           end
                       end
                   end
@@ -73,7 +68,7 @@ jobs:
           end
           EOF
 
-          (cd wine_game && xvfb-run -a wine love.exe .) 2>&1 | tail -n 20 || true
+          (cd wine_game && xvfb-run -a wine love.exe .) 2>&1 | tail -n 10 || true
           find /home/runner -path "*/mod_dump_bc/dumped_bc/*" -type f | while read f; do
               rel="${f#*/mod_dump_bc/dumped_bc/}"
               mkdir -p "raw_bc/$(dirname "$rel")"
@@ -81,32 +76,9 @@ jobs:
           done
           echo "Bytecode dumped count:" $(find raw_bc -name "*.luac" | wc -l)
 
-      - name: Decompile Bytecode to Clean Lua Source
+      - name: Package Ready 11.5 ZIP and Upload to Release Fun
         run: |
-          python3 -c '
-          import os, subprocess
-
-          ok, fail = 0, 0
-          for root, dirs, files in os.walk("raw_bc"):
-              for f in files:
-                  if f.endswith(".luac"):
-                      src = os.path.join(root, f)
-                      rel = os.path.relpath(src, "raw_bc")[:-5] + ".lua"
-                      dst = os.path.join("decrypted", rel)
-                      os.makedirs(os.path.dirname(dst), exist_ok=True)
-                      res = subprocess.run(["python3", "ljd/main.py", "-f", src, "-o", dst], capture_output=True, text=True)
-                      if res.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0:
-                          ok += 1
-                      else:
-                          fail += 1
-          print(f"Decompiled OK: {ok}, Failed: {fail}")
-          if os.path.exists("decrypted/Engine/GlobalVariables.lua"):
-              print("Preview GlobalVariables.lua:")
-              print(open("decrypted/Engine/GlobalVariables.lua", errors="ignore").read()[:200])
-          '
-
-      - name: Add 11.5 Compatibility & Mocks and Upload ZIP
-        run: |
+          cp -r raw_bc/* decrypted/ 2>/dev/null || true
           mkdir -p decrypted/Engine
           cat << 'EOF' > decrypted/conf.lua
           io.stdout:setvbuf("no")
@@ -153,7 +125,7 @@ jobs:
 
           cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
 
-      - name: Upload Ready ZIP to Release Fun
+      - name: Upload ZIP to Release Fun
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
