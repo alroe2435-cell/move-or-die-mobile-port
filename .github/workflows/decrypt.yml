@@ -28,6 +28,7 @@ jobs:
           7z x download/src+engine -oextracted -y
           7z x download/dlls.zip -owine_game -y || true
           cp download/*.dll download/*.exe wine_game/ 2>/dev/null || true
+          find wine_game -mindepth 2 -type f \( -name "*.dll" -o -name "*.exe" \) -exec cp -n {} wine_game/ \;
           cp -r extracted/* wine_game/
 
       - name: Decrypt All 287 Files via Native Engine
