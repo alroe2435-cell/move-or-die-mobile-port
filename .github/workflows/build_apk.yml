@@ -89,7 +89,6 @@ jobs:
           end
           return t
           EOF
-
           [ -f game_bundle/main.lua ] && mv game_bundle/main.lua game_bundle/orig_main.lua
           cat << 'EOF' > game_bundle/main.lua
           package.preload["luasteam"] = function() return {} end
@@ -120,25 +119,22 @@ jobs:
           end
           EOF
 
-          # Convert the exact uploaded JPEG icon to 512x512 PNG and replace all icons
           find love-android -path "*mipmap-anydpi*" -delete || true
           python3 -c '
           import glob
           from PIL import Image
           jpgs = glob.glob("download/*.jpeg") + glob.glob("download/*.jpg") + glob.glob("download/*.png")
-          assert len(jpgs) > 0, "Uploaded icon missing!"
           Image.open(jpgs[0]).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
-          print("Converted exact uploaded icon:", jpgs[0])
           '
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
-          # Put game.love into app/src/main/assets so love-android ALWAYS loads it
-          mkdir -p love-android/app/src/main/assets
+          mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
+          cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
           rm -rf game_bundle download
 
-      - name: Force App Name Everywhere & Build 64-bit APK
+      - name: Patch Manifest Labels, Build & Verify APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -150,25 +146,25 @@ jobs:
               if p.endswith(("strings.xml", "AndroidManifest.xml", ".gradle", ".kts")):
                   try:
                       t = open(p, encoding="utf-8").read()
-                      nt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", t)
+                      nt = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"Move or Die\"", t)
+                      nt = re.sub(r"<string name=\"[^\"]*app_name[^\"]*\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", nt)
                       nt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", nt)
                       nt = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", nt)
-                      nt = nt.replace("@string/app_name", "Move or Die") if "AndroidManifest.xml" in p else nt
-                      if "strings.xml" in p:
-                          nt = re.sub(r"L[^\s\"<]*VE", "Move or Die", nt)
                       if nt != t:
                           open(p, "w", encoding="utf-8").write(nt)
-                          print("Updated:", p)
                   except Exception: pass
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Sign & Upload MoveOrDie.apk
+      - name: Verify Label & Assets, Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK=$(find love-android -name "*.apk" | head -n 1)
+          APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          AAPT=$(find $ANDROID_HOME/build-tools -name "aapt" | tail -n 1)
+          $AAPT dump badging "$APK" | grep -E "application-label|launchable-activity"
+          unzip -l "$APK" | grep "assets/game.love"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
