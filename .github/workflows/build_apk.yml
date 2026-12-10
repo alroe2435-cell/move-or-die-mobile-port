@@ -42,7 +42,7 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Touch Controls & Set Real App Name + Character Logo
+      - name: Inject Safe Boot Wrapper, Touch Controls & App Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local touch = { left = false, right = false, jump = false }
@@ -88,19 +88,49 @@ jobs:
           if [ -f game_bundle/main.lua ]; then
               mv game_bundle/main.lua game_bundle/orig_main.lua
           fi
+
+          # Safe boot wrapper: prevents silent crash & stubs PC-only C libraries
           cat << 'EOF' > game_bundle/main.lua
+          -- Stub PC FFI / Steam / Discord libraries before game loads
+          if jit then jit.off() end
+          package.preload["luasteam"] = function() return {} end
+          package.preload["discord-rpc"] = function() return {} end
+
+          local crash_msg = nil
           local touch = require("touch_controls")
-          if love.filesystem.getInfo("orig_main.lua") then
-              require("orig_main")
+
+          local ok, err = xpcall(function()
+              if love.filesystem.getInfo("orig_main.lua") then
+                  require("orig_main")
+              end
+          end, debug.traceback)
+
+          if not ok then
+              crash_msg = tostring(err)
           end
+
           local orig_update = love.update
           function love.update(dt)
+              if crash_msg then return end
               touch.update()
-              if orig_update then orig_update(dt) end
+              if orig_update then
+                  local u_ok, u_err = xpcall(function() orig_update(dt) end, debug.traceback)
+                  if not u_ok then crash_msg = tostring(u_err) end
+              end
           end
+
           local orig_draw = love.draw
           function love.draw()
-              if orig_draw then orig_draw() end
+              if crash_msg then
+                  love.graphics.clear(0.1, 0.15, 0.35)
+                  love.graphics.setColor(1, 1, 1)
+                  love.graphics.printf("Move or Die Debug Info:\n\n" .. crash_msg, 30, 30, love.graphics.getWidth() - 60)
+                  return
+              end
+              if orig_draw then
+                  local d_ok, d_err = xpcall(function() orig_draw() end, debug.traceback)
+                  if not d_ok then crash_msg = tostring(d_err) end
+              end
               touch.draw()
           end
           EOF
@@ -108,11 +138,11 @@ jobs:
           # Remove adaptive XML icons so Android uses our PNG logo everywhere
           find love-android/app/src -path "*mipmap-anydpi*" -delete || true
           
-          # Use app_icon.png if uploaded to Release, otherwise pick main logo/title image (not small UI icons)
+          # Use uploaded app_icon.png first, otherwise search for main poster/cover (excluding minigame logos)
           if [ -f download/app_icon.png ]; then
               ICON="download/app_icon.png"
           else
-              ICON=$(find game_bundle -type f \( -iname "*logo*.png" -o -iname "*title*.png" -o -iname "*splash*.png" -o -iname "*banner*.png" \) -size +20k | head -n 1)
+              ICON=$(find game_bundle -type f -iname "*.png" \( -iname "*cover*" -o -iname "*poster*" -o -iname "*splash*" -o -iname "*characters*" -o -iname "*main*" \) | head -n 1)
           fi
           echo "Selected App Icon: $ICON"
           if [ -n "$ICON" ]; then
@@ -120,29 +150,28 @@ jobs:
               find love-android/app/src -name "love.png" -exec cp "$ICON" {} \;
           fi
 
-          # Place game.love in both main/assets and embed/assets
           mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
           cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
 
-      - name: Set App Name to Move or Die & Build Stable 64-bit APK
+      - name: Force App Name to Move or Die & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
           cd love-android
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
-          # Force app_name in build.gradle and strings.xml to Move or Die
           python3 -c '
           import glob, re
           for path in glob.glob("app/**/*", recursive=True):
               if path.endswith((".gradle", ".kts", "strings.xml", "AndroidManifest.xml")):
                   try:
                       txt = open(path, "r", encoding="utf-8").read()
-                      new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", txt)
+                      new_txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", txt)
+                      new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", new_txt)
                       new_txt = new_txt.replace("org.love2d.android", "com.thoseawesomeguys.moveordie")
                       if new_txt != txt:
                           open(path, "w", encoding="utf-8").write(new_txt)
-                          print("Updated name in:", path)
+                          print("Updated:", path)
                   except Exception:
                       pass
           '
@@ -154,7 +183,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK_PATH=$(find love-android -name "*.apk" | head -n 1)
-          echo "Found APK at: $APK_PATH"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK_PATH"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
