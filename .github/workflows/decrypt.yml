@@ -14,27 +14,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils objdump
 
       - name: Download from Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download
+          mkdir -p download extracted
           gh release download Fun -R ${{ github.repository }} -D download
+          7z x download/src+engine -oextracted -y
 
-      - name: Find Real EL Loader
+      - name: Disassemble EL Loader
         run: |
           python3 -c '
-          import re
+          import subprocess, re
 
           with open("download/liblove.dll", "rb") as f:
               data = f.read()
 
-          strings = re.findall(b"[ -~]{4,}", data)
-          for i, s in enumerate(strings):
-              low = s.lower()
-              if (b".el" in low or b"decrypt" in low or b"encrypted" in low or b"cipher" in low or b"aes" in low) and not s.startswith((b"GL_", b"WGL_", b"gl")):
-                  context = [x.decode("ascii", errors="ignore") for x in strings[max(0, i-4):min(len(strings), i+6)]]
-                  print("REAL_MATCH:", " | ".join(context))
+          idx = data.find(b"/init.el")
+          print("Offset of /init.el:", hex(idx))
           '
+          objdump -d -M intel download/liblove.dll | grep -B 30 -A 40 -i "xor" | head -n 120
