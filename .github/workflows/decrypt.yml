@@ -2,6 +2,8 @@ name: Decrypt Move or Die EL files
 
 on:
   push:
+  release:
+    types: [published, edited]
   workflow_dispatch:
 
 permissions:
@@ -12,28 +14,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils
 
       - name: Download from Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download extracted
+          mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
-          7z x download/src+engine -oextracted -y
 
-      - name: Analyze EL Entropy and Magic Bytes
+      - name: Inspect lua51.dll Loader
         run: |
           python3 -c '
-          import os, glob, math
-          from collections import Counter
-
-          files = sorted(glob.glob("extracted/**/*.el", recursive=True))
-          for fpath in files[:5]:
-              with open(fpath, "rb") as f:
-                  d = f.read()
-              c = Counter(d)
-              ent = -sum((v/len(d))*math.log2(v/len(d)) for v in c.values())
-              name = os.path.basename(fpath)
-              print(f"{name} | size={len(d)} | entropy={ent:.2f} | head={d[:8].hex()}")
+          import subprocess, os
+          if not os.path.exists("download/lua51.dll"):
+              print("Please attach lua51.dll to the Fun release!")
+              exit(1)
+          out = subprocess.check_output(["objdump", "-d", "-M", "intel", "download/lua51.dll"]).decode("latin1")
+          lines = out.splitlines()
+          for i, l in enumerate(lines):
+              if "xor" in l and ("0x" in l or "esi" in l or "edi" in l or "ecx" in l) and not ("eax,eax" in l or "ecx,ecx" in l or "edx,edx" in l or "ebx,ebx" in l or "esi,esi" in l or "edi,edi" in l):
+                  print("\n".join(lines[max(0, i-5):min(len(lines), i+12)]))
+                  print("="*40)
           '
