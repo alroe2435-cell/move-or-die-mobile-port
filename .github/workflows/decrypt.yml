@@ -12,34 +12,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip && pip install -q pefile
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
 
       - name: Download from Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download
+          mkdir -p download extracted
           gh release download Fun -R ${{ github.repository }} -D download
+          7z x download/src+engine -oextracted -y
 
-      - name: Find All .el References in DLL
+      - name: Analyze EL Entropy and Magic Bytes
         run: |
           python3 -c '
-          import pefile, subprocess, re
+          import glob, math
+          from collections import Counter
 
-          pe = pefile.PE("download/liblove.dll")
-          with open("download/liblove.dll", "rb") as f:
-              data = f.read()
-
-          out = subprocess.check_output(["objdump", "-d", "-M", "intel", "download/liblove.dll"]).decode("latin1")
-
-          for m in re.finditer(b".{0,4}\\.el\\x00", data):
-              off = m.start()
-              rva = pe.get_rva_from_offset(off)
-              va = pe.OPTIONAL_HEADER.ImageBase + rva
-              s = data[off:off+15].split(b"\x00")[0].decode("latin1", errors="ignore")
-              target = hex(va)[2:].lower()
-              print(f"String: {repr(s)} | VA: 0x{target}")
-              for line in out.splitlines():
-                  if target in line.lower():
-                      print("  Used at:", line.strip())
+          files = sorted(glob.glob("extracted/**/*.el", recursive=True))
+          for fpath in files[:5]:
+              with open(fpath, "rb") as f:
+                  d = f.read()
+              c = Counter(d)
+              ent = -sum((v/len(d))*math.log2(v/len(d)) for v in c.values())
+              print(f"{fpath.split(\"/\")[-1]} | size={len(d)} | entropy={ent:.2f} | head={d[:8].hex()}")
           '
