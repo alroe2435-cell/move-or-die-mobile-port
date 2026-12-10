@@ -19,23 +19,22 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow & Tools
+      - name: Install Pillow
         run: pip install -q Pillow
 
-      - name: Clone Official love-android 11.5 with Submodules
+      - name: Clone Official love-android 11.5
         run: |
           HOST="github.com"
           ORG="love2d"
           REPO="love-android"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${HOST}/${ORG}/${REPO}.git" love-android
 
-      - name: Download Game Code & Assets from Release Fun
+      - name: Download Game Code & Assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
-          ls -la download/
           if [ -f download/assets.zip ]; then
             unzip -qn download/assets.zip -d game_bundle
             if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -46,12 +45,33 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Crash Screen Catcher, Touch Controls & Icon
+      - name: Inject Controllers, Touch & Crash Catcher
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
-          local touch = { left = false, right = false, jump = false }
+          local touch = { left = false, right = false, jump = false, active = true }
+
+          local function hasController()
+              if not love.joystick then return false end
+              for _, joy in ipairs(love.joystick.getJoysticks()) do
+                  local n = (joy:getName() or ""):lower()
+                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") then
+                      if joy:isConnected() then return true end
+                  end
+              end
+              return false
+          end
 
           function touch.update()
+              if hasController() then
+                  if touch.active then
+                      if touch.left then love.keyreleased("a", "a"); touch.left = false end
+                      if touch.right then love.keyreleased("d", "d"); touch.right = false end
+                      if touch.jump then love.keyreleased("w", "w"); touch.jump = false end
+                      touch.active = false
+                  end
+                  return
+              end
+              touch.active = true
               local w, h = love.graphics.getDimensions()
               local l, r, j = false, false, false
               for _, id in ipairs(love.touch.getTouches()) do
@@ -75,6 +95,7 @@ jobs:
           end
 
           function touch.draw()
+              if not touch.active then return end
               local w, h = love.graphics.getDimensions()
               love.graphics.push("all")
               love.graphics.setColor(1, 1, 1, touch.left and 0.6 or 0.25)
@@ -89,10 +110,7 @@ jobs:
           return touch
           EOF
 
-          if [ -f game_bundle/main.lua ]; then
-              mv game_bundle/main.lua game_bundle/orig_main.lua
-          fi
-
+          [ -f game_bundle/main.lua ] && mv game_bundle/main.lua game_bundle/orig_main.lua
           cat << 'EOF' > game_bundle/main.lua
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
@@ -104,7 +122,7 @@ jobs:
               crash_msg = tostring(msg) .. "\n\n" .. debug.traceback("", 2)
               return function()
                   love.event.pump()
-                  for name, a in love.event.poll() do
+                  for name in love.event.poll() do
                       if name == "quit" then return 1 end
                   end
                   love.graphics.reset()
@@ -116,17 +134,8 @@ jobs:
               end
           end
 
-          local ok, err = xpcall(function()
-              if love.filesystem.getInfo("orig_main.lua") then
-                  require("orig_main")
-              else
-                  error("orig_main.lua not found inside game.love")
-              end
-          end, debug.traceback)
-
-          if not ok then
-              crash_msg = tostring(err)
-          end
+          local ok, err = xpcall(function() require("orig_main") end, debug.traceback)
+          if not ok then crash_msg = tostring(err) end
 
           local orig_update = love.update
           function love.update(dt)
@@ -158,29 +167,20 @@ jobs:
           python3 -c '
           import os, glob
           from PIL import Image
-
-          # Try opening ANY file in download/ as an image (regardless of extension)
-          icon_saved = False
+          saved = False
           for f in sorted(os.listdir("download")):
               p = os.path.join("download", f)
               if os.path.isfile(p) and not f.endswith((".zip", ".dll", ".exe", ".apk")):
                   try:
-                      img = Image.open(p).convert("RGBA").resize((512, 512))
-                      img.save("clean_icon.png", "PNG")
-                      print("SUCCESS: Converted uploaded icon:", f)
-                      icon_saved = True
+                      Image.open(p).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
+                      saved = True
                       break
                   except Exception:
                       pass
-
-          # Fallback to largest image inside game_bundle
-          if not icon_saved:
-              imgs = sorted(glob.glob("game_bundle/**/*.png", recursive=True), key=os.path.getsize, reverse=True)
-              for p in imgs:
+          if not saved:
+              for p in sorted(glob.glob("game_bundle/**/*.png", recursive=True), key=os.path.getsize, reverse=True):
                   try:
-                      img = Image.open(p).convert("RGBA").resize((512, 512))
-                      img.save("clean_icon.png", "PNG")
-                      print("FALLBACK: Used game image:", p)
+                      Image.open(p).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
                       break
                   except Exception:
                       pass
@@ -194,7 +194,7 @@ jobs:
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
           cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
 
-      - name: Force App Name Everywhere & Build 64-bit APK
+      - name: Set App Name & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -202,23 +202,21 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           python3 -c '
           import glob, re
-          for path in glob.glob("**/*", recursive=True):
-              if path.endswith((".gradle", ".kts", ".xml")):
-                  try:
-                      txt = open(path, "r", encoding="utf-8").read()
-                      new_txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", txt)
-                      new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", new_txt)
-                      new_txt = re.sub(r"L[^\s\"<]*VE", "Move or Die", new_txt) if "strings.xml" in path else new_txt
-                      new_txt = new_txt.replace("org.love2d.android", "com.thoseawesomeguys.moveordie")
-                      if new_txt != txt:
-                          open(path, "w", encoding="utf-8").write(new_txt)
-                  except Exception:
-                      pass
+          for path in glob.glob("**/strings.xml", recursive=True) + glob.glob("**/AndroidManifest.xml", recursive=True):
+              try:
+                  txt = open(path, "r", encoding="utf-8").read()
+                  new_txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", txt)
+                  new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", new_txt)
+                  new_txt = re.sub(r"L[^\s\"<]*VE", "Move or Die", new_txt) if "strings.xml" in path else new_txt
+                  if new_txt != txt:
+                      open(path, "w", encoding="utf-8").write(new_txt)
+              except Exception:
+                  pass
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Verify APK Contents, Sign & Upload MoveOrDie.apk
+      - name: Verify, Sign & Upload APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
