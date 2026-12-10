@@ -13,6 +13,10 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc /usr/local/share/boost || true
+
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -30,7 +34,6 @@ jobs:
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
-          ls -la download/
           if [ -f download/assets.zip ]; then
             unzip -qn download/assets.zip -d game_bundle
             if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -135,12 +138,10 @@ jobs:
               find love-android -name "love.png" -exec cp clean_icon.png {} \;
           fi
 
-          # Put game.love into ALL modules (app AND love) so NO GAME screen never appears
-          (cd game_bundle && zip -0rq ../game.love .)
-          for d in love-android/app/src/main/assets love-android/app/src/embed/assets love-android/app/src/embedNoRecord/assets love-android/love/src/main/assets love-android/love/src/embed/assets love-android/love/src/embedNoRecord/assets; do
-              mkdir -p "$d"
-              cp game.love "$d/game.love"
-          done
+          # Put game.love once in embedNoRecord/assets and delete temp folders to save GBs of disk space
+          mkdir -p love-android/app/src/embedNoRecord/assets
+          (cd game_bundle && zip -0rq ../love-android/app/src/embedNoRecord/assets/game.love .)
+          rm -rf game_bundle download
 
       - name: Rename App Everywhere & Build 64-bit APK
         env:
