@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q pefile pycryptodome
 
       - name: Download from Release
         env:
@@ -22,26 +22,49 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Recover Exact XOR Key and Test Plaintext
+      - name: Extract AES Key from liblove.dll and Decrypt
         run: |
           python3 -c '
-          import glob
+          import pefile, os, shutil
+          from Crypto.Cipher import AES
 
-          # Check GlobalVariables.el and other files to recover exact ASCII key
+          with open("download/liblove.dll", "rb") as f:
+              dll = f.read()
+
+          # Test 16-byte and 32-byte windows from .rdata near /init.el against GlobalVariables.el
+          pe = pefile.PE("download/liblove.dll")
           gv = open("extracted/Engine/GlobalVariables.el", "rb").read()
-          print("GlobalVariables.el size:", len(gv))
-          print("First 48 bytes:", gv[:48].hex())
+          iv = gv[:16]
+          ct = gv[16:64]
 
-          # Test known Lua file headers against the cipher bytes
-          headers = [
-              b"--[[",
-              b"local ",
-              b"require(",
-              b"function ",
-              b"\x1bLJ\x01",
-              b"\x1bLua",
-          ]
-          for h in headers:
-              k = bytes([gv[i] ^ h[i] for i in range(len(h))])
-              print(f"If starts with {h!r} -> key prefix = {k!r} ({k.hex()})")
+          found_key = None
+          for sec in pe.sections:
+              if b".rdata" in sec.Name or b".data" in sec.Name:
+                  blob = sec.get_data()
+                  for i in range(len(blob) - 16):
+                      k = blob[i:i+16]
+                      pt = AES.new(k, AES.MODE_CBC, iv).decrypt(ct)
+                      if all(32 <= b <= 126 or b in (9, 10, 13) for b in pt[:32]):
+                          print("FOUND AES-128 KEY:", k.hex())
+                          print("Decrypted preview:", pt[:48])
+                          found_key = k
+                          break
+              if found_key:
+                  break
+
+          if not found_key:
+              print("Trying ECB / 32-byte AES...")
+              for sec in pe.sections:
+                  if b".rdata" in sec.Name or b".data" in sec.Name:
+                      blob = sec.get_data()
+                      for i in range(len(blob) - 32):
+                          k = blob[i:i+32]
+                          pt = AES.new(k, AES.MODE_CBC, iv).decrypt(ct)
+                          if all(32 <= b <= 126 or b in (9, 10, 13) for b in pt[:32]):
+                              print("FOUND AES-256 KEY:", k.hex())
+                              print("Decrypted preview:", pt[:48])
+                              found_key = k
+                              break
+                  if found_key:
+                      break
           '
