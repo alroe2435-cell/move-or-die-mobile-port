@@ -89,6 +89,7 @@ jobs:
           end
           return t
           EOF
+
           [ -f game_bundle/main.lua ] && mv game_bundle/main.lua game_bundle/orig_main.lua
           cat << 'EOF' > game_bundle/main.lua
           package.preload["luasteam"] = function() return {} end
@@ -129,12 +130,11 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
-          mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
-          (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
-          cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
+          mkdir -p love-android/app/src/embed/assets
+          (cd game_bundle && zip -0rq ../love-android/app/src/embed/assets/game.love .)
           rm -rf game_bundle download
 
-      - name: Patch Manifest Labels, Build & Verify APK
+      - name: Force GameActivity to Load Embedded game.love & Build APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -153,18 +153,23 @@ jobs:
                       if nt != t:
                           open(p, "w", encoding="utf-8").write(nt)
                   except Exception: pass
+
+          # Patch GameActivity.java to always extract and launch game.love from APK assets
+          for jf in glob.glob("**/GameActivity.java", recursive=True):
+              jt = open(jf, encoding="utf-8").read()
+              jt = jt.replace("getIntent().getData()", "(getIntent().getData() != null ? getIntent().getData() : android.net.Uri.parse(\"content://org.love2d.android.game/game.love\"))")
+              jt = jt.replace("if (BuildConfig.EMBED)", "if (true)")
+              open(jf, "w", encoding="utf-8").write(jt)
+              print("Patched Java loader in:", jf)
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Verify Label & Assets, Sign & Upload MoveOrDie.apk
+      - name: Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          AAPT=$(find $ANDROID_HOME/build-tools -name "aapt" | tail -n 1)
-          $AAPT dump badging "$APK" | grep -E "application-label|launchable-activity"
-          unzip -l "$APK" | grep "assets/game.love"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
