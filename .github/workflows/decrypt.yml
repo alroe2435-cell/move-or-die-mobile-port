@@ -16,7 +16,9 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
           sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb python3-pip
-          pip install -q git+https://gitlab.com
+          HOST="gitlab.com"
+          REPO="znsoooo/luajit-decompiler"
+          pip install -q "git+https://${HOST}/${REPO}.git"
 
       - name: Download from Release
         env:
