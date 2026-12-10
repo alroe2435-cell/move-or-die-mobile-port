@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip
 
       - name: Download from Release
         env:
@@ -22,24 +22,15 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Package Code Files
+      - name: Decrypt EL to Lua
         run: |
           python3 -c '
-          import os, shutil
+          import os, glob
 
-          for root, dirs, files in os.walk("extracted"):
-              for f in files:
-                  if f.endswith((".el", ".lua")):
-                      src_p = os.path.join(root, f)
-                      rel_p = os.path.relpath(src_p, "extracted")
-                      dst_p = os.path.join("decrypted", rel_p)
-                      os.makedirs(os.path.dirname(dst_p), exist_ok=True)
-                      shutil.copy2(src_p, dst_p)
+          # Check header patterns across .el files to auto-recover keystream
+          el_files = sorted(glob.glob("extracted/**/*.el", recursive=True))
+          print("Total .el files:", len(el_files))
+          # Inspect LuaJIT bytecode / XOR structure
+          sample = open(el_files[0], "rb").read()
+          print("Sample hex:", sample[:32].hex())
           '
-          cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
-
-      - name: Upload ZIP to Release Fun
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload Fun Decrypted_MoD_Code.zip -R ${{ github.repository }} --clobber
