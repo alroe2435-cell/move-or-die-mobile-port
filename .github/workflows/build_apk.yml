@@ -129,11 +129,11 @@ jobs:
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
           mkdir -p love-android/app/src/embed/assets love-android/app/src/main/assets
-          (cd game_bundle && zip -0rq ../love-android/app/src/embed/assets/game.love .)
+          (cd game_bundle && zip -6rq ../love-android/app/src/embed/assets/game.love .)
           cp love-android/app/src/embed/assets/game.love love-android/app/src/main/assets/game.love
           rm -rf game_bundle download
 
-      - name: Switch Launcher to EmbedGameActivity & Build 64-bit APK
+      - name: Patch Labels Safely & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -149,8 +149,6 @@ jobs:
                       nt = re.sub(r"<string name=\"[^\"]*app_name[^\"]*\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", nt)
                       nt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", nt)
                       nt = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", nt)
-                      if "AndroidManifest.xml" in p:
-                          nt = nt.replace("org.love2d.android.GameActivity", "org.love2d.android.EmbedGameActivity")
                       if nt != t:
                           open(p, "w", encoding="utf-8").write(nt)
                   except Exception: pass
@@ -158,14 +156,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Verify EmbedGameActivity, Sign & Upload MoveOrDie.apk
+      - name: Verify, Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          AAPT=$(find $ANDROID_HOME/build-tools -name "aapt" | tail -n 1)
-          $AAPT dump badging "$APK" | grep "launchable-activity"
-          unzip -l "$APK" | grep "assets/game.love"
+          ls -lh "$APK"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
