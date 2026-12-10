@@ -42,7 +42,7 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Touch Controls & Set Original Logo
+      - name: Inject Touch Controls & Set Real App Name + Logo
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local touch = { left = false, right = false, jump = false }
@@ -105,14 +105,19 @@ jobs:
           end
           EOF
 
+          # Remove adaptive XML icons so Android uses our PNG logo everywhere
+          find love-android/app/src -path "*mipmap-anydpi*" -delete || true
           ICON=$(find game_bundle -iname "*icon*.png" -o -iname "*logo*.png" | head -n 1)
+          echo "Using icon: $ICON"
           if [ -n "$ICON" ]; then
               find love-android/app/src -name "ic_launcher*.png" -exec cp "$ICON" {} \;
+              find love-android/app/src -name "love.png" -exec cp "$ICON" {} \;
           fi
 
-          mkdir -p love-android/app/src/embed/assets
-          # Store without re-compression (-0) so Android loads assets faster and Java uses minimal RAM
-          (cd game_bundle && zip -0rq ../love-android/app/src/embed/assets/game.love .)
+          # Place game.love in both main/assets and embed/assets
+          mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
+          (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
+          cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
 
       - name: Switch Engine to Standard Lua 5.1 & Build 64-bit APK
         env:
@@ -120,7 +125,10 @@ jobs:
         run: |
           cd love-android
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
-          find app/src -name "strings.xml" -exec sed -i 's/LÖVE for Android/Move or Die/g' {} + || true
+          # Change app_name and package name across build.gradle, Manifest, and strings.xml
+          find app -type f \( -name "*.gradle*" -o -name "strings.xml" -o -name "AndroidManifest.xml" \) -exec sed -i 's/LÖVE for Android/Move or Die/g' {} + || true
+          find app -type f \( -name "*.gradle*" -o -name "strings.xml" -o -name "AndroidManifest.xml" \) -exec sed -i 's/LOVE for Android/Move or Die/g' {} + || true
+          sed -i 's/org.love2d.android/com.thoseawesomeguys.moveordie/g' app/build.gradle* app/src/main/AndroidManifest.xml || true
           find . -name "CMakeLists.txt" -exec sed -i 's/LOVE_JIT 1/LOVE_JIT 0/g' {} + || true
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
