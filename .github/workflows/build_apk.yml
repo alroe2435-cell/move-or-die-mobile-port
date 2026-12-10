@@ -27,23 +27,21 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
 
-      - name: Download Assets, Code & Exact Icon
+      - name: Download assets.zip & Icon from Release Fun
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
-          if [ -f download/assets.zip ]; then
-            unzip -qn download/assets.zip -d game_bundle
-            if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
-              SUB=$(ls -1 game_bundle)
-              mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
-            fi
+          unzip -qn download/assets.zip -d game_bundle
+          if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
+            SUB=$(ls -1 game_bundle)
+            mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
-          unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
+          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Setup Touch, Controllers, Crash Screen & Real Icon
+      - name: Inject Touch, Controllers, Crash Catcher & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local t = { l = false, r = false, j = false, on = true }
@@ -130,11 +128,12 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
-          mkdir -p love-android/app/src/embed/assets
-          (cd game_bundle && zip -0rq ../love-android/app/src/embed/assets/game.love .)
+          mkdir -p love-android/app/src/embedNoRecord/assets love-android/app/src/main/assets
+          (cd game_bundle && zip -0rq ../love-android/app/src/embedNoRecord/assets/game.love .)
+          cp love-android/app/src/embedNoRecord/assets/game.love love-android/app/src/main/assets/game.love
           rm -rf game_bundle download
 
-      - name: Force GameActivity to Load Embedded game.love & Build APK
+      - name: Patch Manifest & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -153,23 +152,16 @@ jobs:
                       if nt != t:
                           open(p, "w", encoding="utf-8").write(nt)
                   except Exception: pass
-
-          # Patch GameActivity.java to always extract and launch game.love from APK assets
-          for jf in glob.glob("**/GameActivity.java", recursive=True):
-              jt = open(jf, encoding="utf-8").read()
-              jt = jt.replace("getIntent().getData()", "(getIntent().getData() != null ? getIntent().getData() : android.net.Uri.parse(\"content://org.love2d.android.game/game.love\"))")
-              jt = jt.replace("if (BuildConfig.EMBED)", "if (true)")
-              open(jf, "w", encoding="utf-8").write(jt)
-              print("Patched Java loader in:", jf)
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Sign & Upload MoveOrDie.apk
+      - name: Verify game.love Inside APK, Sign & Upload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          unzip -l "$APK" | grep "assets/game.love"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
