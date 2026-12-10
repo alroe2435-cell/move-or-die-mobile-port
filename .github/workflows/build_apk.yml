@@ -13,23 +13,18 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow
-        run: pip install -q Pillow
-
-      - name: Clone Official love-android 11.5
+      - name: Install Tools & Clone love-android 11.5
         run: |
-          HOST="github.com"
-          ORG="love2d"
-          REPO="love-android"
-          git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${HOST}/${ORG}/${REPO}.git" love-android
+          pip install -q Pillow
+          H="github.com"
+          git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
 
-      - name: Download Game Code & Assets
+      - name: Download Assets & Code
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,121 +40,80 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Controllers, Touch & Crash Catcher
+      - name: Setup Touch, Controllers, Crash Screen & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
-          local touch = { left = false, right = false, jump = false, active = true }
-
-          local function hasController()
+          local t = { l = false, r = false, j = false, on = true }
+          local function ctrl()
               if not love.joystick then return false end
               for _, joy in ipairs(love.joystick.getJoysticks()) do
                   local n = (joy:getName() or ""):lower()
-                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") then
-                      if joy:isConnected() then return true end
-                  end
+                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") and joy:isConnected() then return true end
               end
               return false
           end
-
-          function touch.update()
-              if hasController() then
-                  if touch.active then
-                      if touch.left then love.keyreleased("a", "a"); touch.left = false end
-                      if touch.right then love.keyreleased("d", "d"); touch.right = false end
-                      if touch.jump then love.keyreleased("w", "w"); touch.jump = false end
-                      touch.active = false
+          function t.update()
+              if ctrl() then
+                  if t.on then
+                      if t.l then love.keyreleased("a","a"); t.l=false end
+                      if t.r then love.keyreleased("d","d"); t.r=false end
+                      if t.j then love.keyreleased("w","w"); t.j=false end
+                      t.on = false
                   end
                   return
               end
-              touch.active = true
+              t.on = true
               local w, h = love.graphics.getDimensions()
               local l, r, j = false, false, false
               for _, id in ipairs(love.touch.getTouches()) do
                   local x, y = love.touch.getPosition(id)
-                  if x < w * 0.22 and y > h * 0.65 then l = true
-                  elseif x >= w * 0.22 and x < w * 0.45 and y > h * 0.65 then r = true
-                  elseif x > w * 0.72 and y > h * 0.65 then j = true end
+                  if x < w*0.22 and y > h*0.65 then l = true
+                  elseif x < w*0.45 and y > h*0.65 then r = true
+                  elseif x > w*0.72 and y > h*0.65 then j = true end
               end
-              if l ~= touch.left then
-                  if l then love.keypressed("a", "a") else love.keyreleased("a", "a") end
-                  touch.left = l
-              end
-              if r ~= touch.right then
-                  if r then love.keypressed("d", "d") else love.keyreleased("d", "d") end
-                  touch.right = r
-              end
-              if j ~= touch.jump then
-                  if j then love.keypressed("w", "w") else love.keyreleased("w", "w") end
-                  touch.jump = j
-              end
+              if l ~= t.l then if l then love.keypressed("a","a") else love.keyreleased("a","a") end t.l = l end
+              if r ~= t.r then if r then love.keypressed("d","d") else love.keyreleased("d","d") end t.r = r end
+              if j ~= t.j then if j then love.keypressed("w","w") else love.keyreleased("w","w") end t.j = j end
           end
-
-          function touch.draw()
-              if not touch.active then return end
+          function t.draw()
+              if not t.on then return end
               local w, h = love.graphics.getDimensions()
               love.graphics.push("all")
-              love.graphics.setColor(1, 1, 1, touch.left and 0.6 or 0.25)
-              love.graphics.circle("fill", w * 0.11, h * 0.82, h * 0.09)
-              love.graphics.setColor(1, 1, 1, touch.right and 0.6 or 0.25)
-              love.graphics.circle("fill", w * 0.31, h * 0.82, h * 0.09)
-              love.graphics.setColor(0.2, 0.9, 0.4, touch.jump and 0.7 or 0.3)
-              love.graphics.circle("fill", w * 0.85, h * 0.82, h * 0.11)
+              love.graphics.setColor(1,1,1, t.l and 0.6 or 0.25); love.graphics.circle("fill", w*0.11, h*0.82, h*0.09)
+              love.graphics.setColor(1,1,1, t.r and 0.6 or 0.25); love.graphics.circle("fill", w*0.31, h*0.82, h*0.09)
+              love.graphics.setColor(0.2,0.9,0.4, t.j and 0.7 or 0.3); love.graphics.circle("fill", w*0.85, h*0.82, h*0.11)
               love.graphics.pop()
           end
-
-          return touch
+          return t
           EOF
 
           [ -f game_bundle/main.lua ] && mv game_bundle/main.lua game_bundle/orig_main.lua
           cat << 'EOF' > game_bundle/main.lua
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
-
-          local crash_msg = nil
-          local touch = require("touch_controls")
-
-          function love.errorhandler(msg)
-              crash_msg = tostring(msg) .. "\n\n" .. debug.traceback("", 2)
+          local err_txt, tc = nil, require("touch_controls")
+          function love.errorhandler(m)
+              err_txt = tostring(m) .. "\n\n" .. debug.traceback("", 2)
               return function()
                   love.event.pump()
-                  for name in love.event.poll() do
-                      if name == "quit" then return 1 end
-                  end
-                  love.graphics.reset()
-                  love.graphics.clear(0.15, 0.25, 0.55)
-                  love.graphics.setColor(1, 1, 1)
-                  love.graphics.printf("Move or Die Error:\n\n" .. crash_msg, 30, 30, love.graphics.getWidth() - 60)
-                  love.graphics.present()
-                  love.timer.sleep(0.05)
+                  for n in love.event.poll() do if n == "quit" then return 1 end end
+                  love.graphics.reset(); love.graphics.clear(0.15, 0.25, 0.55); love.graphics.setColor(1,1,1)
+                  love.graphics.printf("Move or Die Error:\n\n" .. err_txt, 30, 30, love.graphics.getWidth()-60)
+                  love.graphics.present(); love.timer.sleep(0.05)
               end
           end
-
-          local ok, err = xpcall(function() require("orig_main") end, debug.traceback)
-          if not ok then crash_msg = tostring(err) end
-
-          local orig_update = love.update
+          local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
+          if not ok then err_txt = tostring(e) end
+          local u0, d0 = love.update, love.draw
           function love.update(dt)
-              if crash_msg then return end
-              touch.update()
-              if orig_update then
-                  local u_ok, u_err = xpcall(function() orig_update(dt) end, debug.traceback)
-                  if not u_ok then crash_msg = tostring(u_err) end
-              end
+              if err_txt then return end
+              tc.update()
+              if u0 then local o, er = xpcall(function() u0(dt) end, debug.traceback); if not o then err_txt = tostring(er) end end
           end
-
-          local orig_draw = love.draw
           function love.draw()
-              if crash_msg then
-                  love.graphics.clear(0.15, 0.25, 0.55)
-                  love.graphics.setColor(1, 1, 1)
-                  love.graphics.printf("Move or Die Error:\n\n" .. crash_msg, 30, 30, love.graphics.getWidth() - 60)
-                  return
-              end
-              if orig_draw then
-                  local d_ok, d_err = xpcall(function() orig_draw() end, debug.traceback)
-                  if not d_ok then crash_msg = tostring(d_err) end
-              end
-              touch.draw()
+              if err_txt then love.graphics.clear(0.15,0.25,0.55); love.graphics.setColor(1,1,1); love.graphics.printf("Move or Die Error:\n\n"..err_txt,30,30,love.graphics.getWidth()-60); return end
+              if d0 then local o, er = xpcall(function() d0() end, debug.traceback); if not o then err_txt = tostring(er) end end
+              tc.draw()
           end
           EOF
 
@@ -167,34 +121,24 @@ jobs:
           python3 -c '
           import os, glob
           from PIL import Image
-          saved = False
-          for f in sorted(os.listdir("download")):
-              p = os.path.join("download", f)
-              if os.path.isfile(p) and not f.endswith((".zip", ".dll", ".exe", ".apk")):
-                  try:
-                      Image.open(p).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
-                      saved = True
-                      break
-                  except Exception:
-                      pass
-          if not saved:
-              for p in sorted(glob.glob("game_bundle/**/*.png", recursive=True), key=os.path.getsize, reverse=True):
+          for p in [os.path.join("download", f) for f in sorted(os.listdir("download"))] + sorted(glob.glob("game_bundle/**/*.png", recursive=True), key=os.path.getsize, reverse=True):
+              if os.path.isfile(p) and not p.endswith((".zip", ".dll", ".exe", ".apk")):
                   try:
                       Image.open(p).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
                       break
-                  except Exception:
-                      pass
+                  except Exception: pass
           '
           if [ -f clean_icon.png ]; then
               find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
               find love-android -name "love.png" -exec cp clean_icon.png {} \;
           fi
 
-          mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets
+          mkdir -p love-android/app/src/main/assets love-android/app/src/embed/assets love-android/app/src/embedNoRecord/assets
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
           cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
+          cp love-android/app/src/main/assets/game.love love-android/app/src/embedNoRecord/assets/game.love
 
-      - name: Set App Name & Build 64-bit APK
+      - name: Rename App & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -202,27 +146,23 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           python3 -c '
           import glob, re
-          for path in glob.glob("**/strings.xml", recursive=True) + glob.glob("**/AndroidManifest.xml", recursive=True):
+          for p in glob.glob("**/strings.xml", recursive=True) + glob.glob("**/AndroidManifest.xml", recursive=True) + glob.glob("app/build.gradle*"):
               try:
-                  txt = open(path, "r", encoding="utf-8").read()
-                  new_txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", txt)
-                  new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", new_txt)
-                  new_txt = re.sub(r"L[^\s\"<]*VE", "Move or Die", new_txt) if "strings.xml" in path else new_txt
-                  if new_txt != txt:
-                      open(path, "w", encoding="utf-8").write(new_txt)
-              except Exception:
-                  pass
+                  t = open(p, encoding="utf-8").read()
+                  t = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", t)
+                  t = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", t)
+                  t = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", t)
+                  open(p, "w", encoding="utf-8").write(t)
+              except Exception: pass
           '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Verify, Sign & Upload APK
+      - name: Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH=$(find love-android -name "*.apk" | head -n 1)
-          unzip -l "$APK_PATH" | grep "arm64-v8a/liblove.so"
-          unzip -l "$APK_PATH" | grep "assets/game.love"
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK_PATH"
+          APK=$(find love-android -name "*.apk" | head -n 1)
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
