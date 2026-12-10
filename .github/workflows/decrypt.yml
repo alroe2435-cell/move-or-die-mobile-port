@@ -15,7 +15,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full wine32:i386 python3-pip
+          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb
 
       - name: Download from Release
         env:
@@ -31,7 +31,6 @@ jobs:
           cp download/*.dll download/*.exe wine_game/ 2>/dev/null || true
           cp -r extracted/* wine_game/
 
-          # Create a Lua dumper script as main.lua inside wine_game to read all .el files via the engine's built-in loader!
           cat << 'EOF' > wine_game/main.lua
           function love.load()
               local function scan(dir)
@@ -66,8 +65,12 @@ jobs:
           end
           EOF
 
-          WINEDEBUG=-all xvfb-run -a wine wine_game/love.exe wine_game || true
-          find ~/.wine -path "*/mod_dump/dumped/*" -type f -exec cp --parents {} decrypted/ \; 2>/dev/null || true
+          xvfb-run -a wine wine_game/love.exe wine_game 2>&1 | tail -n 15 || true
+          find /home/runner -path "*/mod_dump/dumped/*" -type f | while read f; do
+              rel="${f#*/mod_dump/dumped/}"
+              mkdir -p "decrypted/$(dirname "$rel")"
+              cp "$f" "decrypted/$rel"
+          done
           echo "Dumped count:" $(find decrypted -name "*.lua" | wc -l)
 
       - name: Add 11.5 Compatibility & Mocks and Upload ZIP
