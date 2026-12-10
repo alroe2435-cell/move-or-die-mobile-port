@@ -1,0 +1,37 @@
+name: Decrypt Move or Die EL files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decrypt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install 7zip
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full
+
+      - name: Download from Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p download extracted
+          gh release download Fun -R ${{ github.repository }} -D download
+          7z x download/* -oextracted -y
+
+      - name: Inspect and Test Decrypt
+        run: |
+          python3 -c '
+          import glob
+
+          files = glob.glob("extracted/**/*.el", recursive=True)
+          print(f"Found {len(files)} .el files")
+          if files:
+              sample = files[0]
+              with open(sample, "rb") as f:
+                  data = f.read(64)
+              print("Sample file:", sample)
+              print("First 64 bytes hex:", data.hex())
+          '
