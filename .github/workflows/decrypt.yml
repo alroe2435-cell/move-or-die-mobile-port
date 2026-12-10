@@ -25,7 +25,7 @@ jobs:
       - name: Analyze EL Entropy and Magic Bytes
         run: |
           python3 -c '
-          import glob, math
+          import os, glob, math
           from collections import Counter
 
           files = sorted(glob.glob("extracted/**/*.el", recursive=True))
@@ -34,5 +34,6 @@ jobs:
                   d = f.read()
               c = Counter(d)
               ent = -sum((v/len(d))*math.log2(v/len(d)) for v in c.values())
-              print(f"{fpath.split(\"/\")[-1]} | size={len(d)} | entropy={ent:.2f} | head={d[:8].hex()}")
+              name = os.path.basename(fpath)
+              print(f"{name} | size={len(d)} | entropy={ent:.2f} | head={d[:8].hex()}")
           '
