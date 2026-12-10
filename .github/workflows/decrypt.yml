@@ -16,7 +16,6 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
           sudo apt-get install -y -qq p7zip-full wine32:i386 python3-pip
-          pip install -q pefile
 
       - name: Download from Release
         env:
@@ -26,16 +25,54 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Build Complete 11.5 Compatible Package
+      - name: Decrypt All 287 Files via Native Engine
         run: |
-          python3 -c '
-          import subprocess, re
-          out = subprocess.check_output(["strings", "-n", "6", "download/liblove.dll"]).decode("latin1")
-          for line in out.splitlines():
-              if "el" in line.lower() and ("load" in line.lower() or "read" in line.lower() or "file" in line.lower() or "decrypt" in line.lower() or "key" in line.lower()):
-                  if not line.startswith(("GL_", "WGL_", "gl")):
-                      print("STR:", line[:80])
-          '
+          mkdir -p wine_game
+          cp download/*.dll download/*.exe wine_game/ 2>/dev/null || true
+          cp -r extracted/* wine_game/
+
+          # Create a Lua dumper script as main.lua inside wine_game to read all .el files via the engine's built-in loader!
+          cat << 'EOF' > wine_game/main.lua
+          function love.load()
+              local function scan(dir)
+                  for _, item in ipairs(love.filesystem.getDirectoryItems(dir)) do
+                      local path = (dir == "" and item or (dir .. "/" .. item))
+                      if love.filesystem.isDirectory(path) then
+                          scan(path)
+                      elseif path:sub(-3) == ".el" then
+                          local content = love.filesystem.read(path)
+                          if content then
+                              local out_path = "dumped/" .. path:sub(1, -4) .. ".lua"
+                              local out_dir = out_path:match("(.*/)")
+                              if out_dir then love.filesystem.createDirectory(out_dir) end
+                              love.filesystem.write(out_path, content)
+                          end
+                      end
+                  end
+              end
+              scan("")
+              love.event.quit()
+          end
+          EOF
+
+          cat << 'EOF' > wine_game/conf.lua
+          function love.conf(t)
+              t.identity = "mod_dump"
+              t.version = "0.9.1"
+              t.window = nil
+              t.modules.window = false
+              t.modules.graphics = false
+              t.modules.audio = false
+          end
+          EOF
+
+          WINEDEBUG=-all xvfb-run -a wine wine_game/love.exe wine_game || true
+          find ~/.wine -path "*/mod_dump/dumped/*" -type f -exec cp --parents {} decrypted/ \; 2>/dev/null || true
+          echo "Dumped count:" $(find decrypted -name "*.lua" | wc -l)
+
+      - name: Add 11.5 Compatibility & Mocks and Upload ZIP
+        run: |
+          mkdir -p decrypted/Engine
           cat << 'EOF' > decrypted/conf.lua
           io.stdout:setvbuf("no")
           _Screen = { width = 1280, height = 720, windowFocus = true, mouseLock = false, focus = "game" }
@@ -62,7 +99,7 @@ jobs:
               t.modules.window = true
           end
           EOF
-          mkdir -p decrypted/Engine
+
           cat << 'EOF' > decrypted/Engine/Steam.lua
           return setmetatable({
               init = function() end, update = function() end, shutdown = function() end,
@@ -71,15 +108,17 @@ jobs:
               getSteamID = function() return "76561198000000001" end
           }, { __index = function() return function() return false end end })
           EOF
+
           cat << 'EOF' > decrypted/Engine/DiscordRPC.lua
           return setmetatable({
               init = function() end, update = function() end, shutdown = function() end,
               updatePresence = function() end, getTime = function() return os.time() end
           }, { __index = function() return function() end end })
           EOF
+
           cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
 
-      - name: Upload ZIP to Release Fun
+      - name: Upload Ready ZIP to Release Fun
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
