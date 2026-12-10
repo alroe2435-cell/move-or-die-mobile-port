@@ -42,7 +42,7 @@ jobs:
           find game_bundle -name "*.el" -delete
           unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-      - name: Inject Touch Controls & Set Real App Name + Logo
+      - name: Inject Touch Controls & Set Real App Name + Character Logo
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local touch = { left = false, right = false, jump = false }
@@ -107,8 +107,14 @@ jobs:
 
           # Remove adaptive XML icons so Android uses our PNG logo everywhere
           find love-android/app/src -path "*mipmap-anydpi*" -delete || true
-          ICON=$(find game_bundle -iname "*icon*.png" -o -iname "*logo*.png" | head -n 1)
-          echo "Using icon: $ICON"
+          
+          # Use app_icon.png if uploaded to Release, otherwise pick main logo/title image (not small UI icons)
+          if [ -f download/app_icon.png ]; then
+              ICON="download/app_icon.png"
+          else
+              ICON=$(find game_bundle -type f \( -iname "*logo*.png" -o -iname "*title*.png" -o -iname "*splash*.png" -o -iname "*banner*.png" \) -size +20k | head -n 1)
+          fi
+          echo "Selected App Icon: $ICON"
           if [ -n "$ICON" ]; then
               find love-android/app/src -name "ic_launcher*.png" -exec cp "$ICON" {} \;
               find love-android/app/src -name "love.png" -exec cp "$ICON" {} \;
@@ -119,17 +125,27 @@ jobs:
           (cd game_bundle && zip -0rq ../love-android/app/src/main/assets/game.love .)
           cp love-android/app/src/main/assets/game.love love-android/app/src/embed/assets/game.love
 
-      - name: Switch Engine to Standard Lua 5.1 & Build 64-bit APK
+      - name: Set App Name to Move or Die & Build Stable 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
           cd love-android
           echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
-          # Change app_name and package name across build.gradle, Manifest, and strings.xml
-          find app -type f \( -name "*.gradle*" -o -name "strings.xml" -o -name "AndroidManifest.xml" \) -exec sed -i 's/LÖVE for Android/Move or Die/g' {} + || true
-          find app -type f \( -name "*.gradle*" -o -name "strings.xml" -o -name "AndroidManifest.xml" \) -exec sed -i 's/LOVE for Android/Move or Die/g' {} + || true
-          sed -i 's/org.love2d.android/com.thoseawesomeguys.moveordie/g' app/build.gradle* app/src/main/AndroidManifest.xml || true
-          find . -name "CMakeLists.txt" -exec sed -i 's/LOVE_JIT 1/LOVE_JIT 0/g' {} + || true
+          # Force app_name in build.gradle and strings.xml to Move or Die
+          python3 -c '
+          import glob, re
+          for path in glob.glob("app/**/*", recursive=True):
+              if path.endswith((".gradle", ".kts", "strings.xml", "AndroidManifest.xml")):
+                  try:
+                      txt = open(path, "r", encoding="utf-8").read()
+                      new_txt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", txt)
+                      new_txt = new_txt.replace("org.love2d.android", "com.thoseawesomeguys.moveordie")
+                      if new_txt != txt:
+                          open(path, "w", encoding="utf-8").write(new_txt)
+                          print("Updated name in:", path)
+                  except Exception:
+                      pass
+          '
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
