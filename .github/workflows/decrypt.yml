@@ -2,6 +2,8 @@ name: Decrypt Move or Die EL files
 
 on:
   push:
+  release:
+    types: [published, edited]
   workflow_dispatch:
 
 permissions:
@@ -21,16 +23,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download extracted decrypted
+          mkdir -p download extracted decrypted wine_game
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
-
-      - name: Decrypt All 287 Files via Native Engine
-        run: |
-          mkdir -p wine_game
+          7z x download/dlls.zip -owine_game -y || true
           cp download/*.dll download/*.exe wine_game/ 2>/dev/null || true
           cp -r extracted/* wine_game/
 
+      - name: Decrypt All 287 Files via Native Engine
+        run: |
           cat << 'EOF' > wine_game/main.lua
           function love.load()
               local function scan(dir)
