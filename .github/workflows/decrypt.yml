@@ -12,59 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q pefile pycryptodome
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq binutils
 
       - name: Download from Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download extracted decrypted
+          mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
-          7z x download/src+engine -oextracted -y
 
-      - name: Extract AES Key from liblove.dll and Decrypt
+      - name: Read Exact Decrypt Loop
         run: |
-          python3 -c '
-          import pefile, os, shutil
-          from Crypto.Cipher import AES
-
-          with open("download/liblove.dll", "rb") as f:
-              dll = f.read()
-
-          # Test 16-byte and 32-byte windows from .rdata near /init.el against GlobalVariables.el
-          pe = pefile.PE("download/liblove.dll")
-          gv = open("extracted/Engine/GlobalVariables.el", "rb").read()
-          iv = gv[:16]
-          ct = gv[16:64]
-
-          found_key = None
-          for sec in pe.sections:
-              if b".rdata" in sec.Name or b".data" in sec.Name:
-                  blob = sec.get_data()
-                  for i in range(len(blob) - 16):
-                      k = blob[i:i+16]
-                      pt = AES.new(k, AES.MODE_CBC, iv).decrypt(ct)
-                      if all(32 <= b <= 126 or b in (9, 10, 13) for b in pt[:32]):
-                          print("FOUND AES-128 KEY:", k.hex())
-                          print("Decrypted preview:", pt[:48])
-                          found_key = k
-                          break
-              if found_key:
-                  break
-
-          if not found_key:
-              print("Trying ECB / 32-byte AES...")
-              for sec in pe.sections:
-                  if b".rdata" in sec.Name or b".data" in sec.Name:
-                      blob = sec.get_data()
-                      for i in range(len(blob) - 32):
-                          k = blob[i:i+32]
-                          pt = AES.new(k, AES.MODE_CBC, iv).decrypt(ct)
-                          if all(32 <= b <= 126 or b in (9, 10, 13) for b in pt[:32]):
-                              print("FOUND AES-256 KEY:", k.hex())
-                              print("Decrypted preview:", pt[:48])
-                              found_key = k
-                              break
-                  if found_key:
-                      break
-          '
+          objdump -d -M intel --start-address=0x10282060 --stop-address=0x102821c0 download/liblove.dll
