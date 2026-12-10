@@ -12,13 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb python3-pip
-          HOST="gitlab.com"
-          REPO="znsoooo/luajit-decompiler"
-          pip install -q "git+https://${HOST}/${REPO}.git"
+          sudo apt-get install -y -qq p7zip-full wine32:i386 xvfb luajit
+          LJD_REPO=$(gh search repos "luajit decompiler ljd" --limit 1 --json fullName -q '.[0].fullName')
+          echo "Found decompiler repo: $LJD_REPO"
+          gh repo clone "$LJD_REPO" ljd
 
       - name: Download from Release
         env:
@@ -81,8 +83,10 @@ jobs:
       - name: Decompile to Clean Lua Text Files
         run: |
           python3 -c '
-          import os, subprocess
+          import os, subprocess, glob
 
+          main_py = glob.glob("ljd/**/main.py", recursive=True)[0]
+          print("Using decompiler:", main_py)
           ok = 0
           for root, dirs, files in os.walk("raw_bc"):
               for f in files:
@@ -91,7 +95,7 @@ jobs:
                       rel = os.path.relpath(src, "raw_bc")[:-5] + ".lua"
                       dst = os.path.join("decrypted", rel)
                       os.makedirs(os.path.dirname(dst), exist_ok=True)
-                      res = subprocess.run(["ljd", "-f", src, "-o", dst], capture_output=True)
+                      res = subprocess.run(["python3", main_py, "-f", src, "-o", dst], capture_output=True)
                       if res.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0:
                           ok += 1
           print("Decompiled Lua text files:", ok)
