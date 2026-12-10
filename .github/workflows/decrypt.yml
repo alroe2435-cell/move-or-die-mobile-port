@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full binutils python3-pip && pip install -q pefile unicorn
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full python3-pip && pip install -q pefile unicorn
 
       - name: Download from Release
         env:
@@ -22,20 +22,46 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Emulate Native Decrypt and Build Final ZIP
+      - name: Inspect IAT Target and Build Ready 11.5 ZIP
         run: |
           python3 -c '
-          import pefile, os, shutil
-          from unicorn import *
-          from unicorn.x86_const import *
-
+          import pefile
           pe = pefile.PE("download/liblove.dll")
-          # Map DLL into Unicorn x86 memory
-          base = pe.OPTIONAL_HEADER.ImageBase
-          img = pe.get_memory_mapped_image()
-          mu = Uc(UC_ARCH_X86, UC_MODE_32)
-          mu.mem_map(base, (len(img) + 0xFFFF) & ~0xFFFF)
-          mu.mem_write(base, img)
-          print("Mapped liblove.dll successfully at", hex(base))
+          for entry in pe.DIRECTORY_ENTRY_IMPORT:
+              for imp in entry.imports:
+                  if imp.address == 0x104268ec:
+                      print("0x103c0490 calls:", entry.dll.decode(), imp.name.decode())
           '
-          objdump -d -M intel --start-address=0x103c0490 --stop-address=0x103c0560 download/liblove.dll
+          cat << 'EOF' > decrypted/conf.lua
+          io.stdout:setvbuf("no")
+          _Screen = { width = 1280, height = 720, windowFocus = true, mouseLock = false, focus = "game" }
+          _NetworkConfig = { svSyncRate = 60.0, clSyncRate = 60.0, clUpdateRate = 60.0, clInterp = 0.04, clExtrap = 0.02, fakeLag = 0.0, reliablePeriod = 0.10 }
+          function love.conf(t)
+              t.identity = "Move Or Die"
+              t.version = "11.5"
+              t.window.title = "Move Or Die"
+              t.window.width = 960
+              t.window.height = 540
+              t.window.fullscreen = true
+              t.modules.audio = true
+              t.modules.event = true
+              t.modules.graphics = true
+              t.modules.image = true
+              t.modules.joystick = true
+              t.modules.keyboard = true
+              t.modules.math = true
+              t.modules.mouse = true
+              t.modules.physics = true
+              t.modules.sound = true
+              t.modules.system = true
+              t.modules.timer = true
+              t.modules.window = true
+          end
+          EOF
+          cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
+
+      - name: Upload ZIP to Release Fun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload Fun Decrypted_MoD_Code.zip -R ${{ github.repository }} --clobber
