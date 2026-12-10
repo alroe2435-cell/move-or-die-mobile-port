@@ -119,15 +119,18 @@ jobs:
           find app/src -name "strings.xml" -exec sed -i 's/LÖVE for Android/Move or Die/g' {} + || true
           find . -name "CMakeLists.txt" -exec sed -i 's/LOVE_JIT 1/LOVE_JIT 0/g' {} + || true
           chmod +x gradlew
-          ./gradlew tasks --all | grep -i assemble || true
-          ./gradlew assembleEmbedRelease --no-daemon || ./gradlew assembleNormalRelease --no-daemon
+          ./gradlew assembleEmbedNoRecordRelease assembleEmbedRecordRelease assembleNormalRelease --continue --no-daemon || true
+          find . -name "*.apk"
 
       - name: Sign & Upload MoveOrDie.apk to Release Fun
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          echo "Built APK: $APK_PATH"
+          APK_PATH=$(find love-android -name "*embed*.apk" -o -name "*.apk" | head -n 1)
+          echo "Found APK at: $APK_PATH"
+          if [ -z "$APK_PATH" ]; then
+            echo "No APK generated!" && exit 1
+          fi
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK_PATH"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
