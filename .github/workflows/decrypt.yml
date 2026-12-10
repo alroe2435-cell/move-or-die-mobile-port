@@ -20,25 +20,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p download extracted
+          mkdir -p download
           gh release download Fun -R ${{ github.repository }} -D download
-          7z x download/src+engine -oextracted -y
 
-      - name: Extract Key and Inspect Binary
+      - name: Inspect Love Engine Binaries
         run: |
           python3 -c '
-          import os, re
+          import glob, re
 
-          exe_path = "download/MoveOrDie.exe"
-          if not os.path.exists(exe_path):
-              print("MoveOrDie.exe not found in release yet!")
-              exit(1)
-
-          with open(exe_path, "rb") as f:
-              data = f.read()
-
-          strings = re.findall(b"[ -~]{6,}", data)
-          for s in strings:
-              if any(k in s.lower() for k in [b".el", b"decrypt", b"cipher", b"aes", b"key", b"love"]):
-                  print(s.decode("ascii", errors="ignore"))
+          for path in glob.glob("download/*"):
+              if path.endswith((".dll", ".exe")) and "MoveOrDie" not in path:
+                  print("=== Scanning:", path, "===")
+                  with open(path, "rb") as f:
+                      data = f.read()
+                  strings = re.findall(b"[ -~]{4,}", data)
+                  for i, s in enumerate(strings):
+                      if b".el" in s.lower() or b"el_" in s.lower() or b"decrypt" in s.lower():
+                          context = [x.decode("ascii", errors="ignore") for x in strings[max(0, i-3):min(len(strings), i+6)]]
+                          print("MATCH:", " | ".join(context))
           '
