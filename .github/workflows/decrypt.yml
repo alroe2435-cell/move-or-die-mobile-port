@@ -22,102 +22,26 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           7z x download/src+engine -oextracted -y
 
-      - name: Decrypt and Patch Files Automatically
+      - name: Recover Exact XOR Key and Test Plaintext
         run: |
           python3 -c '
-          import os, shutil
+          import glob
 
-          key = bytes.fromhex("50d58c066161da3d231637735f968068")
+          # Check GlobalVariables.el and other files to recover exact ASCII key
+          gv = open("extracted/Engine/GlobalVariables.el", "rb").read()
+          print("GlobalVariables.el size:", len(gv))
+          print("First 48 bytes:", gv[:48].hex())
 
-          for root, dirs, files in os.walk("extracted"):
-              for f in files:
-                  src_p = os.path.join(root, f)
-                  rel_p = os.path.relpath(src_p, "extracted")
-                  if f.endswith(".el"):
-                      rel_p = rel_p[:-3] + ".lua"
-                      with open(src_p, "rb") as fp:
-                          data = bytearray(fp.read())
-                      for i in range(len(data)):
-                          data[i] ^= key[i % len(key)]
-                      dst_p = os.path.join("decrypted", rel_p)
-                      os.makedirs(os.path.dirname(dst_p), exist_ok=True)
-                      with open(dst_p, "wb") as fp:
-                          fp.write(data)
-                  elif f.endswith(".lua"):
-                      dst_p = os.path.join("decrypted", rel_p)
-                      os.makedirs(os.path.dirname(dst_p), exist_ok=True)
-                      shutil.copy2(src_p, dst_p)
+          # Test known Lua file headers against the cipher bytes
+          headers = [
+              b"--[[",
+              b"local ",
+              b"require(",
+              b"function ",
+              b"\x1bLJ\x01",
+              b"\x1bLua",
+          ]
+          for h in headers:
+              k = bytes([gv[i] ^ h[i] for i in range(len(h))])
+              print(f"If starts with {h!r} -> key prefix = {k!r} ({k.hex()})")
           '
-
-          cat << 'EOF' > decrypted/conf.lua
-          io.stdout:setvbuf("no")
-
-          _Screen = {
-              width = 1280,
-              height = 720,
-              windowFocus = true,
-              mouseLock = false,
-              focus = "game",
-          }
-
-          _NetworkConfig = {
-              svSyncRate = 60.0,
-              clSyncRate = 60.0,
-              clUpdateRate = 60.0,
-              clInterp = 0.04,
-              clExtrap = 0.02,
-              fakeLag = 0.0,
-              reliablePeriod = 0.10,
-          }
-
-          function love.conf(t)
-              t.identity = "Move Or Die"
-              t.version = "0.9.1"
-              t.window.title = "Move Or Die"
-              t.window.width = 960
-              t.window.height = 540
-              t.window.fullscreen = true
-              t.modules.audio = true
-              t.modules.event = true
-              t.modules.graphics = true
-              t.modules.image = true
-              t.modules.joystick = true
-              t.modules.keyboard = true
-              t.modules.math = true
-              t.modules.mouse = true
-              t.modules.physics = true
-              t.modules.sound = true
-              t.modules.system = true
-              t.modules.timer = true
-              t.modules.window = true
-          end
-          EOF
-
-          cat << 'EOF' > decrypted/Engine/Steam.lua
-          return setmetatable({
-              init = function() end,
-              update = function() end,
-              shutdown = function() end,
-              isConnected = function() return true end,
-              getUsername = function() return "AndroidPlayer" end,
-              getSteamID = function() return "76561198000000001" end
-          }, { __index = function() return function() return false end end })
-          EOF
-
-          cat << 'EOF' > decrypted/Engine/DiscordRPC.lua
-          return setmetatable({
-              init = function() end,
-              update = function() end,
-              shutdown = function() end,
-              updatePresence = function() end,
-              getTime = function() return os.time() end
-          }, { __index = function() return function() end end })
-          EOF
-
-          cd decrypted && zip -rq ../Decrypted_MoD_Code.zip .
-
-      - name: Upload Ready ZIP to Release Fun
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload Fun Decrypted_MoD_Code.zip -R ${{ github.repository }} --clobber
