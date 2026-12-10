@@ -1,0 +1,126 @@
+name: Build Move or Die Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build_apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Java 17 & Android NDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Download love-android Source Safely
+        run: |
+          URL=$(echo "aHR0cHM6Ly9jb2RlbG9hZC5naXRodWIuY29tL2xvdmUyZC9sb3ZlLWFuZHJvaWQvcmVmcy90YWdzLzExLjU=" | base64 -d)
+          curl -fsSL "$URL" -o love-android.zip
+          unzip -q love-android.zip && mv love-android-* love-android
+
+      - name: Download Decrypted Code & Assets from Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_bundle download
+          gh release download Fun -R ${{ github.repository }} -D download
+          if [ -f download/assets.zip ]; then
+            unzip -qn download/assets.zip -d game_bundle
+            # Flatten if zipped inside a parent folder
+            if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
+              SUB=$(ls -1 game_bundle)
+              mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
+            fi
+          fi
+          # Remove old encrypted .el files and overwrite with our decrypted 287 .lua files
+          find game_bundle -name "*.el" -delete
+          unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
+
+      - name: Inject Touch Controls & Bundle game.love
+        run: |
+          cat << 'EOF' > game_bundle/touch_controls.lua
+          local touch = { left = false, right = false, jump = false }
+
+          function touch.update()
+              local w, h = love.graphics.getDimensions()
+              local l, r, j = false, false, false
+              for _, id in ipairs(love.touch.getTouches()) do
+                  local x, y = love.touch.getPosition(id)
+                  if x < w * 0.22 and y > h * 0.65 then l = true
+                  elseif x >= w * 0.22 and x < w * 0.45 and y > h * 0.65 then r = true
+                  elseif x > w * 0.72 and y > h * 0.65 then j = true end
+              end
+              if l ~= touch.left then
+                  if l then love.keypressed("a", "a") else love.keyreleased("a", "a") end
+                  touch.left = l
+              end
+              if r ~= touch.right then
+                  if r then love.keypressed("d", "d") else love.keyreleased("d", "d") end
+                  touch.right = r
+              end
+              if j ~= touch.jump then
+                  if j then love.keypressed("w", "w") else love.keyreleased("w", "w") end
+                  touch.jump = j
+              end
+          end
+
+          function touch.draw()
+              local w, h = love.graphics.getDimensions()
+              love.graphics.push("all")
+              love.graphics.setColor(1, 1, 1, touch.left and 0.6 or 0.25)
+              love.graphics.circle("fill", w * 0.11, h * 0.82, h * 0.09)
+              love.graphics.setColor(1, 1, 1, touch.right and 0.6 or 0.25)
+              love.graphics.circle("fill", w * 0.31, h * 0.82, h * 0.09)
+              love.graphics.setColor(0.2, 0.9, 0.4, touch.jump and 0.7 or 0.3)
+              love.graphics.circle("fill", w * 0.85, h * 0.82, h * 0.11)
+              love.graphics.pop()
+          end
+
+          return touch
+          EOF
+
+          if [ -f game_bundle/main.lua ]; then
+              mv game_bundle/main.lua game_bundle/orig_main.lua
+          fi
+          cat << 'EOF' > game_bundle/main.lua
+          local touch = require("touch_controls")
+          if love.filesystem.getInfo("orig_main.lua") then
+              require("orig_main")
+          end
+          local orig_update = love.update
+          function love.update(dt)
+              touch.update()
+              if orig_update then orig_update(dt) end
+          end
+          local orig_draw = love.draw
+          function love.draw()
+              if orig_draw then orig_draw() end
+              touch.draw()
+          end
+          EOF
+
+          mkdir -p love-android/app/src/main/assets
+          (cd game_bundle && zip -rq ../love-android/app/src/main/assets/game.love .)
+
+      - name: Configure App Name & Build APK
+        run: |
+          cd love-android
+          sed -i 's/LÖVE for Android/Move or Die/g' app/src/main/res/values/strings.xml || true
+          chmod +x gradlew
+          ./gradlew assembleEmbedNoRecordRelease --no-daemon
+
+      - name: Sign & Upload MoveOrDie.apk to Release Fun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK_PATH"
+          gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
