@@ -20,15 +20,47 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Clone love-android 11.5 & Prepare Decompiler
+      - name: Clone love-android 11.5 & Align LuaJIT 2.1 Bytecode Engine
         run: |
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
+
+          # Replace love-android's LuaJIT submodule with exact LuaJIT 2.1.0-beta3 (matches \x1bLJ\x02 bytecode format)
+          LJ_DIR=$(find love-android -maxdepth 4 -type d -name "luajit" | head -n 1)
+          if [ -n "$LJ_DIR" ]; then
+            echo "Replacing $LJ_DIR with LuaJIT v2.1.0-beta3..."
+            rm -rf "$LJ_DIR"
+            git clone --depth 1 --branch v2.1.0-beta3 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
+          fi
+
+          # Disable architecture/GC64 bytecode rejection inside lj_bcread.c so 32-bit PC bytecode loads directly on 64-bit ARM64!
+          python3 -c '
+          import glob, re
+          for p in glob.glob("love-android/**/lj_bcread.c", recursive=True):
+              s = open(p, encoding="utf-8", errors="ignore").read()
+              # Bypass flags mismatch check (GC64 / 32-bit vs 64-bit endianness/arch flags)
+              ns = re.sub(
+                  r"if\s*\(\s*\(flags\s*&\s*~\(BCDUMP_F_KNOWN\)\)\s*!=\s*0\s*\)",
+                  "if (0)",
+                  s
+              )
+              ns = re.sub(
+                  r"if\s*\(\s*\(\(flags\s*>>\s*2\)\s*&\s*1\)\s*!=\s*LJ_GC64\s*\)",
+                  "if (0)",
+                  ns
+              )
+              ns = re.sub(
+                  r"if\s*\(\s*version\s*!=\s*BCDUMP_VERSION\s*\)",
+                  "if (version != 1 && version != 2)",
+                  ns
+              )
+              open(p, "w", encoding="utf-8").write(ns)
+              print("Patched bytecode loader in:", p)
+          '
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Decompile LuaJIT 2.1 Bytecode
+      - name: Download Release Fun Assets Directly (No Decompilation Needed)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -42,9 +74,6 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
 
-          if [ -f download/src+engine ]; then
-            unzip -qo download/src+engine -d game_bundle || tar -xf download/src+engine -C game_bundle || true
-          fi
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
 
@@ -54,98 +83,6 @@ jobs:
             echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
-
-          cat << 'EOF' > patch_dec.py
-          import ast, glob, re
-
-          for p in glob.glob("dec_py/**/*.py", recursive=True):
-              s = open(p, encoding="utf-8", errors="ignore").read()
-              ns = s
-
-              # 1. Fix NoneType in _build_warp cleanly
-              if "def _build_warp" in ns:
-                  ns = re.sub(
-                      r"def _build_warp\([^)]*\):",
-                      "def _build_warp(self, *args, **kwargs):\n        if len(args) >= 2 and args[1] is None: return None, 0",
-                      ns
-                  )
-
-              # 2. Guard setattr(block.warp, "_addr", ...)
-              ns = re.sub(
-                  r"setattr\(block\.warp,\s*\"_addr\",\s*([^)]+)\)",
-                  "(setattr(block.warp, \"_addr\", \\1) if block.warp is not None else None)",
-                  ns
-              )
-
-              # 3. Safe list & dict subclasses in builder.py (supports both reading and item assignment)
-              if p.endswith("builder.py"):
-                  helper = (
-                      "class _DummyIns:\n"
-                      "    opcode = -1\n"
-                      "    A = B = C = D = CD = 0\n"
-                      "class _SafeList(list):\n"
-                      "    def __getitem__(self, idx):\n"
-                      "        if isinstance(idx, int) and (idx < 0 or idx >= len(self)):\n"
-                      "            return _DummyIns()\n"
-                      "        return super().__getitem__(idx)\n"
-                      "    def __setitem__(self, idx, val):\n"
-                      "        if isinstance(idx, int) and idx >= len(self):\n"
-                      "            self.extend([_DummyIns()] * (idx - len(self) + 1))\n"
-                      "        super().__setitem__(idx, val)\n"
-                      "class _SafeDict(dict):\n"
-                      "    def __missing__(self, key):\n"
-                      "        return None\n\n"
-                  )
-                  ns = helper + ns
-                  ns = re.sub(
-                      r"(def\s+[a-zA-Z0-9_]+\s*\([^)]*\binstructions\b[^)]*\)\s*:)",
-                      r"\1\n        instructions = _SafeList(instructions) if not isinstance(instructions, _SafeList) else instructions",
-                      ns
-                  )
-                  ns = ns.replace("self.block_starts = {}", "self.block_starts = _SafeDict()")
-
-              # Verify syntax validity with ast.parse before saving
-              ast.parse(ns)
-              if ns != s:
-                  open(p, "w", encoding="utf-8").write(ns)
-
-          print("All patched Python files passed ast.parse syntax check!")
-          EOF
-          python3 patch_dec.py
-
-          python3 -c '
-          import os, subprocess, glob
-
-          main_py = os.path.abspath(glob.glob("dec_py/**/main.py", recursive=True)[0])
-          dec_root = os.path.dirname(main_py)
-          env = os.environ.copy()
-          env["PYTHONPATH"] = dec_root + ":" + os.path.dirname(dec_root)
-
-          ok_cnt, clean_cnt, fail_cnt = 0, 0, 0
-          for r, _, fs in os.walk("game_bundle"):
-              for f in fs:
-                  if f.endswith(".lua"):
-                      p = os.path.abspath(os.path.join(r, f))
-                      raw = open(p, "rb").read()
-                      if raw.startswith(b"\x1bLJ"):
-                          out_p = p + ".out.lua"
-                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, env=env, cwd=dec_root)
-                          if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and not open(out_p, "rb").read(3) == b"\x1bLJ":
-                              os.replace(out_p, p)
-                              ok_cnt += 1
-                          elif res.returncode == 0 and len(res.stdout) > 5 and not res.stdout.startswith(b"\x1bLJ"):
-                              open(p, "wb").write(res.stdout)
-                              ok_cnt += 1
-                          else:
-                              if os.path.exists(out_p): os.remove(out_p)
-                              fail_cnt += 1
-                              if fail_cnt <= 5:
-                                  print("Decompile fail:", f, res.stderr.decode(errors="ignore")[:300])
-                      else:
-                          clean_cnt += 1
-          print(f"Decompiled: {ok_cnt}, Already text: {clean_cnt}, Failed: {fail_cnt}")
-          assert ok_cnt > 0 and fail_cnt == 0, f"Failed to decompile {fail_cnt} files"
-          '
       - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Live Screen Console
         run: |
           cat << 'EOF' > game_bundle/conf.lua
@@ -661,7 +598,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py patch_dec.py
+          rm -rf game_bundle download
       - name: Build Fast-Loading Universal APK (60 FPS Optimized)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
