@@ -28,7 +28,7 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
-          git clone --depth 1 --branch v2.1.0-beta3 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
+          git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
 
           # Build 32-bit LuaJIT 2.1 (exact match to 32-bit PC bytecode) & 64-bit LuaJIT 2.1 (to syntax-verify output)
           make -C luajit_src CC="gcc -m32" -j$(nproc)
@@ -203,7 +203,7 @@ jobs:
                           out.append(f"r[{int(args[1])}][{int(args[2])}] = r[{int(args[0])}]")
                       elif op == "TSETM":
                           base = int(args[0])
-                          out.append(f"for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#_i_tmp+1]=r[{base}+_i] end")
+                          out.append(f"for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end")
                       elif op in ("CALL", "CALLM", "CALLT", "CALLMT"):
                           base = int(args[0])
                           nret = int(args[1]) - 1
