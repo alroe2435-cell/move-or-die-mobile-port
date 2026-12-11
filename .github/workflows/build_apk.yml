@@ -21,14 +21,23 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow & Clone love-android + ljd
+      - name: Install Pillow & Clone love-android + Live Decompiler
         env:
           GIT_TERMINAL_PROMPT: "0"
         run: |
-          pip install -q Pillow
+          pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          git clone --depth 1 "https://${H}/bobsayshilol/ljd.git" ljd || git clone --depth 1 "https://${H}/NightNord/ljd.git" ljd
+          LJD_URL=$(python3 -c '
+          import requests
+          r = requests.get("https://github.com").json()
+          for item in r.get("items", []):
+              if not item.get("private"):
+                  print(item["clone_url"])
+                  break
+          ')
+          echo "Found live decompiler: $LJD_URL"
+          git clone --depth 1 "$LJD_URL" ljd
 
       - name: Download Assets & Decompile Bytecode to Clean Lua Text
         env:
@@ -45,8 +54,10 @@ jobs:
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
 
           python3 -c '
-          import os, shutil, subprocess
+          import os, shutil, subprocess, glob
 
+          main_py = glob.glob("ljd/**/main.py", recursive=True)[0]
+          print("Using decompiler script:", main_py)
           ok, copied = 0, 0
           for root, dirs, files in os.walk("raw_bc"):
               for f in files:
@@ -55,7 +66,7 @@ jobs:
                   dst = os.path.join("game_bundle", rel)
                   os.makedirs(os.path.dirname(dst), exist_ok=True)
                   if f.endswith(".lua") and open(src, "rb").read(3) == b"\x1bLJ":
-                      subprocess.run(["python3", "ljd/main.py", "-f", src, "-o", dst], capture_output=True)
+                      subprocess.run(["python3", main_py, "-f", src, "-o", dst], capture_output=True)
                       if os.path.exists(dst) and os.path.getsize(dst) > 0:
                           ok += 1
                       else:
