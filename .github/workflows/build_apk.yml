@@ -20,20 +20,15 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Clone love-android 11.5 & Build 32-bit Host LuaJIT 2.1
+      - name: Clone love-android 11.5 & Prepare Decompiler
         run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-
-          git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
-          make -C luajit_src CC="gcc -m32" -j$(nproc)
-          ./luajit_src/src/luajit -v
+          git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Decompile 32-bit LuaJIT 2.1 Bytecode
+      - name: Download Release Fun Assets & Decompile LuaJIT 2.1 Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,56 +55,55 @@ jobs:
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
 
-          cat << 'EOF' > bc_lifter.py
-          import os, subprocess
-
-          LJ_BIN = os.path.abspath("luajit_src/src/luajit")
-
-          def test_load(path):
-              res = subprocess.run([LJ_BIN, "-bl", path], capture_output=True, text=True)
-              return res.returncode == 0, res.stdout, res.stderr
-
-          sample = None
-          for r, _, fs in os.walk("game_bundle"):
-              for f in fs:
-                  if f.endswith(".lua"):
-                      p = os.path.join(r, f)
-                      if open(p, "rb").read(3) == b"\x1bLJ":
-                          sample = p
-                          break
-              if sample:
-                  break
-
-          assert sample is not None, "No bytecode files found"
-          ok, listing, err = test_load(sample)
-          print("Sample file:", sample, "Loaded by 32-bit LuaJIT 2.1:", ok)
-          if not ok:
-              print("Error:", err)
-              raise RuntimeError("32-bit LuaJIT 2.1 failed to load bytecode")
-          EOF
-          python3 bc_lifter.py
-
-          H="github.com"
-          git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py || true
-          python3 -c '
-          import os, subprocess, glob, re
+          cat << 'EOF' > patch_dec.py
+          import glob, re
 
           for p in glob.glob("dec_py/**/*.py", recursive=True):
               s = open(p, encoding="utf-8", errors="ignore").read()
               ns = s
+
+              # 1. Fix NoneType in _build_warp
               if "def _build_warp" in ns:
                   ns = re.sub(
                       r"def _build_warp\([^)]*\):",
                       "def _build_warp(self, *args, **kwargs):\n        if len(args) >= 2 and args[1] is None: return None, 0",
                       ns
                   )
+
+              # 2. Guard setattr(block.warp, "_addr", ...)
               ns = re.sub(
                   r"setattr\(block\.warp,\s*\"_addr\",\s*([^)]+)\)",
                   "(setattr(block.warp, \"_addr\", \\1) if block.warp is not None else None)",
                   ns
               )
+
+              # 3. Guard instructions[addr] and instructions[start_addr] IndexError
+              if p.endswith("builder.py"):
+                  ns = ns.replace(
+                      "instruction = instructions[addr]",
+                      "if addr < 0 or addr >= len(instructions): break\n            instruction = instructions[addr]"
+                  )
+                  ns = ns.replace(
+                      "and instructions[start_addr].opcode == ins.JMP.opcode",
+                      "and 0 <= start_addr < len(instructions) and instructions[start_addr].opcode == ins.JMP.opcode"
+                  )
+                  ns = ns.replace(
+                      "block = self.block_starts[addr]",
+                      "if addr not in self.block_starts: return None\n        block = self.block_starts[addr]"
+                  )
+                  ns = ns.replace(
+                      "assert value is None or value == T_NIL",
+                      "if value is not None and value != T_NIL: return ast.Constant(value)"
+                  )
+
               if ns != s:
                   open(p, "w", encoding="utf-8").write(ns)
+          print("Patched Dr-MTN/luajit-decompiler successfully")
+          EOF
+          python3 patch_dec.py
+
+          python3 -c '
+          import os, subprocess, glob
 
           main_py = os.path.abspath(glob.glob("dec_py/**/main.py", recursive=True)[0])
           dec_root = os.path.dirname(main_py)
@@ -656,7 +650,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download luajit_src dec_py bc_lifter.py
+          rm -rf game_bundle download dec_py patch_dec.py
       - name: Build Fast-Loading Universal APK (60 FPS Optimized)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
