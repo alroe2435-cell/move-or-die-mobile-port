@@ -21,19 +21,28 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Wine, Pillow & Download Decompiler Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install Tools & Compile Native Linux Decompiler
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq wine64
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          mkdir -p dec_bin
-          gh release download -R "marsinator358/luajit-decompiler-v2" --pattern "*" -D dec_bin
-          find dec_bin -name "*.zip" -exec unzip -q {} -d dec_bin \;
+          git clone --depth 1 "https://${H}/marsinator358/luajit-decompiler-v2.git" dec
+          # Patch Windows-only headers to compile natively on Linux g++
+          find dec -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's|\\|/|g' {} +
+          python3 -c '
+          h = open("dec/main.h", encoding="utf-8", errors="ignore").read()
+          h = h.replace("#error Default char is not unsigned!", "")
+          h = h.replace("#include <windows.h>", "#include <unistd.h>\n#include <cstring>\n#include <cstdio>\n#include <cstdlib>")
+          open("dec/main.h", "w", encoding="utf-8").write(h)
+          for p in ["dec/main.cpp"]:
+              c = open(p, encoding="utf-8", errors="ignore").read()
+              c = c.replace("SetConsoleOutputCP(CP_UTF8);", "")
+              open(p, "w", encoding="utf-8").write(c)
+          '
+          mkdir -p dec/build
+          g++ -O2 -std=c++17 -funsigned-char $(find dec -name "*.cpp") -Idec -o dec/build/decompiler
 
-      - name: Download & Decompile Bytecode via Wine
+      - name: Download & Decompile Bytecode to Clean Lua Text
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,12 +54,8 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
-          EXE=$(find dec_bin -name "*.exe" | head -n 1)
-          # luajit-decompiler-v2 outputs directly to ./output when given a folder without -o
-          WINEDEBUG=-all wine64 ${EXE} raw_bc || true
-          if [ -d output ]; then
-            cp -rn output/* game_bundle/ || true
-          fi
+          ./dec/build/decompiler raw_bc -o game_bundle || true
+          [ -d output ] && cp -rn output/* game_bundle/ || true
           python3 -c '
           import os, shutil
           ok = 0
@@ -149,7 +154,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc dec_bin output
+          rm -rf game_bundle download raw_bc dec output
 
       - name: Build 64-bit APK
         env:
