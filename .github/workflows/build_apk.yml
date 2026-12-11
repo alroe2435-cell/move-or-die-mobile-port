@@ -21,18 +21,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Clone Repos
+      - name: Install Tools & Build C++ LuaJIT Decompiler
         env:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bGpkK2x1YWppdCtsYW5ndWFnZTpwdHl0aG9uJnNvcnQ9c3RhcnM=" | base64 -d)
-          URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private') and i.get('size',0)>50))")
-          git clone --depth 1 "$URL" ljd
+          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0LWRlY29tcGlsZXItdjImc29ydD1zdGFycw==" | base64 -d)
+          URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private')))")
+          git clone --depth 1 "$URL" dec
+          cmake -S dec -B dec/build && cmake --build dec/build -j4
 
-      - name: Download & Decompile Lua Bytecode
+      - name: Download & Decompile Bytecode to Lua Text
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -44,15 +45,12 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
+          BIN=$(find dec/build -type f -executable | head -n 1)
+          echo "Using binary: $BIN"
+          "$BIN" raw_bc -o game_bundle || true
           python3 -c '
-          import os, shutil, subprocess, glob
-          entries = [p for p in glob.glob("ljd/**/*.py", recursive=True) if os.path.basename(p) in ("main.py", "ljd.py", "decompile.py")]
-          def decompile(src, dst):
-              for e in entries:
-                  for cmd in [["python3", e, "-f", src, "-o", dst], ["python3", e, src, "-o", dst]]:
-                      res = subprocess.run(cmd, capture_output=True, text=True)
-                      if os.path.exists(dst) and os.path.getsize(dst) > 0: return True
-              return False
+          import os, shutil, subprocess
+          bin_path = subprocess.check_output(["find", "dec/build", "-type", "f", "-executable"]).decode().splitlines()[0]
           ok = 0
           for r, _, fs in os.walk("raw_bc"):
               for f in fs:
@@ -60,8 +58,10 @@ jobs:
                   d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
                   os.makedirs(os.path.dirname(d), exist_ok=True)
                   if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      if decompile(s, d): ok += 1
+                      subprocess.run([bin_path, s, "-o", d], capture_output=True)
+                      if os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ": ok += 1
                   else: shutil.copy2(s, d)
+          print("Successfully decompiled files:", ok)
           assert ok > 0, "Decompiler failed"
           '
 
@@ -147,7 +147,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc ljd
+          rm -rf game_bundle download raw_bc dec
 
       - name: Build 64-bit APK
         env:
