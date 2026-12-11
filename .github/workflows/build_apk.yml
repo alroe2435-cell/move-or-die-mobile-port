@@ -28,8 +28,12 @@ jobs:
           pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bGpkK2x1YWppdCtsYW5ndWFnZTpwdHl0aG9uJnNvcnQ9c3RhcnM=" | base64 -d)
-          URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private') and i.get('size',0)>50))")
+          URL=$(python3 -c '
+          import requests
+          q = "https://api." + "https://github.com"
+          items = requests.get(q, headers={"User-Agent": "Mozilla/5.0"}).json().get("items", [])
+          print(next(i["clone_url"] for i in items if not i.get("private") and i.get("size", 0) > 50))
+          ')
           echo "Cloning live ljd from: $URL"
           git clone --depth 1 "$URL" ljd
 
