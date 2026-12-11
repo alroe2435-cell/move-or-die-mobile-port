@@ -30,7 +30,6 @@ jobs:
           git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
           git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
 
-          # Build 32-bit LuaJIT 2.1 (exact match to 32-bit PC bytecode) & 64-bit LuaJIT 2.1 (to syntax-verify output)
           make -C luajit_src CC="gcc -m32" -j$(nproc)
           cp luajit_src/src/luajit ./luajit32
           make -C luajit_src clean
@@ -44,7 +43,6 @@ jobs:
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
-          ls -lh download/
 
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -106,8 +104,11 @@ jobs:
                           comment = comment.strip()
                       else:
                           code_part = rest
-                      args = [a.strip() for a in code_part.split() if a.strip()]
-                      cur["ins"].append((pc, op, args, comment))
+                      jm = re.search(r"=>\s*(\d+)", code_part)
+                      jmp_tgt = int(jm.group(1)) if jm else None
+                      clean_code = re.sub(r"=>\s*\d+", "", code_part)
+                      args = [a.strip() for a in clean_code.split() if a.strip()]
+                      cur["ins"].append((pc, op, args, comment, jmp_tgt))
               if cur:
                   protos.append(cur)
               if not protos:
@@ -134,27 +135,23 @@ jobs:
                   out.append("local _tmp, _cmp = nil, false")
                   ins_list = p["ins"]
                   labels = set()
-                  for pc, op, args, comment in ins_list:
-                      if op in ("JMP", "FORI", "FORL", "ITERL", "ISNEXT", "UCLO", "LOOP"):
-                          for a in args:
-                              if "=>" in a:
-                                  tgt = int(a.split("=>")[1])
-                                  labels.add(tgt)
-                  for idx, (pc, op, args, comment) in enumerate(ins_list):
+                  for pc, op, args, comment, jmp_tgt in ins_list:
+                      if jmp_tgt is not None:
+                          labels.add(jmp_tgt)
+                  for idx, (pc, op, args, comment, jmp_tgt) in enumerate(ins_list):
                       if pc in labels:
                           out.append(f"::L_{pc:04d}::")
-                      next_pc = pc + 1
                       if op in ("KSTR", "KCDATA"):
                           dst = int(args[0])
-                          val = parse_const(comment)
-                          out.append(f"r[{dst}] = {val}")
+                          out.append(f"r[{dst}] = {parse_const(comment)}")
                       elif op in ("KSHORT", "KNUM"):
                           dst = int(args[0])
-                          val = comment if comment else args[1]
+                          val = comment if comment else (args[1] if len(args) > 1 else "0")
                           out.append(f"r[{dst}] = {val}")
                       elif op == "KPRI":
                           dst = int(args[0])
-                          val = comment if comment else ("nil" if args[1] == "0" else ("false" if args[1] == "1" else "true"))
+                          pcode = args[1] if len(args) > 1 else "0"
+                          val = comment if comment else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
                           out.append(f"r[{dst}] = {val}")
                       elif op == "KNIL":
                           s, e = int(args[0]), int(args[1])
@@ -170,10 +167,12 @@ jobs:
                           out.append(f"r[{int(args[0])}] = #r[{int(args[1])}]")
                       elif op in ("ADDVN", "SUBVN", "MULVN", "DIVVN", "MODVN"):
                           sym = {"ADDVN":"+","SUBVN":"-","MULVN":"*","DIVVN":"/","MODVN":"%"}[op]
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} ({comment})")
+                          val = comment if comment else "0"
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} ({val})")
                       elif op in ("ADDNV", "SUBNV", "MULNV", "DIVNV", "MODNV"):
                           sym = {"ADDNV":"+","SUBNV":"-","MULNV":"*","DIVNV":"/","MODNV":"%"}[op]
-                          out.append(f"r[{int(args[0])}] = ({comment}) {sym} r[{int(args[1])}]")
+                          val = comment if comment else "0"
+                          out.append(f"r[{int(args[0])}] = ({val}) {sym} r[{int(args[1])}]")
                       elif op in ("ADDVV", "SUBVV", "MULVV", "DIVVV", "MODVV", "POW"):
                           sym = {"ADDVV":"+","SUBVV":"-","MULVV":"*","DIVVV":"/","MODVV":"%","POW":"^"}[op]
                           out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} r[{int(args[2])}]")
@@ -185,9 +184,7 @@ jobs:
                           out.append(f"r[{int(args[0])}] = _G[{parse_const(comment)}]")
                       elif op == "GSET":
                           out.append(f"_G[{parse_const(comment)}] = r[{int(args[0])}]")
-                      elif op == "TNEW":
-                          out.append(f"r[{int(args[0])}] = {{}}")
-                      elif op == "TDUP":
+                      elif op in ("TNEW", "TDUP"):
                           out.append(f"r[{int(args[0])}] = {{}}")
                       elif op == "TGETV":
                           out.append(f"r[{int(args[0])}] = r[{int(args[1])}][r[{int(args[2])}]]")
@@ -206,8 +203,8 @@ jobs:
                           out.append(f"for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end")
                       elif op in ("CALL", "CALLM", "CALLT", "CALLMT"):
                           base = int(args[0])
-                          nret = int(args[1]) - 1
-                          narg = int(args[2]) - 1
+                          nret = (int(args[1]) - 1) if len(args) > 1 else 0
+                          narg = (int(args[2]) - 1) if len(args) > 2 else 0
                           call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
                           if nret == 0:
                               out.append(f"r[{base}]({call_args})")
@@ -222,7 +219,7 @@ jobs:
                           out.append(f"return r[{int(args[0])}]")
                       elif op == "RET":
                           base = int(args[0])
-                          cnt = int(args[1]) - 1
+                          cnt = (int(args[1]) - 1) if len(args) > 1 else 0
                           if cnt <= 0:
                               out.append("return")
                           else:
@@ -236,29 +233,26 @@ jobs:
                           out.append(f"_cmp = (r[{int(args[0])}] {sym} r[{int(args[1])}])")
                       elif op in ("ISEQS", "ISNES", "ISEQN", "ISNEN", "ISEQP", "ISNEP"):
                           sym = "==" if op.startswith("ISEQ") else "~="
-                          val = parse_const(comment) if "S" in op else (comment if comment else args[1])
+                          val = parse_const(comment) if "S" in op else (comment if comment else (args[1] if len(args) > 1 else "nil"))
                           out.append(f"_cmp = (r[{int(args[0])}] {sym} {val})")
                       elif op in ("IST", "ISF", "ISTC", "ISFC"):
                           neg = "not " if "F" in op else ""
                           reg = int(args[-1])
                           out.append(f"_cmp = ({neg}r[{reg}])")
-                      elif op == "JMP":
-                          tgt = int([a for a in args if "=>" in a][0].split("=>")[1])
+                      elif op == "JMP" and jmp_tgt is not None:
                           prev_op = ins_list[idx - 1][1] if idx > 0 else ""
                           if prev_op.startswith("IS"):
-                              out.append(f"if _cmp then goto L_{tgt:04d} end")
+                              out.append(f"if _cmp then goto L_{jmp_tgt:04d} end")
                           else:
-                              out.append(f"goto L_{tgt:04d}")
-                      elif op == "FORI":
+                              out.append(f"goto L_{jmp_tgt:04d}")
+                      elif op == "FORI" and jmp_tgt is not None:
                           base = int(args[0])
-                          tgt = int([a for a in args if "=>" in a][0].split("=>")[1])
                           out.append(f"r[{base+3}] = r[{base}]")
-                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] > r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] < r[{base+1}]) then goto L_{tgt:04d} end")
-                      elif op == "FORL":
+                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] > r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] < r[{base+1}]) then goto L_{jmp_tgt:04d} end")
+                      elif op == "FORL" and jmp_tgt is not None:
                           base = int(args[0])
-                          tgt = int([a for a in args if "=>" in a][0].split("=>")[1])
                           out.append(f"r[{base+3}] = r[{base+3}] + r[{base+2}]")
-                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{tgt:04d} end")
+                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{jmp_tgt:04d} end")
                       elif op == "FNEW":
                           dst = int(args[0])
                           sub_idx = min(p_idx + 1, len(protos) - 1)
