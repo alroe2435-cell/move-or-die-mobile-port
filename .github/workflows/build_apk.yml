@@ -30,7 +30,7 @@ jobs:
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           gh repo clone "Dr-MTN/luajit-decompiler" dec_py -- --depth 1
 
-          # Force LuaJIT 2.1 mode and safe tuple return in dec_py
+          # Force LuaJIT 2.1 mode and safely guard empty warps / NoneType attributes
           python3 -c '
           import re
           mp = "dec_py/main.py"
@@ -40,8 +40,9 @@ jobs:
 
           bp = "dec_py/ljd/ast/builder.py"
           bs = open(bp, encoding="utf-8").read()
-          bs = bs.replace("last = instructions[-1]", "if not instructions: return None, 0\n    last = instructions[-1]")
-          bs = bs.replace("assert iterator.opcode in (ins.ITERC.opcode, ins.ITERN.opcode)", "if iterator.opcode not in (ins.ITERC.opcode, ins.ITERN.opcode): return None, 0")
+          bs = re.sub(r"^([ \t]*)last\s*=\s*instructions\[-1\]", r"\1if not instructions:\n\1    return nodes.EndWarp(), 0\n\1last = instructions[-1]", bs, flags=re.M)
+          bs = re.sub(r"^([ \t]*)assert\s+iterator\.opcode\s+in\s+\(ins\.ITERC\.opcode,\s*ins\.ITERN\.opcode\)", r"\1if iterator.opcode not in (ins.ITERC.opcode, ins.ITERN.opcode):\n\1    return nodes.EndWarp(), 0", bs, flags=re.M)
+          bs = re.sub(r"^([ \t]*)(setattr\(block\.warp,\s*\"_addr\".*\))", r"\1if block.warp is not None:\n\1    \2", bs, flags=re.M)
           open(bp, "w", encoding="utf-8").write(bs)
           '
       - name: Download Release Fun & Decompile Game Bytecode
@@ -77,7 +78,7 @@ jobs:
                           out_p = p + ".dec.lua"
                           res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, text=True, env=env, cwd=dec_dir)
                           if not os.path.exists(out_p) or os.path.getsize(out_p) == 0:
-                              res2 = subprocess.run(["python3", main_py, "-f", p, "-o", out_p], capture_output=True, text=True, env=env, cwd=dec_dir)
+                              res = subprocess.run(["python3", main_py, "-f", p, "-o", out_p], capture_output=True, text=True, env=env, cwd=dec_dir)
                           if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and open(out_p, "rb").read(3) != b"\x1bLJ":
                               os.replace(out_p, p)
                               ok += 1
