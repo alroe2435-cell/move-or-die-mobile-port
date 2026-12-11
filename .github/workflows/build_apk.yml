@@ -20,7 +20,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Find Full Python ljd Repo
+      - name: Install Tools & Build Cross-Platform LuaJIT 2.1 Decompiler
         env:
           GH_TOKEN: ${{ github.token }}
           GIT_TERMINAL_PROMPT: "0"
@@ -28,28 +28,59 @@ jobs:
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          FOUND=0
-          for QUERY in "ljd luajit" "luajit decompiler ljd" "ljd"; do
-            for REPO in $(gh search repos "$QUERY" --language python --sort stars --limit 15 --json fullName -q '.[].fullName'); do
-              echo "Checking repo: $REPO"
-              rm -rf ljd_repo
-              gh repo clone "$REPO" ljd_repo -- --depth 1 || continue
-              HAS_RAWDUMP=$(find ljd_repo -type d -name rawdump | head -n 1)
-              HAS_MAIN=$(find ljd_repo -name "main.py" | head -n 1)
-              if [ -n "$HAS_RAWDUMP" ] && [ -n "$HAS_MAIN" ]; then
-                echo "Selected valid ljd repo: $REPO (main: $HAS_MAIN)"
-                FOUND=1
-                break 2
-              fi
-            done
-          done
-          [ "$FOUND" -eq 1 ] || { echo "No valid ljd repo with both rawdump and main.py found"; exit 1; }
-          find ljd_repo -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
+
+          # Search and build a Linux-compatible LuaJIT 2.1 decompiler (or cross-compile luajit-decompiler-v2 with clean POSIX shims)
+          gh repo clone "marsinator358/luajit-decompiler-v2" dec_repo -- --depth 1
+          mkdir -p dec_shims
+          cat << 'EOF' > dec_shims/windows.h
+          #pragma once
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <unistd.h>
+          #include <sys/stat.h>
+          typedef uint32_t DWORD;
+          typedef int BOOL;
+          typedef void* HANDLE;
+          typedef const char* LPCSTR;
+          typedef char* LPSTR;
+          #define CP_UTF8 65001
+          #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
+          #define FILE_ATTRIBUTE_DIRECTORY 0x10
+          #define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
+          static inline void SetConsoleOutputCP(unsigned int) {}
+          static inline DWORD GetFileAttributesA(const char* p) {
+              struct stat st;
+              if (stat(p, &st) != 0) return INVALID_FILE_ATTRIBUTES;
+              return S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : 0;
+          }
+          EOF
+
+          cat << 'EOF' > dec_shims/conio.h
+          #pragma once
+          #include <cstdio>
+          static inline int _getch() { return getchar(); }
+          EOF
+
+          cat << 'EOF' > dec_shims/fileapi.h
+          #pragma once
+          #include "windows.h"
+          EOF
+
+          find dec_repo -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's|\\|/|g' {} +
+          find dec_repo -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's/#error Default char is not unsigned!//g' {} +
+          find dec_repo -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's/fopen_s(&\([^,]*\),\s*\([^,]*\),\s*\([^)]*\))/(\1 = fopen(\2, \3), \1 ? 0 : 1)/g' {} +
+          find dec_repo -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's/_mkdir(\([^)]*\))/mkdir(\1, 0755)/g' {} +
+
+          mkdir -p dec_build
+          g++ -O2 -std=c++17 -funsigned-char -fpermissive -w -Idec_shims -Idec_repo $(find dec_repo -name "*.cpp") -o dec_build/decompiler
+          chmod +x dec_build/decompiler
       - name: Download Release Fun & Decompile Game Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p game_bundle download
+          mkdir -p game_bundle download raw_bc
           gh release download Fun -R ${{ github.repository }} -D download
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -61,21 +92,7 @@ jobs:
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
 
           python3 -c '
-          import os, subprocess, glob
-
-          rawdump_dirs = glob.glob("ljd_repo/**/rawdump", recursive=True)
-          main_files = glob.glob("ljd_repo/**/main.py", recursive=True)
-          assert len(rawdump_dirs) > 0 and len(main_files) > 0, "Missing rawdump or main.py in ljd_repo"
-
-          pkg_dir = os.path.dirname(rawdump_dirs[0])
-          parent_dir = os.path.abspath(os.path.dirname(pkg_dir))
-          main_py = os.path.abspath(main_files[0])
-
-          print("Using main.py:", main_py)
-          print("Using PYTHONPATH:", parent_dir)
-
-          env = os.environ.copy()
-          env["PYTHONPATH"] = parent_dir
+          import os, subprocess
 
           ok, clean, fail = 0, 0, 0
           for r, _, fs in os.walk("game_bundle"):
@@ -84,14 +101,21 @@ jobs:
                       p = os.path.abspath(os.path.join(r, f))
                       data = open(p, "rb").read()
                       if data.startswith(b"\x1bLJ"):
-                          res = subprocess.run(["python3", main_py, "-f", p], capture_output=True, env=env, cwd=parent_dir)
-                          if res.returncode == 0 and len(res.stdout) > 5 and not res.stdout.startswith(b"\x1bLJ"):
-                              open(p, "wb").write(res.stdout)
+                          out_p = p + ".dec.lua"
+                          res = subprocess.run(["./dec_build/decompiler", p, "-o", out_p], capture_output=True, text=True)
+                          if not os.path.exists(out_p):
+                              # Try default output directory behavior
+                              subprocess.run(["./dec_build/decompiler", p], capture_output=True, text=True)
+                              cand = os.path.join("output", os.path.basename(p))
+                              if os.path.exists(cand):
+                                  os.replace(cand, out_p)
+                          if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and not open(out_p, "rb").read(3) == b"\x1bLJ":
+                              os.replace(out_p, p)
                               ok += 1
                           else:
                               fail += 1
                               if fail <= 5:
-                                  print("Fail sample:", f, res.stderr.decode(errors="ignore")[:300])
+                                  print("Fail sample:", f, res.stdout[:150], res.stderr[:150])
                       else:
                           clean += 1
           print(f"Decompiled: {ok}, Clean text: {clean}, Failed: {fail}")
@@ -108,7 +132,7 @@ jobs:
                   if type(r) == "table" then
                       r, g, b, a = r[1], r[2], r[3], r[4]
                   end
-                  if r and r > 1 or (g and g > 1) or (b and b > 1) or (a and a > 1) then
+                  if (r and r > 1) or (g and g > 1) or (b and b > 1) or (a and a > 1) then
                       orig_setColor((r or 255)/255, (g or 255)/255, (b or 255)/255, (a or 255)/255)
                   else
                       orig_setColor(r or 1, g or 1, b or 1, a or 1)
@@ -120,7 +144,7 @@ jobs:
                   if type(r) == "table" then
                       r, g, b, a = r[1], r[2], r[3], r[4]
                   end
-                  if r and r > 1 or (g and g > 1) or (b and b > 1) or (a and a > 1) then
+                  if (r and r > 1) or (g and g > 1) or (b and b > 1) or (a and a > 1) then
                       orig_setBackgroundColor((r or 0)/255, (g or 0)/255, (b or 0)/255, (a or 255)/255)
                   else
                       orig_setBackgroundColor(r or 0, g or 0, b or 0, a or 1)
@@ -240,7 +264,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download ljd_repo
+          rm -rf game_bundle download raw_bc dec_repo dec_shims dec_build output
       - name: Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
