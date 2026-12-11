@@ -21,26 +21,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Compile Native Linux Decompiler
+      - name: Install Tools & Clone Repos
         run: |
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          git clone --depth 1 "https://${H}/marsinator358/luajit-decompiler-v2.git" dec
-          find dec -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's|\\|/|g' {} +
-          python3 -c '
-          import glob
-          for p in glob.glob("dec/**/*", recursive=True):
-              if p.endswith((".cpp", ".h")):
-                  s = open(p, encoding="utf-8", errors="ignore").read()
-                  s = s.replace("#error Default char is not unsigned!", "")
-                  s = s.replace("#include <windows.h>", "#include <unistd.h>\n#include <cstring>\n#include <cstdio>\n#include <cstdlib>")
-                  s = s.replace("#include <conio.h>", "#define _getch() getchar()")
-                  s = s.replace("SetConsoleOutputCP(CP_UTF8);", "")
-                  open(p, "w", encoding="utf-8").write(s)
-          '
-          mkdir -p dec/build
-          g++ -O2 -std=c++17 -funsigned-char $(find dec -name "*.cpp") -Idec -o dec/build/decompiler
+          git clone --depth 1 "https://${H}/frangis/ljd.git" ljd || git clone --depth 1 "https://${H}/NightNord/ljd.git" ljd
 
       - name: Download & Decompile Bytecode to Clean Lua Text
         env:
@@ -54,10 +40,9 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
-          ./dec/build/decompiler raw_bc -o game_bundle || true
-          [ -d output ] && cp -rn output/* game_bundle/ || true
           python3 -c '
-          import os, shutil
+          import os, shutil, subprocess, glob
+          main_py = glob.glob("ljd/**/main.py", recursive=True)[0]
           ok = 0
           for r, _, fs in os.walk("raw_bc"):
               for f in fs:
@@ -65,12 +50,16 @@ jobs:
                   d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
                   os.makedirs(os.path.dirname(d), exist_ok=True)
                   if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      if os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ":
+                      res = subprocess.run(["python3", main_py, "-f", s], capture_output=True)
+                      if res.returncode == 0 and len(res.stdout) > 10:
+                          open(d, "wb").write(res.stdout)
                           ok += 1
+                      else:
+                          shutil.copy2(s, d)
                   else:
                       shutil.copy2(s, d)
-          print("Successfully decompiled files:", ok)
-          assert ok > 0, "Decompiler failed"
+          print("Decompiled Lua files:", ok)
+          assert ok > 0, "Decompilation produced 0 files"
           '
       - name: Inject Touch, Controllers & Icon
         run: |
