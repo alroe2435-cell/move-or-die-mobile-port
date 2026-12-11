@@ -22,11 +22,13 @@ jobs:
           java-version: '17'
 
       - name: Install Pillow & Clone love-android + ljd
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          git clone --depth 1 "https://${H}/luskaner/ljd.git" ljd
+          git clone --depth 1 "https://${H}/bobsayshilol/ljd.git" ljd || git clone --depth 1 "https://${H}/NightNord/ljd.git" ljd
 
       - name: Download Assets & Decompile Bytecode to Clean Lua Text
         env:
