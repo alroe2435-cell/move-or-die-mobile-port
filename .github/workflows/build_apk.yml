@@ -28,8 +28,7 @@ jobs:
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          REPO=$(gh search repos "ljd luajit 2.1" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
-          [ -z "$REPO" ] && REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
+          REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
           echo "Using ljd repo: $REPO"
           gh repo clone "$REPO" ljd_repo -- --depth 1
           find ljd_repo -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
@@ -55,10 +54,6 @@ jobs:
           pkg_dir = os.path.dirname(rawdump_dirs[0])
           parent_dir = os.path.abspath(os.path.dirname(pkg_dir))
           main_py = os.path.abspath(glob.glob("ljd_repo/**/main.py", recursive=True)[0])
-
-          print("Detected package dir:", pkg_dir)
-          print("Detected PYTHONPATH:", parent_dir)
-          print("Detected main.py:", main_py)
 
           env = os.environ.copy()
           env["PYTHONPATH"] = parent_dir
