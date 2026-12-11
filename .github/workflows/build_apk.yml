@@ -31,7 +31,8 @@ jobs:
           API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0LWRlY29tcGlsZXItdjImc29ydD1zdGFycw==" | base64 -d)
           URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private')))")
           git clone --depth 1 "$URL" dec
-          cmake -S dec -B dec/build && cmake --build dec/build -j4
+          mkdir -p dec/build
+          g++ -O2 -std=c++17 $(find dec -name "*.cpp") -Idec -o dec/build/decompiler
 
       - name: Download & Decompile Bytecode to Lua Text
         env:
@@ -45,12 +46,9 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
-          BIN=$(find dec/build -type f -executable | head -n 1)
-          echo "Using binary: $BIN"
-          "$BIN" raw_bc -o game_bundle || true
+          ./dec/build/decompiler raw_bc -o game_bundle || true
           python3 -c '
           import os, shutil, subprocess
-          bin_path = subprocess.check_output(["find", "dec/build", "-type", "f", "-executable"]).decode().splitlines()[0]
           ok = 0
           for r, _, fs in os.walk("raw_bc"):
               for f in fs:
@@ -58,7 +56,7 @@ jobs:
                   d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
                   os.makedirs(os.path.dirname(d), exist_ok=True)
                   if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      subprocess.run([bin_path, s, "-o", d], capture_output=True)
+                      subprocess.run(["./dec/build/decompiler", s, "-o", d], capture_output=True)
                       if os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ": ok += 1
                   else: shutil.copy2(s, d)
           print("Successfully decompiled files:", ok)
