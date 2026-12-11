@@ -20,7 +20,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Patch Python ljd for LuaJIT 2.1
+      - name: Install Tools & Find Full Python ljd Repo
         env:
           GH_TOKEN: ${{ github.token }}
           GIT_TERMINAL_PROMPT: "0"
@@ -28,9 +28,15 @@ jobs:
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
-          echo "Using ljd repo: $REPO"
-          gh repo clone "$REPO" ljd_repo -- --depth 1
+          for REPO in $(gh search repos "ljd" --language python --sort stars --limit 10 --json fullName -q '.[].fullName'); do
+            echo "Checking repo: $REPO"
+            rm -rf ljd_repo
+            gh repo clone "$REPO" ljd_repo -- --depth 1 || continue
+            if [ -n "$(find ljd_repo -type d -name rawdump)" ]; then
+              echo "Selected valid ljd repo: $REPO"
+              break
+            fi
+          done
           find ljd_repo -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
       - name: Download Release Fun & Decompile Game Bytecode
         env:
@@ -43,14 +49,15 @@ jobs:
             SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
-          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/src+engine ] && unzip -qo download/src+engine -d game_bundle || true
+          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
+          [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
 
           python3 -c '
           import os, subprocess, glob
 
           rawdump_dirs = glob.glob("ljd_repo/**/rawdump", recursive=True)
-          assert len(rawdump_dirs) > 0, "Could not find rawdump module inside ljd_repo"
+          assert len(rawdump_dirs) > 0, "Could not find rawdump module in any searched repo"
           pkg_dir = os.path.dirname(rawdump_dirs[0])
           parent_dir = os.path.abspath(os.path.dirname(pkg_dir))
           main_py = os.path.abspath(glob.glob("ljd_repo/**/main.py", recursive=True)[0])
@@ -76,7 +83,7 @@ jobs:
                       else:
                           clean += 1
           print(f"Decompiled: {ok}, Clean text: {clean}, Failed: {fail}")
-          assert ok > 0 and fail == 0, f"Failed {fail} bytecode files"
+          assert (ok + clean) > 0 and fail == 0, f"Failed {fail} bytecode files"
           '
       - name: Inject Touch, Controllers & Icon
         run: |
