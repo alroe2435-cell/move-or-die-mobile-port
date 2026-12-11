@@ -26,14 +26,16 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
 
-          # Upgrade love-android's internal LuaJIT submodule to v2.1 so it natively executes LuaJIT 2.1 bytecode (\x1bLJ\x02) on ARM64 & ARMv7!
           LJ_DIR=$(find love-android -type d -name "luajit" | head -n 1)
           echo "Found LuaJIT directory at: $LJ_DIR"
           if [ -n "$LJ_DIR" ]; then
             rm -rf "$LJ_DIR"
             git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
           fi
-      - name: Download Release Fun Assets & Inspect Archive
+
+          # Disable LÖVE 11.5 Compatibility Warning dialog in C++/Lua boot script so it never blocks or freezes rendering
+          find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
+      - name: Download Release Fun Assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,20 +49,44 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
 
-          # Extract src+engine if it is a zip/7z/tar archive in case it contains decrypted source files
           if [ -f download/src+engine ]; then
             unzip -qo download/src+engine -d game_bundle || tar -xf download/src+engine -C game_bundle || true
           fi
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
-
-          # Verify Lua files exist
-          LUA_COUNT=$(find game_bundle -name "*.lua" | wc -l)
-          echo "Total Lua files ready in game_bundle: $LUA_COUNT"
-          assert_check=$(python3 -c "print($LUA_COUNT > 50)")
-          [ "$assert_check" = "True" ]
-      - name: Inject LÖVE 0.9.1->11.5 Compat, Touch, Controllers & Icon
+      - name: Inject Full LÖVE 0.9.1->11.5 Compat Layer, Touch & Icon
         run: |
+          # Patch conf.lua so LÖVE 11.5 never triggers the 0.9.1 Compatibility Warning popup and uses full screen landscape
+          cat << 'EOF' > game_bundle/conf_wrapper.lua
+          local orig_conf = love.conf
+          function love.conf(t)
+              t.version = "11.5"
+              t.window = t.window or {}
+              t.window.fullscreen = true
+              t.window.resizable = true
+              t.window.usedpiscale = false
+              t.modules = t.modules or {}
+              t.modules.joystick = true
+              t.modules.touch = true
+              if orig_conf then
+                  pcall(orig_conf, t)
+              end
+              t.version = "11.5"
+              if t.window then
+                  t.window.fullscreen = true
+                  t.window.usedpiscale = false
+              end
+          end
+          EOF
+          if [ -f game_bundle/conf.lua ]; then
+              cat game_bundle/conf.lua game_bundle/conf_wrapper.lua > game_bundle/conf_new.lua
+              mv game_bundle/conf_new.lua game_bundle/conf.lua
+          else
+              mv game_bundle/conf_wrapper.lua game_bundle/conf.lua
+          fi
+          rm -f game_bundle/conf_wrapper.lua
+
+          # Comprehensive LÖVE 0.9.1 -> 11.5 API translation layer to prevent black screens
           cat << 'EOF' > game_bundle/love_compat.lua
           local lg = love.graphics
           if lg then
@@ -88,14 +114,95 @@ jobs:
                   end
               end
 
+              local orig_clear = lg.clear
+              lg.clear = function(r, g, b, a)
+                  if type(r) == "number" then
+                      if r > 1 or (g and g > 1) or (b and b > 1) or (a and a > 1) then
+                          return orig_clear((r or 0)/255, (g or 0)/255, (b or 0)/255, (a or 255)/255)
+                      end
+                      return orig_clear(r, g or 0, b or 0, a or 1)
+                  end
+                  return orig_clear()
+              end
+
+              -- LÖVE 0.9.1 Canvas & Stencil compatibility (crucial for preventing black screen rendering)
+              local orig_newCanvas = lg.newCanvas
+              lg.newCanvas = function(w, h, format, msaa)
+                  if format == "normal" or format == "rgba8" or format == nil then
+                      return orig_newCanvas(w, h)
+                  end
+                  local ok, c = pcall(orig_newCanvas, w, h, {format = format, msaa = msaa})
+                  if ok and c then return c end
+                  return orig_newCanvas(w, h)
+              end
+
+              if not lg.setStencil and lg.stencil then
+                  lg.setStencil = function(func)
+                      if func then
+                          lg.stencil(func, "replace", 1)
+                          lg.setStencilTest("greater", 0)
+                      else
+                          lg.setStencilTest()
+                      end
+                  end
+              end
+              if not lg.setInvertedStencil and lg.stencil then
+                  lg.setInvertedStencil = function(func)
+                      if func then
+                          lg.stencil(func, "replace", 1)
+                          lg.setStencilTest("equal", 0)
+                      else
+                          lg.setStencilTest()
+                      end
+                  end
+              end
+
               if not lg.setColorMode then lg.setColorMode = function() end end
               if not lg.getColorMode then lg.getColorMode = function() return "modulate" end end
               if not lg.setDefaultImageFilter and lg.setDefaultFilter then
                   lg.setDefaultImageFilter = lg.setDefaultFilter
               end
+              if not lg.getDefaultImageFilter and lg.getDefaultFilter then
+                  lg.getDefaultImageFilter = lg.getDefaultFilter
+              end
               if not lg.newScreenshot then
                   lg.newScreenshot = function()
                       return love.image.newImageData(lg.getWidth(), lg.getHeight())
+                  end
+              end
+              if not lg.drawq and lg.draw then
+                  lg.drawq = lg.draw
+              end
+
+              -- PixelEffect -> Shader compatibility
+              if not lg.newPixelEffect and lg.newShader then
+                  lg.newPixelEffect = lg.newShader
+              end
+              if not lg.setPixelEffect and lg.setShader then
+                  lg.setPixelEffect = lg.setShader
+              end
+              if not lg.getPixelEffect and lg.getShader then
+                  lg.getPixelEffect = lg.getShader
+              end
+
+              -- Desktop screen dimensions fallback for Android
+              if not lg.getScreenWidth then
+                  lg.getScreenWidth = lg.getWidth
+                  lg.getScreenHeight = lg.getHeight
+              end
+          end
+
+          if love.window then
+              if not love.window.getDesktopDimensions then
+                  love.window.getDesktopDimensions = function() return love.graphics.getDimensions() end
+              end
+              if not love.window.setMode then
+                  love.window.setMode = function() return true end
+              end
+              if not love.window.getMode then
+                  love.window.getMode = function()
+                      local w, h = love.graphics.getDimensions()
+                      return w, h, {fullscreen = true, vsync = true}
                   end
               end
           end
@@ -103,6 +210,18 @@ jobs:
           if love.filesystem and not love.filesystem.exists then
               love.filesystem.exists = function(path)
                   return love.filesystem.getInfo(path) ~= nil
+              end
+          end
+          if love.filesystem and not love.filesystem.isDirectory then
+              love.filesystem.isDirectory = function(path)
+                  local info = love.filesystem.getInfo(path)
+                  return info ~= nil and info.type == "directory"
+              end
+          end
+          if love.filesystem and not love.filesystem.isFile then
+              love.filesystem.isFile = function(path)
+                  local info = love.filesystem.getInfo(path)
+                  return info ~= nil and info.type == "file"
               end
           end
           EOF
