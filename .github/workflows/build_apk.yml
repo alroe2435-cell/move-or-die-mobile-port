@@ -43,7 +43,6 @@ jobs:
           ls -lh download/
 
           unzip -qn download/assets.zip -d game_bundle
-          # Flatten single nested folder if assets.zip wrapped everything inside a subfolder
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
             SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
@@ -55,7 +54,6 @@ jobs:
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
 
-          # If main.lua is still inside a nested folder, locate it and promote its folder to root
           FOUND_MAIN=$(find game_bundle -name "main.lua" | head -n 1)
           if [ -n "$FOUND_MAIN" ] && [ "$FOUND_MAIN" != "game_bundle/main.lua" ]; then
             MAIN_DIR=$(dirname "$FOUND_MAIN")
@@ -66,7 +64,6 @@ jobs:
           ls -la game_bundle/
       - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Live Screen Console
         run: |
-          # Official love-android window config: width=0, height=0 forces SDL/OpenGL surface creation immediately
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
               t.identity = "MoveOrDie"
@@ -101,7 +98,6 @@ jobs:
           end
           EOF
 
-          # Case-insensitive path resolver + LÖVE 0.9.1 -> 11.5 API + FFI/Shader/Performance layer
           cat << 'EOF' > game_bundle/love_compat.lua
           _G.__MOD_STEP = "booting..."
           _G.__MOD_COUNT = 0
@@ -116,16 +112,18 @@ jobs:
           end
           _G.__MOD_LOG_FN = log_step
 
-          -- Index all bundled game files (case-insensitive) so Android APK paths never fail on Windows uppercase/lowercase
+          local raw_getInfo = love.filesystem and love.filesystem.getInfo
+          local raw_getDirItems = love.filesystem and love.filesystem.getDirectoryItems
+
           local path_map = {}
           local function index_dir(dir)
-              if not (love and love.filesystem and love.filesystem.getDirectoryItems) then return end
-              local ok, items = pcall(love.filesystem.getDirectoryItems, dir)
+              if not raw_getDirItems then return end
+              local ok, items = pcall(raw_getDirItems, dir)
               if not ok or not items then return end
               for _, item in ipairs(items) do
                   local full = (dir == "" and item) or (dir .. "/" .. item)
                   path_map[full:lower()] = full
-                  local info = love.filesystem.getInfo(full)
+                  local info = raw_getInfo and raw_getInfo(full)
                   if info and info.type == "directory" then
                       index_dir(full)
                   end
@@ -142,14 +140,13 @@ jobs:
           local function resolve_path(p)
               if type(p) ~= "string" then return p end
               local clean = p:gsub("\\", "/"):gsub("^%./", "")
-              if love.filesystem.getInfo(clean) then return clean end
+              if raw_getInfo and raw_getInfo(clean) then return clean end
               local mapped = path_map[clean:lower()]
               if mapped then return mapped end
               return clean
           end
           _G.__RESOLVE_PATH = resolve_path
 
-          -- Wrap love.filesystem functions to use case-insensitive path resolver
           if love.filesystem then
               local wrap_fs = {"read", "lines", "load", "newFile", "newFileData", "getInfo", "getDirectoryItems"}
               for _, fn in ipairs(wrap_fs) do
@@ -161,23 +158,22 @@ jobs:
                   end
               end
               if not love.filesystem.exists then
-                  love.filesystem.exists = function(path) return love.filesystem.getInfo(resolve_path(path)) ~= nil end
+                  love.filesystem.exists = function(path) return raw_getInfo and raw_getInfo(resolve_path(path)) ~= nil end
               end
               if not love.filesystem.isDirectory then
                   love.filesystem.isDirectory = function(path)
-                      local info = love.filesystem.getInfo(resolve_path(path))
+                      local info = raw_getInfo and raw_getInfo(resolve_path(path))
                       return info ~= nil and info.type == "directory"
                   end
               end
               if not love.filesystem.isFile then
                   love.filesystem.isFile = function(path)
-                      local info = love.filesystem.getInfo(resolve_path(path))
+                      local info = raw_getInfo and raw_getInfo(resolve_path(path))
                       return info ~= nil and info.type == "file"
                   end
               end
           end
 
-          -- Dummy proxy for desktop native libraries (Steamworks, Discord RPC, FFI DLLs)
           local function make_dummy(name)
               local mt
               mt = {
@@ -222,7 +218,6 @@ jobs:
               end
           end
 
-          -- Case-insensitive require + path normalization
           local orig_require = require
           _G.require = function(modname)
               local name_str = tostring(modname)
@@ -233,7 +228,6 @@ jobs:
               end
               local ok, res = pcall(orig_require, name_str)
               if ok then return res end
-              -- Try resolving slashes/case in path_map
               local as_path = name_str:gsub("%.", "/") .. ".lua"
               local resolved = resolve_path(as_path)
               if resolved ~= as_path then
@@ -447,7 +441,6 @@ jobs:
               end
           end
 
-          -- Wait 3 rendered frames before loading orig_main so Android surface is guaranteed visible with live status messages
           function love.update(dt)
               if err_txt then return end
               tc.update()
@@ -522,7 +515,6 @@ jobs:
               love.graphics.origin()
               tc.draw()
 
-              -- Keep live status overlay visible for 25 seconds so you can see exactly what is running
               if frame_count < 1500 then
                   love.graphics.push("all")
                   love.graphics.setColor(0, 0, 0, 0.55)
