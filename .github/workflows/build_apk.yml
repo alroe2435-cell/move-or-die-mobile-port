@@ -20,78 +20,45 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Clone LuaJIT 2.1 Decompiler
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: "0"
+      - name: Clone love-android 11.5 & Upgrade Bundled LuaJIT to 2.1
         run: |
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          gh repo clone "Dr-MTN/luajit-decompiler" dec_py -- --depth 1
 
-          # Force LuaJIT 2.1 mode and safely guard empty warps / NoneType attributes
-          python3 -c '
-          import re
-          mp = "dec_py/main.py"
-          ms = open(mp, encoding="utf-8").read()
-          ms = re.sub(r"bc_version\s*=\s*2\.0", "bc_version = 2.1", ms)
-          open(mp, "w", encoding="utf-8").write(ms)
-
-          bp = "dec_py/ljd/ast/builder.py"
-          bs = open(bp, encoding="utf-8").read()
-          bs = re.sub(r"^([ \t]*)last\s*=\s*instructions\[-1\]", r"\1if not instructions:\n\1    return nodes.EndWarp(), 0\n\1last = instructions[-1]", bs, flags=re.M)
-          bs = re.sub(r"^([ \t]*)assert\s+iterator\.opcode\s+in\s+\(ins\.ITERC\.opcode,\s*ins\.ITERN\.opcode\)", r"\1if iterator.opcode not in (ins.ITERC.opcode, ins.ITERN.opcode):\n\1    return nodes.EndWarp(), 0", bs, flags=re.M)
-          bs = re.sub(r"^([ \t]*)(setattr\(block\.warp,\s*\"_addr\".*\))", r"\1if block.warp is not None:\n\1    \2", bs, flags=re.M)
-          open(bp, "w", encoding="utf-8").write(bs)
-          '
-      - name: Download Release Fun & Decompile Game Bytecode
+          # Upgrade love-android's internal LuaJIT submodule to v2.1 so it natively executes LuaJIT 2.1 bytecode (\x1bLJ\x02) on ARM64 & ARMv7!
+          LJ_DIR=$(find love-android -type d -name "luajit" | head -n 1)
+          echo "Found LuaJIT directory at: $LJ_DIR"
+          if [ -n "$LJ_DIR" ]; then
+            rm -rf "$LJ_DIR"
+            git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
+          fi
+      - name: Download Release Fun Assets & Inspect Archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
+          ls -lh download/
+
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
             SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
-          [ -f download/src+engine ] && unzip -qo download/src+engine -d game_bundle || true
+
+          # Extract src+engine if it is a zip/7z/tar archive in case it contains decrypted source files
+          if [ -f download/src+engine ]; then
+            unzip -qo download/src+engine -d game_bundle || tar -xf download/src+engine -C game_bundle || true
+          fi
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
 
-          python3 -c '
-          import os, subprocess
-
-          main_py = os.path.abspath("dec_py/main.py")
-          dec_dir = os.path.dirname(main_py)
-          env = os.environ.copy()
-          env["PYTHONPATH"] = dec_dir
-
-          ok, clean, fail = 0, 0, 0
-          for r, _, fs in os.walk("game_bundle"):
-              for f in fs:
-                  if f.endswith(".lua"):
-                      p = os.path.abspath(os.path.join(r, f))
-                      data = open(p, "rb").read()
-                      if data.startswith(b"\x1bLJ"):
-                          out_p = p + ".dec.lua"
-                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, text=True, env=env, cwd=dec_dir)
-                          if not os.path.exists(out_p) or os.path.getsize(out_p) == 0:
-                              res = subprocess.run(["python3", main_py, "-f", p, "-o", out_p], capture_output=True, text=True, env=env, cwd=dec_dir)
-                          if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and open(out_p, "rb").read(3) != b"\x1bLJ":
-                              os.replace(out_p, p)
-                              ok += 1
-                          else:
-                              if os.path.exists(out_p): os.remove(out_p)
-                              fail += 1
-                              if fail <= 5:
-                                  print("Fail sample:", f, (res.stderr or "")[-250:])
-                      else:
-                          clean += 1
-          print(f"Decompiled: {ok}, Clean text: {clean}, Failed: {fail}")
-          assert ok > 200, f"Too few files decompiled ({ok}), failed: {fail}"
-          '
+          # Verify Lua files exist
+          LUA_COUNT=$(find game_bundle -name "*.lua" | wc -l)
+          echo "Total Lua files ready in game_bundle: $LUA_COUNT"
+          assert_check=$(python3 -c "print($LUA_COUNT > 50)")
+          [ "$assert_check" = "True" ]
       - name: Inject LÖVE 0.9.1->11.5 Compat, Touch, Controllers & Icon
         run: |
           cat << 'EOF' > game_bundle/love_compat.lua
@@ -234,8 +201,8 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py
-      - name: Build 64-bit APK
+          rm -rf game_bundle download
+      - name: Build Universal APK (ARM64 + ARMv7 with LuaJIT 2.1)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
