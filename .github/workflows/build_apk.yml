@@ -23,19 +23,15 @@ jobs:
 
       - name: Install Tools & Clone Live Python ljd
         env:
+          GH_TOKEN: ${{ github.token }}
           GIT_TERMINAL_PROMPT: "0"
         run: |
-          pip install -q Pillow requests
+          pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          URL=$(python3 -c '
-          import requests
-          q = "https://api." + "https://github.com"
-          items = requests.get(q, headers={"User-Agent": "Mozilla/5.0"}).json().get("items", [])
-          print(next(i["clone_url"] for i in items if not i.get("private") and i.get("size", 0) > 50))
-          ')
-          echo "Cloning live ljd from: $URL"
-          git clone --depth 1 "$URL" ljd
+          REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
+          echo "Found repo via gh CLI: $REPO"
+          gh repo clone "$REPO" ljd -- --depth 1
 
       - name: Download & Decompile Bytecode to Clean Lua Text
         env:
@@ -70,6 +66,7 @@ jobs:
           print("Decompiled Lua files:", ok)
           assert ok > 0, "Decompilation produced 0 files"
           '
+
       - name: Inject Touch, Controllers & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
@@ -152,7 +149,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc dec output
+          rm -rf game_bundle download raw_bc ljd
 
       - name: Build 64-bit APK
         env:
@@ -181,5 +178,5 @@ jobs:
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
           SIGNER=$(find ${ANDROID_HOME}/build-tools -name "apksigner" | tail -n 1)
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
-          ${SIGNER} sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk ${APK}
+          exec ${SIGNER} sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk ${APK} & wait
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
