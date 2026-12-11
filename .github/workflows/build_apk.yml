@@ -33,7 +33,7 @@ jobs:
             git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
           fi
 
-          # Disable LÖVE 11.5 Compatibility Warning dialog in C++/Lua boot script so it never blocks or freezes rendering
+          # Disable LÖVE 11.5 Compatibility Warning dialog in C++/Lua boot script
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
       - name: Download Release Fun Assets
         env:
@@ -54,7 +54,7 @@ jobs:
           fi
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
-      - name: Inject Full LÖVE 0.9.1->11.5 Compat Layer, Touch & Icon
+      - name: Inject Live Screen Flush, Anti-Hang Compat Layer & Touch
         run: |
           # Patch conf.lua so LÖVE 11.5 never triggers the 0.9.1 Compatibility Warning popup and uses full screen landscape
           cat << 'EOF' > game_bundle/conf_wrapper.lua
@@ -86,24 +86,45 @@ jobs:
           fi
           rm -f game_bundle/conf_wrapper.lua
 
-          # Comprehensive LÖVE 0.9.1 -> 11.5 API, FFI, Shader & Diagnostics layer
+          # Comprehensive LÖVE 0.9.1 -> 11.5 API, FFI, Anti-Hang & Immediate Screen Render layer
           cat << 'EOF' > game_bundle/love_compat.lua
-          _G.__MOD_STEP = "init love_compat"
+          _G.__MOD_STEP = "booting..."
           _G.__MOD_LOGS = {}
-          local function log_step(msg)
+          local last_flush = 0
+
+          -- Flush directly to the Android screen during startup so it NEVER stays black while loading or hanging!
+          local function flush_hud(msg)
               _G.__MOD_STEP = tostring(msg)
               table.insert(_G.__MOD_LOGS, _G.__MOD_STEP)
-              if #_G.__MOD_LOGS > 8 then table.remove(_G.__MOD_LOGS, 1) end
+              if #_G.__MOD_LOGS > 12 then table.remove(_G.__MOD_LOGS, 1) end
+
+              if love and love.graphics and love.graphics.isActive and love.graphics.isActive() then
+                  local now = love.timer and love.timer.getTime() or 0
+                  if (now - last_flush) > 0.08 then
+                      last_flush = now
+                      pcall(function()
+                          love.event.pump()
+                          love.graphics.reset()
+                          love.graphics.clear(0.08, 0.12, 0.22)
+                          love.graphics.setColor(0.2, 0.9, 0.4, 1)
+                          love.graphics.print("Move or Die - Loading Engine...", 30, 30)
+                          love.graphics.setColor(1, 1, 1, 0.9)
+                          for i, line in ipairs(_G.__MOD_LOGS) do
+                              love.graphics.print(i .. ". " .. line, 30, 60 + i * 24)
+                          end
+                          love.graphics.present()
+                      end)
+                  end
+              end
           end
-          _G.__MOD_LOG_FN = log_step
+          _G.__MOD_LOG_FN = flush_hud
 
           -- Dummy proxy for desktop native libraries (Steamworks, Discord RPC, FFI DLLs)
           local function make_dummy(name)
-              local fn = function() return 0 end
               local mt
               mt = {
                   __index = function(_, k)
-                      if k == "isLoaded" or k == "initialized" then return false end
+                      if k == "isLoaded" or k == "initialized" or k == "connected" then return false end
                       return setmetatable({}, mt)
                   end,
                   __call = function() return 0 end,
@@ -117,7 +138,7 @@ jobs:
           if ok_ffi and ffi and ffi.load then
               local orig_ffi_load = ffi.load
               ffi.load = function(lib, global)
-                  log_step("ffi.load: " .. tostring(lib))
+                  flush_hud("ffi.load: " .. tostring(lib))
                   local ok, res = pcall(orig_ffi_load, lib, global)
                   if ok and res then return res end
                   return make_dummy(lib)
@@ -127,20 +148,32 @@ jobs:
           if package and package.loadlib then
               local orig_loadlib = package.loadlib
               package.loadlib = function(path, init)
-                  log_step("loadlib: " .. tostring(path))
+                  flush_hud("loadlib: " .. tostring(path))
                   local ok, res = pcall(orig_loadlib, path, init)
                   if ok and res then return res end
                   return function() return make_dummy(path) end
               end
           end
 
-          -- Track require calls to pinpoint exact loading progress
+          -- Prevent blocking network/HTTP calls during startup from freezing the game
+          local ok_sock, socket = pcall(require, "socket")
+          if ok_sock and socket and socket.tcp then
+              local orig_tcp = socket.tcp
+              socket.tcp = function()
+                  local s = orig_tcp()
+                  if s and s.settimeout then s:settimeout(0.2) end
+                  return s
+              end
+          end
+
+          -- Track require calls and render progress directly to screen
           local orig_require = require
           _G.require = function(modname)
-              log_step("require: " .. tostring(modname))
-              local low = tostring(modname):lower()
+              local name_str = tostring(modname)
+              flush_hud("require: " .. name_str)
+              local low = name_str:lower()
               if low:find("steam") or low:find("discord") or low:find("galaxy") then
-                  return make_dummy(modname)
+                  return make_dummy(name_str)
               end
               return orig_require(modname)
           end
@@ -355,6 +388,8 @@ jobs:
           local err_txt, tc = nil, require("touch_controls")
           local frame_count, start_time = 0, love.timer.getTime()
 
+          if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("main.lua started") end
+
           function love.errorhandler(m)
               err_txt = tostring(m) .. "\n\n" .. debug.traceback("", 2)
               return function()
@@ -399,15 +434,13 @@ jobs:
                   local o, er = xpcall(function() d0() end, debug.traceback)
                   if not o then err_txt = tostring(er) end
               end
-              -- Always reset canvas/shader/transform before drawing touch controls & startup HUD
               love.graphics.setCanvas()
               love.graphics.setShader()
               love.graphics.origin()
               tc.draw()
-              -- Show live startup diagnostic HUD for the first 12 seconds
-              if (love.timer.getTime() - start_time) < 12 then
+              if (love.timer.getTime() - start_time) < 15 then
                   love.graphics.push("all")
-                  love.graphics.setColor(1, 1, 0, 0.85)
+                  love.graphics.setColor(1, 1, 0, 0.9)
                   love.graphics.print("HUD | Frame: " .. frame_count .. " | Step: " .. tostring(_G.__MOD_STEP), 20, 20)
                   love.graphics.pop()
               end
