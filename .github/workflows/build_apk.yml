@@ -21,26 +21,18 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow & Clone love-android + Live Decompiler
+      - name: Install Tools & Clone Repos
         env:
           GIT_TERMINAL_PROMPT: "0"
         run: |
           pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          API_URL=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0K2RlY29tcGlsZXIrbGpkJnNvcnQ9dXBkYXRlZCZwZXJfcGFnZT0xMA==" | base64 -d)
-          LJD_URL=$(python3 -c "
-          import requests
-          r = requests.get('$API_URL').json()
-          for item in r.get('items', []):
-              if not item.get('private') and item.get('size', 0) > 50:
-                  print(item['clone_url'])
-                  break
-          ")
-          echo "Found live decompiler: $LJD_URL"
-          git clone --depth 1 "$LJD_URL" ljd
+          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0K2RlY29tcGlsZXIrbGpkJnNvcnQ9dXBkYXRlZCZwZXJfcGFnZT0xMA==" | base64 -d)
+          URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private') and i.get('size',0)>50))")
+          git clone --depth 1 "$URL" ljd
 
-      - name: Download Assets & Decompile Bytecode to Clean Lua Text
+      - name: Download & Decompile Lua Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -48,37 +40,29 @@ jobs:
           gh release download Fun -R ${{ github.repository }} -D download
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
-            SUB=$(ls -1 game_bundle)
-            mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
+            SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
-
           python3 -c '
           import os, shutil, subprocess, glob
-
-          main_py = glob.glob("ljd/**/main.py", recursive=True)[0]
-          print("Using decompiler script:", main_py)
-          ok, copied = 0, 0
-          for root, dirs, files in os.walk("raw_bc"):
-              for f in files:
-                  src = os.path.join(root, f)
-                  rel = os.path.relpath(src, "raw_bc")
-                  dst = os.path.join("game_bundle", rel)
-                  os.makedirs(os.path.dirname(dst), exist_ok=True)
-                  if f.endswith(".lua") and open(src, "rb").read(3) == b"\x1bLJ":
-                      subprocess.run(["python3", main_py, "-f", src, "-o", dst], capture_output=True)
-                      if os.path.exists(dst) and os.path.getsize(dst) > 0:
-                          ok += 1
-                      else:
-                          shutil.copy2(src, dst)
+          if os.path.exists("ljd/setup.py"): subprocess.run(["pip", "install", "-q", "./ljd"])
+          scripts = [p for p in glob.glob("ljd/**/*.py", recursive=True) if os.path.basename(p) in ("main.py", "ljd.py", "decompile.py", "run.py")]
+          entry = scripts[0] if scripts else None
+          for r, _, fs in os.walk("raw_bc"):
+              for f in fs:
+                  s = os.path.join(r, f)
+                  d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
+                  os.makedirs(os.path.dirname(d), exist_ok=True)
+                  if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
+                      if entry: subprocess.run(["python3", entry, "-f", s, "-o", d], capture_output=True)
+                      if not os.path.exists(d) or os.path.getsize(d) == 0: subprocess.run(["ljd", "-f", s, "-o", d], capture_output=True)
+                      if not os.path.exists(d) or os.path.getsize(d) == 0: shutil.copy2(s, d)
                   else:
-                      shutil.copy2(src, dst)
-                      copied += 1
-          print(f"Decompiled to clean Lua text: {ok}, Copied directly: {copied}")
+                      shutil.copy2(s, d)
           '
 
-      - name: Inject Touch, Controllers, Crash Catcher & Icon
+      - name: Inject Touch, Controllers & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
           local t = { l = false, r = false, j = false, on = true }
@@ -156,25 +140,17 @@ jobs:
           EOF
 
           find love-android -path "*mipmap-anydpi*" -delete || true
-          python3 -c '
-          import glob
-          from PIL import Image
-          jpgs = glob.glob("download/*.jpeg") + glob.glob("download/*.jpg") + glob.glob("download/*.png")
-          Image.open(jpgs[0]).convert("RGBA").resize((512, 512)).save("clean_icon.png", "PNG")
-          '
+          python3 -c 'import glob; from PIL import Image; jpgs = glob.glob("download/*.jpeg")+glob.glob("download/*.jpg")+glob.glob("download/*.png"); Image.open(jpgs[0]).convert("RGBA").resize((512,512)).save("clean_icon.png","PNG")'
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
-
-          mkdir -p love-android/app/src/main/assets
-          cp -r game_bundle/* love-android/app/src/main/assets/
+          mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
           rm -rf game_bundle download raw_bc ljd
 
-      - name: Patch Labels & Build 64-bit APK
+      - name: Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
-          cd love-android
-          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
+          cd love-android && echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           python3 -c '
           import glob, re
           for p in glob.glob("**/*", recursive=True):
@@ -185,12 +161,10 @@ jobs:
                       nt = re.sub(r"<string name=\"[^\"]*app_name[^\"]*\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", nt)
                       nt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", nt)
                       nt = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", nt)
-                      if nt != t:
-                          open(p, "w", encoding="utf-8").write(nt)
+                      if nt != t: open(p, "w", encoding="utf-8").write(nt)
                   except Exception: pass
           '
-          chmod +x gradlew
-          ./gradlew assembleEmbedNoRecordRelease --no-daemon
+          chmod +x gradlew && ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
       - name: Sign & Upload MoveOrDie.apk
         env:
