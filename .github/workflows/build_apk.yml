@@ -28,15 +28,22 @@ jobs:
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          for REPO in $(gh search repos "ljd" --language python --sort stars --limit 10 --json fullName -q '.[].fullName'); do
-            echo "Checking repo: $REPO"
-            rm -rf ljd_repo
-            gh repo clone "$REPO" ljd_repo -- --depth 1 || continue
-            if [ -n "$(find ljd_repo -type d -name rawdump)" ]; then
-              echo "Selected valid ljd repo: $REPO"
-              break
-            fi
+          FOUND=0
+          for QUERY in "ljd luajit" "luajit decompiler ljd" "ljd"; do
+            for REPO in $(gh search repos "$QUERY" --language python --sort stars --limit 15 --json fullName -q '.[].fullName'); do
+              echo "Checking repo: $REPO"
+              rm -rf ljd_repo
+              gh repo clone "$REPO" ljd_repo -- --depth 1 || continue
+              HAS_RAWDUMP=$(find ljd_repo -type d -name rawdump | head -n 1)
+              HAS_MAIN=$(find ljd_repo -name "main.py" | head -n 1)
+              if [ -n "$HAS_RAWDUMP" ] && [ -n "$HAS_MAIN" ]; then
+                echo "Selected valid ljd repo: $REPO (main: $HAS_MAIN)"
+                FOUND=1
+                break 2
+              fi
+            done
           done
+          [ "$FOUND" -eq 1 ] || { echo "No valid ljd repo with both rawdump and main.py found"; exit 1; }
           find ljd_repo -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
       - name: Download Release Fun & Decompile Game Bytecode
         env:
@@ -57,10 +64,15 @@ jobs:
           import os, subprocess, glob
 
           rawdump_dirs = glob.glob("ljd_repo/**/rawdump", recursive=True)
-          assert len(rawdump_dirs) > 0, "Could not find rawdump module in any searched repo"
+          main_files = glob.glob("ljd_repo/**/main.py", recursive=True)
+          assert len(rawdump_dirs) > 0 and len(main_files) > 0, "Missing rawdump or main.py in ljd_repo"
+
           pkg_dir = os.path.dirname(rawdump_dirs[0])
           parent_dir = os.path.abspath(os.path.dirname(pkg_dir))
-          main_py = os.path.abspath(glob.glob("ljd_repo/**/main.py", recursive=True)[0])
+          main_py = os.path.abspath(main_files[0])
+
+          print("Using main.py:", main_py)
+          print("Using PYTHONPATH:", parent_dir)
 
           env = os.environ.copy()
           env["PYTHONPATH"] = parent_dir
@@ -78,22 +90,71 @@ jobs:
                               ok += 1
                           else:
                               fail += 1
-                              if fail <= 3:
+                              if fail <= 5:
                                   print("Fail sample:", f, res.stderr.decode(errors="ignore")[:300])
                       else:
                           clean += 1
           print(f"Decompiled: {ok}, Clean text: {clean}, Failed: {fail}")
           assert (ok + clean) > 0 and fail == 0, f"Failed {fail} bytecode files"
           '
-      - name: Inject Touch, Controllers & Icon
+      - name: Inject LÖVE 0.9.1->11.5 Compat, Touch, Controllers & Icon
         run: |
+          cat << 'EOF' > game_bundle/love_compat.lua
+          -- Compatibility layer for Move or Die (LÖVE 0.9.1 -> 11.5 Android)
+          local lg = love.graphics
+          if lg then
+              local orig_setColor = lg.setColor
+              lg.setColor = function(r, g, b, a)
+                  if type(r) == "table" then
+                      r, g, b, a = r[1], r[2], r[3], r[4]
+                  end
+                  if r and r > 1 or (g and g > 1) or (b and b > 1) or (a and a > 1) then
+                      orig_setColor((r or 255)/255, (g or 255)/255, (b or 255)/255, (a or 255)/255)
+                  else
+                      orig_setColor(r or 1, g or 1, b or 1, a or 1)
+                  end
+              end
+
+              local orig_setBackgroundColor = lg.setBackgroundColor
+              lg.setBackgroundColor = function(r, g, b, a)
+                  if type(r) == "table" then
+                      r, g, b, a = r[1], r[2], r[3], r[4]
+                  end
+                  if r and r > 1 or (g and g > 1) or (b and b > 1) or (a and a > 1) then
+                      orig_setBackgroundColor((r or 0)/255, (g or 0)/255, (b or 0)/255, (a or 255)/255)
+                  else
+                      orig_setBackgroundColor(r or 0, g or 0, b or 0, a or 1)
+                  end
+              end
+
+              if not lg.setColorMode then lg.setColorMode = function() end end
+              if not lg.getColorMode then lg.getColorMode = function() return "modulate" end end
+              if not lg.setDefaultImageFilter and lg.setDefaultFilter then
+                  lg.setDefaultImageFilter = lg.setDefaultFilter
+              end
+              if not lg.newScreenshot then
+                  lg.newScreenshot = function()
+                      return love.image.newImageData(lg.getWidth(), lg.getHeight())
+                  end
+              end
+          end
+
+          if love.filesystem and not love.filesystem.exists then
+              love.filesystem.exists = function(path)
+                  return love.filesystem.getInfo(path) ~= nil
+              end
+          end
+          EOF
+
           cat << 'EOF' > game_bundle/touch_controls.lua
-          local t = { l = false, r = false, j = false, on = true }
+          local t = { l = false, r = false, j = false, esc = false, on = true }
           local function ctrl()
               if not love.joystick then return false end
               for _, joy in ipairs(love.joystick.getJoysticks()) do
                   local n = (joy:getName() or ""):lower()
-                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") and joy:isConnected() then return true end
+                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") and joy:isConnected() then
+                      return true
+                  end
               end
               return false
           end
@@ -103,30 +164,34 @@ jobs:
                       if t.l then love.keyreleased("a","a"); t.l=false end
                       if t.r then love.keyreleased("d","d"); t.r=false end
                       if t.j then love.keyreleased("w","w"); t.j=false end
+                      if t.esc then love.keyreleased("escape","escape"); t.esc=false end
                       t.on = false
                   end
                   return
               end
               t.on = true
               local w, h = love.graphics.getDimensions()
-              local l, r, j = false, false, false
+              local l, r, j, esc = false, false, false, false
               for _, id in ipairs(love.touch.getTouches()) do
                   local x, y = love.touch.getPosition(id)
-                  if x < w*0.22 and y > h*0.65 then l = true
-                  elseif x < w*0.45 and y > h*0.65 then r = true
-                  elseif x > w*0.72 and y > h*0.65 then j = true end
+                  if x < w*0.18 and y > h*0.65 then l = true
+                  elseif x < w*0.38 and y > h*0.65 then r = true
+                  elseif x > w*0.72 and y > h*0.65 then j = true
+                  elseif x > w*0.85 and y < h*0.18 then esc = true end
               end
               if l ~= t.l then if l then love.keypressed("a","a") else love.keyreleased("a","a") end t.l = l end
               if r ~= t.r then if r then love.keypressed("d","d") else love.keyreleased("d","d") end t.r = r end
               if j ~= t.j then if j then love.keypressed("w","w") else love.keyreleased("w","w") end t.j = j end
+              if esc ~= t.esc then if esc then love.keypressed("escape","escape") else love.keyreleased("escape","escape") end t.esc = esc end
           end
           function t.draw()
               if not t.on then return end
               local w, h = love.graphics.getDimensions()
               love.graphics.push("all")
-              love.graphics.setColor(1,1,1, t.l and 0.6 or 0.25); love.graphics.circle("fill", w*0.11, h*0.82, h*0.09)
-              love.graphics.setColor(1,1,1, t.r and 0.6 or 0.25); love.graphics.circle("fill", w*0.31, h*0.82, h*0.09)
+              love.graphics.setColor(1,1,1, t.l and 0.6 or 0.25); love.graphics.circle("fill", w*0.09, h*0.82, h*0.09)
+              love.graphics.setColor(1,1,1, t.r and 0.6 or 0.25); love.graphics.circle("fill", w*0.28, h*0.82, h*0.09)
               love.graphics.setColor(0.2,0.9,0.4, t.j and 0.7 or 0.3); love.graphics.circle("fill", w*0.85, h*0.82, h*0.11)
+              love.graphics.setColor(0.9,0.3,0.3, t.esc and 0.7 or 0.3); love.graphics.circle("fill", w*0.93, h*0.09, h*0.05)
               love.graphics.pop()
           end
           return t
@@ -134,6 +199,7 @@ jobs:
 
           [ -f game_bundle/main.lua ] && mv game_bundle/main.lua game_bundle/orig_main.lua
           cat << 'EOF' > game_bundle/main.lua
+          require("love_compat")
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
           local err_txt, tc = nil, require("touch_controls")
