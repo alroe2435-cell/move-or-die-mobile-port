@@ -103,6 +103,7 @@ jobs:
           _G.__MOD_COUNT = 0
           _G.__MOD_LOGS = {}
           _G.__MOD_FOUND_FILES = {}
+          _G.__MOD_FIRST_ERR = nil
 
           local function log_step(msg)
               _G.__MOD_STEP = tostring(msg)
@@ -218,6 +219,7 @@ jobs:
               end
           end
 
+          local active_requires = {}
           local orig_require = require
           _G.require = function(modname)
               local name_str = tostring(modname)
@@ -226,16 +228,34 @@ jobs:
               if low:find("steam") or low:find("discord") or low:find("galaxy") then
                   return make_dummy(name_str)
               end
-              local ok, res = pcall(orig_require, name_str)
-              if ok then return res end
+              if active_requires[name_str] then
+                  log_step("SKIP circular require: " .. name_str)
+                  return package.loaded[name_str] or make_dummy(name_str)
+              end
+              active_requires[name_str] = true
+
+              local ok, res = xpcall(function() return orig_require(name_str) end, debug.traceback)
+              if ok then
+                  active_requires[name_str] = nil
+                  return res
+              end
+
               local as_path = name_str:gsub("%.", "/") .. ".lua"
               local resolved = resolve_path(as_path)
               if resolved ~= as_path then
                   local mod_fixed = resolved:gsub("%.lua$", ""):gsub("/", ".")
-                  local ok2, res2 = pcall(orig_require, mod_fixed)
-                  if ok2 then return res2 end
+                  local ok2, res2 = xpcall(function() return orig_require(mod_fixed) end, debug.traceback)
+                  if ok2 then
+                      active_requires[name_str] = nil
+                      return res2
+                  end
               end
-              return orig_require(name_str)
+
+              active_requires[name_str] = nil
+              if not _G.__MOD_FIRST_ERR then
+                  _G.__MOD_FIRST_ERR = "Failed requiring '" .. name_str .. "':\n" .. tostring(res)
+              end
+              error(_G.__MOD_FIRST_ERR, 0)
           end
 
           local lg = love.graphics
@@ -429,9 +449,10 @@ jobs:
           package.preload["discord-rpc"] = function() return {} end
           local err_txt, tc = nil, require("touch_controls")
           local frame_count, boot_stage = 0, 0
+          local orig_main_attempted = false
 
           function love.errorhandler(m)
-              err_txt = tostring(m) .. "\n\n" .. debug.traceback("", 2)
+              err_txt = _G.__MOD_FIRST_ERR or (tostring(m) .. "\n\n" .. debug.traceback("", 2))
               return function()
                   love.event.pump()
                   for n in love.event.poll() do if n == "quit" then return 1 end end
@@ -450,18 +471,20 @@ jobs:
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Preparing Android Surface (" .. boot_stage .. "/3)...") end
                   return
               elseif boot_stage == 3 then
+                  if orig_main_attempted then return end
+                  orig_main_attempted = true
                   boot_stage = 4
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
                   local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
                   if not ok then
-                      err_txt = tostring(e)
+                      err_txt = _G.__MOD_FIRST_ERR or tostring(e)
                       return
                   end
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Running game love.load...") end
                   if love.load then
                       local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
                       if not ok2 then
-                          err_txt = tostring(e2)
+                          err_txt = _G.__MOD_FIRST_ERR or tostring(e2)
                           return
                       end
                   end
@@ -472,7 +495,7 @@ jobs:
 
               if _G.__GAME_UPDATE then
                   local o, er = xpcall(function() _G.__GAME_UPDATE(dt) end, debug.traceback)
-                  if not o then err_txt = tostring(er) end
+                  if not o then err_txt = _G.__MOD_FIRST_ERR or tostring(er) end
               end
           end
 
@@ -508,7 +531,7 @@ jobs:
 
               if _G.__GAME_DRAW then
                   local o, er = xpcall(function() _G.__GAME_DRAW() end, debug.traceback)
-                  if not o then err_txt = tostring(er) end
+                  if not o then err_txt = _G.__MOD_FIRST_ERR or tostring(er) end
               end
               love.graphics.setCanvas()
               love.graphics.setShader()
