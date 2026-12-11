@@ -56,13 +56,13 @@ jobs:
           fi
 
           cat << 'EOF' > patch_dec.py
-          import glob, re
+          import ast, glob, re
 
           for p in glob.glob("dec_py/**/*.py", recursive=True):
               s = open(p, encoding="utf-8", errors="ignore").read()
               ns = s
 
-              # 1. Fix NoneType in _build_warp
+              # 1. Fix NoneType in _build_warp cleanly
               if "def _build_warp" in ns:
                   ns = re.sub(
                       r"def _build_warp\([^)]*\):",
@@ -77,28 +77,26 @@ jobs:
                   ns
               )
 
-              # 3. Guard instructions[addr] and instructions[start_addr] IndexError
+              # 3. Syntactically valid guards inside builder.py
               if p.endswith("builder.py"):
-                  ns = ns.replace(
-                      "instruction = instructions[addr]",
-                      "if addr < 0 or addr >= len(instructions): break\n            instruction = instructions[addr]"
+                  helper = (
+                      "class _DummyIns:\n"
+                      "    opcode = -1\n"
+                      "    A = B = C = D = CD = 0\n"
+                      "def _safe_ins(ins_list, idx):\n"
+                      "    return ins_list[idx] if 0 <= idx < len(ins_list) else _DummyIns()\n\n"
                   )
-                  ns = ns.replace(
-                      "and instructions[start_addr].opcode == ins.JMP.opcode",
-                      "and 0 <= start_addr < len(instructions) and instructions[start_addr].opcode == ins.JMP.opcode"
-                  )
-                  ns = ns.replace(
-                      "block = self.block_starts[addr]",
-                      "if addr not in self.block_starts: return None\n        block = self.block_starts[addr]"
-                  )
-                  ns = ns.replace(
-                      "assert value is None or value == T_NIL",
-                      "if value is not None and value != T_NIL: return ast.Constant(value)"
-                  )
+                  ns = helper + ns
+                  ns = ns.replace("instructions[addr]", "_safe_ins(instructions, addr)")
+                  ns = ns.replace("instructions[start_addr]", "_safe_ins(instructions, start_addr)")
+                  ns = ns.replace("self.block_starts[addr]", "self.block_starts.get(addr)")
 
+              # Verify syntax validity with ast.parse before saving
+              ast.parse(ns)
               if ns != s:
                   open(p, "w", encoding="utf-8").write(ns)
-          print("Patched Dr-MTN/luajit-decompiler successfully")
+
+          print("All patched Python files passed ast.parse syntax check!")
           EOF
           python3 patch_dec.py
 
@@ -129,7 +127,7 @@ jobs:
                               if os.path.exists(out_p): os.remove(out_p)
                               fail_cnt += 1
                               if fail_cnt <= 5:
-                                  print("Decompile fail:", f, res.stderr.decode(errors="ignore")[:250])
+                                  print("Decompile fail:", f, res.stderr.decode(errors="ignore")[:300])
                       else:
                           clean_cnt += 1
           print(f"Decompiled: {ok_cnt}, Already text: {clean_cnt}, Failed: {fail_cnt}")
