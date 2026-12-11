@@ -28,11 +28,11 @@ jobs:
           pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0K2RlY29tcGlsZXIrbGpkJnNvcnQ9dXBkYXRlZCZwZXJfcGFnZT0xMA==" | base64 -d)
+          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0K2RlY29tcGlsZXIrbGpkJnNvcnQ9c3RhcnMmcGVyX3BhZ2U9MTA=" | base64 -d)
           URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private') and i.get('size',0)>50))")
           git clone --depth 1 "$URL" ljd
 
-      - name: Download & Decompile Lua Bytecode
+      - name: Download & Force Decompile Lua Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -46,20 +46,28 @@ jobs:
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
           python3 -c '
           import os, shutil, subprocess, glob
-          if os.path.exists("ljd/setup.py"): subprocess.run(["pip", "install", "-q", "./ljd"])
-          scripts = [p for p in glob.glob("ljd/**/*.py", recursive=True) if os.path.basename(p) in ("main.py", "ljd.py", "decompile.py", "run.py")]
-          entry = scripts[0] if scripts else None
+          entries = [p for p in glob.glob("ljd/**/*.py", recursive=True) if os.path.basename(p) in ("main.py", "ljd.py", "decompile.py")]
+          def decompile(src, dst):
+              for e in entries:
+                  for cmd in [["python3", e, "-f", src, "-o", dst], ["python3", e, src, "-o", dst], ["python3", "-m", e[:-3].replace("/", "."), "-f", src, "-o", dst]]:
+                      res = subprocess.run(cmd, capture_output=True, text=True)
+                      if os.path.exists(dst) and os.path.getsize(dst) > 0: return True, ""
+              return False, (res.stderr if entries else "No script")
+          ok, fail = 0, 0
           for r, _, fs in os.walk("raw_bc"):
               for f in fs:
                   s = os.path.join(r, f)
                   d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
                   os.makedirs(os.path.dirname(d), exist_ok=True)
                   if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      if entry: subprocess.run(["python3", entry, "-f", s, "-o", d], capture_output=True)
-                      if not os.path.exists(d) or os.path.getsize(d) == 0: subprocess.run(["ljd", "-f", s, "-o", d], capture_output=True)
-                      if not os.path.exists(d) or os.path.getsize(d) == 0: shutil.copy2(s, d)
-                  else:
-                      shutil.copy2(s, d)
+                      success, err = decompile(s, d)
+                      if success: ok += 1
+                      else:
+                          fail += 1
+                          if fail <= 3: print("Error on", f, ":", err)
+                  else: shutil.copy2(s, d)
+          print(f"Decompiled: {ok}, Failed: {fail}")
+          assert ok > 0, "Decompiler produced 0 text files!"
           '
 
       - name: Inject Touch, Controllers & Icon
@@ -171,6 +179,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | tail -n 1)
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
-          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
+          "$SIGNER" sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
