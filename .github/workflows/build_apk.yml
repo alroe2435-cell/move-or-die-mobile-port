@@ -22,21 +22,16 @@ jobs:
           java-version: '17'
 
       - name: Install Wine, Pillow & Download Decompiler Release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq wine64
-          pip install -q Pillow requests
+          pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0LWRlY29tcGlsZXItdjImc29ydD1zdGFycw==" | base64 -d)
-          python3 -c "
-          import requests
-          repo = next(i['full_name'] for i in requests.get('$API').json().get('items',[]) if not i.get('private'))
-          rel = requests.get(f'https://github.com{repo}/releases/latest').json()
-          asset = next(a['browser_download_url'] for a in rel.get('assets',[]) if a['name'].endswith(('.exe', '.zip')))
-          open('dec_asset', 'wb').write(requests.get(asset).content)
-          print('Downloaded:', asset)
-          "
-          if file dec_asset | grep -q Zip; then unzip -q dec_asset -d dec_bin; else mkdir -p dec_bin && mv dec_asset dec_bin/decompiler.exe; fi
+          mkdir -p dec_bin
+          gh release download -R "marsinator358/luajit-decompiler-v2" -D dec_bin
+          find dec_bin -name "*.zip" -exec unzip -q {} -d dec_bin \;
 
       - name: Download & Decompile Bytecode via Wine
         env:
