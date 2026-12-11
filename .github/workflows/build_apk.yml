@@ -30,7 +30,7 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           mkdir -p dec_bin
-          gh release download -R "marsinator358/luajit-decompiler-v2" -D dec_bin
+          gh release download -R "marsinator358/luajit-decompiler-v2" --pattern "*" -D dec_bin
           find dec_bin -name "*.zip" -exec unzip -q {} -d dec_bin \;
 
       - name: Download & Decompile Bytecode via Wine
