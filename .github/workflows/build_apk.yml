@@ -127,12 +127,21 @@ jobs:
                   except Exception:
                       return repr(c)
 
+              def parse_num(c, fallback="0"):
+                  if c is not None:
+                      m_num = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", c)
+                      if m_num:
+                          return m_num.group(0)
+                  m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
+                  return m_fb.group(0) if m_fb else "0"
+
               def emit_proto(p_idx):
                   p = protos[p_idx]
                   out = []
                   out.append("local r = setmetatable({}, {__index=function() return nil end})")
                   out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
                   out.append("local _tmp, _cmp = nil, false")
+                  out.append("local function _n(v) return tonumber(v) or 0 end")
                   ins_list = p["ins"]
                   labels = set()
                   for pc, op, args, comment, jmp_tgt in ins_list:
@@ -146,12 +155,12 @@ jobs:
                           out.append(f"r[{dst}] = {parse_const(comment)}")
                       elif op in ("KSHORT", "KNUM"):
                           dst = int(args[0])
-                          val = comment if comment else (args[1] if len(args) > 1 else "0")
+                          val = parse_num(comment, args[1] if len(args) > 1 else "0")
                           out.append(f"r[{dst}] = {val}")
                       elif op == "KPRI":
                           dst = int(args[0])
                           pcode = args[1] if len(args) > 1 else "0"
-                          val = comment if comment else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
+                          val = comment if comment in ("nil", "true", "false") else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
                           out.append(f"r[{dst}] = {val}")
                       elif op == "KNIL":
                           s, e = int(args[0]), int(args[1])
@@ -162,20 +171,20 @@ jobs:
                       elif op == "NOT":
                           out.append(f"r[{int(args[0])}] = not r[{int(args[1])}]")
                       elif op == "UNM":
-                          out.append(f"r[{int(args[0])}] = -r[{int(args[1])}]")
+                          out.append(f"r[{int(args[0])}] = -_n(r[{int(args[1])}])")
                       elif op == "LEN":
-                          out.append(f"r[{int(args[0])}] = #r[{int(args[1])}]")
+                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table' or type(r[{int(args[1])}])=='string') and #r[{int(args[1])}] or 0")
                       elif op in ("ADDVN", "SUBVN", "MULVN", "DIVVN", "MODVN"):
                           sym = {"ADDVN":"+","SUBVN":"-","MULVN":"*","DIVVN":"/","MODVN":"%"}[op]
-                          val = comment if comment else "0"
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} ({val})")
+                          val = parse_num(comment, "0")
+                          out.append(f"r[{int(args[0])}] = _n(r[{int(args[1])}]) {sym} ({val})")
                       elif op in ("ADDNV", "SUBNV", "MULNV", "DIVNV", "MODNV"):
                           sym = {"ADDNV":"+","SUBNV":"-","MULNV":"*","DIVNV":"/","MODNV":"%"}[op]
-                          val = comment if comment else "0"
-                          out.append(f"r[{int(args[0])}] = ({val}) {sym} r[{int(args[1])}]")
+                          val = parse_num(comment, "0")
+                          out.append(f"r[{int(args[0])}] = ({val}) {sym} _n(r[{int(args[1])}])")
                       elif op in ("ADDVV", "SUBVV", "MULVV", "DIVVV", "MODVV", "POW"):
                           sym = {"ADDVV":"+","SUBVV":"-","MULVV":"*","DIVVV":"/","MODVV":"%","POW":"^"}[op]
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} r[{int(args[2])}]")
+                          out.append(f"r[{int(args[0])}] = _n(r[{int(args[1])}]) {sym} _n(r[{int(args[2])}])")
                       elif op == "CAT":
                           s, e = int(args[1]), int(args[2])
                           expr = " .. ".join([f"tostring(r[{k}])" for k in range(s, e + 1)])
@@ -187,32 +196,32 @@ jobs:
                       elif op in ("TNEW", "TDUP"):
                           out.append(f"r[{int(args[0])}] = {{}}")
                       elif op == "TGETV":
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}][r[{int(args[2])}]]")
+                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][r[{int(args[2])}]] or nil")
                       elif op == "TGETS":
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}][{parse_const(comment)}]")
+                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][{parse_const(comment)}] or nil")
                       elif op == "TGETB":
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}][{int(args[2])}]")
+                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][{int(args[2])}] or nil")
                       elif op == "TSETV":
-                          out.append(f"r[{int(args[1])}][r[{int(args[2])}]] = r[{int(args[0])}]")
+                          out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][r[{int(args[2])}]] = r[{int(args[0])}] end")
                       elif op == "TSETS":
-                          out.append(f"r[{int(args[1])}][{parse_const(comment)}] = r[{int(args[0])}]")
+                          out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][{parse_const(comment)}] = r[{int(args[0])}] end")
                       elif op == "TSETB":
-                          out.append(f"r[{int(args[1])}][{int(args[2])}] = r[{int(args[0])}]")
+                          out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][{int(args[2])}] = r[{int(args[0])}] end")
                       elif op == "TSETM":
                           base = int(args[0])
-                          out.append(f"for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end")
+                          out.append(f"if type(r[{base-1}])=='table' then for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end end")
                       elif op in ("CALL", "CALLM", "CALLT", "CALLMT"):
                           base = int(args[0])
                           nret = (int(args[1]) - 1) if len(args) > 1 else 0
                           narg = (int(args[2]) - 1) if len(args) > 2 else 0
                           call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
                           if nret == 0:
-                              out.append(f"r[{base}]({call_args})")
+                              out.append(f"if r[{base}] then r[{base}]({call_args}) end")
                           elif nret > 0:
                               rets = ", ".join([f"r[{base+k}]" for k in range(nret)])
-                              out.append(f"{rets} = r[{base}]({call_args})")
+                              out.append(f"{rets} = r[{base}] and r[{base}]({call_args}) or nil")
                           else:
-                              out.append(f"local _res = {{r[{base}]({call_args})}}; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
+                              out.append(f"local _res = r[{base}] and {{r[{base}]({call_args})}} or {{}}; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
                       elif op == "RET0":
                           out.append("return")
                       elif op == "RET1":
@@ -227,13 +236,18 @@ jobs:
                               out.append(f"return {vals}")
                       elif op in ("ISLT", "ISGE", "ISLE", "ISGT"):
                           sym = {"ISLT":"<","ISGE":">=","ISLE":"<=","ISGT":">"}[op]
-                          out.append(f"_cmp = (r[{int(args[0])}] {sym} r[{int(args[1])}])")
+                          out.append(f"_cmp = (_n(r[{int(args[0])}]) {sym} _n(r[{int(args[1])}]))")
                       elif op in ("ISEQV", "ISNEV"):
                           sym = "==" if op == "ISEQV" else "~="
                           out.append(f"_cmp = (r[{int(args[0])}] {sym} r[{int(args[1])}])")
                       elif op in ("ISEQS", "ISNES", "ISEQN", "ISNEN", "ISEQP", "ISNEP"):
                           sym = "==" if op.startswith("ISEQ") else "~="
-                          val = parse_const(comment) if "S" in op else (comment if comment else (args[1] if len(args) > 1 else "nil"))
+                          if "S" in op:
+                              val = parse_const(comment)
+                          elif "N" in op:
+                              val = parse_num(comment, args[1] if len(args) > 1 else "0")
+                          else:
+                              val = comment if comment in ("nil", "true", "false") else "nil"
                           out.append(f"_cmp = (r[{int(args[0])}] {sym} {val})")
                       elif op in ("IST", "ISF", "ISTC", "ISFC"):
                           neg = "not " if "F" in op else ""
@@ -247,11 +261,12 @@ jobs:
                               out.append(f"goto L_{jmp_tgt:04d}")
                       elif op == "FORI" and jmp_tgt is not None:
                           base = int(args[0])
+                          out.append(f"r[{base}], r[{base+1}], r[{base+2}] = _n(r[{base}]), _n(r[{base+1}]), _n(r[{base+2}])")
                           out.append(f"r[{base+3}] = r[{base}]")
                           out.append(f"if (r[{base+2}] > 0 and r[{base+3}] > r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] < r[{base+1}]) then goto L_{jmp_tgt:04d} end")
                       elif op == "FORL" and jmp_tgt is not None:
                           base = int(args[0])
-                          out.append(f"r[{base+3}] = r[{base+3}] + r[{base+2}]")
+                          out.append(f"r[{base+3}] = _n(r[{base+3}]) + _n(r[{base+2}])")
                           out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{jmp_tgt:04d} end")
                       elif op == "FNEW":
                           dst = int(args[0])
