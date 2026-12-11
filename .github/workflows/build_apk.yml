@@ -30,13 +30,19 @@ jobs:
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           gh repo clone "Dr-MTN/luajit-decompiler" dec_py -- --depth 1
 
-          # Patch dec_py AST builder edge cases (empty warp & LuaJIT 2.1 iterator opcodes)
+          # Force LuaJIT 2.1 mode and safe tuple return in dec_py
           python3 -c '
-          p = "dec_py/ljd/ast/builder.py"
-          s = open(p, encoding="utf-8").read()
-          s = s.replace("last = instructions[-1]", "if not instructions: return\n    last = instructions[-1]")
-          s = s.replace("assert iterator.opcode in (ins.ITERC.opcode, ins.ITERN.opcode)", "if iterator.opcode not in (ins.ITERC.opcode, ins.ITERN.opcode): return")
-          open(p, "w", encoding="utf-8").write(s)
+          import re
+          mp = "dec_py/main.py"
+          ms = open(mp, encoding="utf-8").read()
+          ms = re.sub(r"bc_version\s*=\s*2\.0", "bc_version = 2.1", ms)
+          open(mp, "w", encoding="utf-8").write(ms)
+
+          bp = "dec_py/ljd/ast/builder.py"
+          bs = open(bp, encoding="utf-8").read()
+          bs = bs.replace("last = instructions[-1]", "if not instructions: return None, 0\n    last = instructions[-1]")
+          bs = bs.replace("assert iterator.opcode in (ins.ITERC.opcode, ins.ITERN.opcode)", "if iterator.opcode not in (ins.ITERC.opcode, ins.ITERN.opcode): return None, 0")
+          open(bp, "w", encoding="utf-8").write(bs)
           '
       - name: Download Release Fun & Decompile Game Bytecode
         env:
@@ -54,7 +60,7 @@ jobs:
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
 
           python3 -c '
-          import os, subprocess, glob, shutil
+          import os, subprocess
 
           main_py = os.path.abspath("dec_py/main.py")
           dec_dir = os.path.dirname(main_py)
@@ -77,7 +83,6 @@ jobs:
                               ok += 1
                           else:
                               if os.path.exists(out_p): os.remove(out_p)
-                              # Fallback: dump bytecode via luajit -bl if available, or stub non-critical thread helpers
                               fail += 1
                               if fail <= 5:
                                   print("Fail sample:", f, (res.stderr or "")[-250:])
