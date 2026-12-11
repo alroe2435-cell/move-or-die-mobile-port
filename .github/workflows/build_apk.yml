@@ -1,14 +1,13 @@
-name: Build Move or Die Android APK
+# build_apk.yml
 
+name: Build Move or Die Android APK
 on:
   workflow_dispatch:
   push:
     paths:
       - '.github/workflows/build_apk.yml'
-
 permissions:
   contents: write
-
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -21,7 +20,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Clone Live Python ljd
+      - name: Install Tools & Patch Python ljd for LuaJIT 2.1
         env:
           GH_TOKEN: ${{ github.token }}
           GIT_TERMINAL_PROMPT: "0"
@@ -29,10 +28,12 @@ jobs:
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
+          REPO=$(gh search repos "ljd luajit 2.1" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
+          [ -z "$REPO" ] && REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
+          echo "Using ljd repo: $REPO"
           gh repo clone "$REPO" ljd -- --depth 1
-
-      - name: Download assets.zip & Decompile Game Bytecode
+          find ljd -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
+      - name: Download Release Fun & Decompile Game Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -44,6 +45,7 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
+          [ -f download/src+engine ] && unzip -qo download/src+engine -d game_bundle || true
 
           python3 -c '
           import os, subprocess, glob
@@ -51,7 +53,7 @@ jobs:
           ljd_root = os.path.dirname(main_py)
           env = os.environ.copy()
           env["PYTHONPATH"] = ljd_root + ":" + os.path.dirname(ljd_root)
-          ok, text_already, fail = 0, 0, 0
+          ok, clean, fail = 0, 0, 0
           for r, _, fs in os.walk("game_bundle"):
               for f in fs:
                   if f.endswith(".lua"):
@@ -64,12 +66,13 @@ jobs:
                               ok += 1
                           else:
                               fail += 1
+                              if fail <= 3:
+                                  print("Fail sample:", f, res.stderr.decode(errors="ignore")[:250])
                       else:
-                          text_already += 1
-          print(f"Decompiled bytecode: {ok}, Already clean text: {text_already}, Failed: {fail}")
-          assert ok > 0 and fail == 0, f"Still have {fail} undecoded bytecode files!"
+                          clean += 1
+          print(f"Decompiled: {ok}, Clean text: {clean}, Failed: {fail}")
+          assert ok > 0 and fail == 0, f"Failed {fail} bytecode files"
           '
-
       - name: Inject Touch, Controllers & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
@@ -160,7 +163,6 @@ jobs:
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
           rm -rf game_bundle download ljd
-
       - name: Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
@@ -180,7 +182,6 @@ jobs:
                   except Exception: pass
           '
           chmod +x gradlew && ./gradlew assembleEmbedNoRecordRelease --no-daemon
-
       - name: Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,3 +191,5 @@ jobs:
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $SIGNER sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk $APK
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
+
+
