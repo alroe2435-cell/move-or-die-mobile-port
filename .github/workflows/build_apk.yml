@@ -21,11 +21,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Clone love-android 11.5
+      - name: Install Pillow & Clone love-android + ljd
         run: |
-          pip install -q Pillow luajit-decompiler
+          pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
+          git clone --depth 1 "https://${H}/luskaner/ljd.git" ljd
 
       - name: Download Assets & Decompile Bytecode to Clean Lua Text
         env:
@@ -41,7 +42,6 @@ jobs:
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
 
-          # Convert every LuaJIT 2.0 bytecode file into clean human-readable Lua text for ARM64
           python3 -c '
           import os, shutil, subprocess
 
@@ -53,9 +53,7 @@ jobs:
                   dst = os.path.join("game_bundle", rel)
                   os.makedirs(os.path.dirname(dst), exist_ok=True)
                   if f.endswith(".lua") and open(src, "rb").read(3) == b"\x1bLJ":
-                      res = subprocess.run(["luajit-decompiler", src, "-o", dst], capture_output=True)
-                      if res.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
-                          subprocess.run(["ljd", "-f", src, "-o", dst], capture_output=True)
+                      subprocess.run(["python3", "ljd/main.py", "-f", src, "-o", dst], capture_output=True)
                       if os.path.exists(dst) and os.path.getsize(dst) > 0:
                           ok += 1
                       else:
@@ -155,7 +153,7 @@ jobs:
 
           mkdir -p love-android/app/src/main/assets
           cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc
+          rm -rf game_bundle download raw_bc ljd
 
       - name: Patch Labels & Build 64-bit APK
         env:
