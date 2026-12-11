@@ -45,36 +45,32 @@ jobs:
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
 
-          python3 -c '
+          PYTHONPATH=ljd python3 -c '
           import os, subprocess, glob
           main_py = glob.glob("ljd/**/main.py", recursive=True)[0]
+          env = os.environ.copy()
+          env["PYTHONPATH"] = os.path.dirname(main_py)
           ok, text_already, fail = 0, 0, 0
           for r, _, fs in os.walk("game_bundle"):
               for f in fs:
                   if f.endswith(".lua"):
                       p = os.path.join(r, f)
                       data = open(p, "rb").read()
-                      if b"\x1bLJ" in data[:16]:
-                          idx = data.find(b"\x1bLJ")
-                          clean_bc = bytearray(data[idx:])
-                          if len(clean_bc) > 4:
-                              clean_bc[3] = clean_bc[3] & 0x02
-                          tmp_bc = p + ".tmp"
-                          open(tmp_bc, "wb").write(clean_bc)
-                          res = subprocess.run(["python3", main_py, "-f", tmp_bc], capture_output=True)
-                          os.remove(tmp_bc)
+                      if data.startswith(b"\x1bLJ"):
+                          res = subprocess.run(["python3", main_py, "-f", p], capture_output=True, env=env)
                           if res.returncode == 0 and len(res.stdout) > 5 and not res.stdout.startswith(b"\x1bLJ"):
                               open(p, "wb").write(res.stdout)
                               ok += 1
                           else:
                               fail += 1
                               if fail <= 3:
-                                  print("Sample fail:", f, "Header:", list(data[:8]), "Err:", res.stderr.decode(errors="ignore")[:200])
+                                  print("Sample fail:", f, "Err:", res.stderr.decode(errors="ignore")[:200])
                       else:
                           text_already += 1
           print(f"Decompiled bytecode: {ok}, Already clean text: {text_already}, Failed: {fail}")
           assert ok > 0 and fail == 0, f"Still have {fail} undecoded bytecode files!"
           '
+
       - name: Inject Touch, Controllers & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
@@ -193,5 +189,5 @@ jobs:
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
           SIGNER=$(find /usr/local/lib/android/sdk/build-tools -name "apksigner" | tail -n 1)
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
-          $SIGNER sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk $APK
+          exec ${SIGNER} sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk ${APK} & wait
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
