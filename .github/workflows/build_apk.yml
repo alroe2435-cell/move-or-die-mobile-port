@@ -86,8 +86,65 @@ jobs:
           fi
           rm -f game_bundle/conf_wrapper.lua
 
-          # Comprehensive LÖVE 0.9.1 -> 11.5 API translation layer to prevent black screens
+          # Comprehensive LÖVE 0.9.1 -> 11.5 API, FFI, Shader & Diagnostics layer
           cat << 'EOF' > game_bundle/love_compat.lua
+          _G.__MOD_STEP = "init love_compat"
+          _G.__MOD_LOGS = {}
+          local function log_step(msg)
+              _G.__MOD_STEP = tostring(msg)
+              table.insert(_G.__MOD_LOGS, _G.__MOD_STEP)
+              if #_G.__MOD_LOGS > 8 then table.remove(_G.__MOD_LOGS, 1) end
+          end
+          _G.__MOD_LOG_FN = log_step
+
+          -- Dummy proxy for desktop native libraries (Steamworks, Discord RPC, FFI DLLs)
+          local function make_dummy(name)
+              local fn = function() return 0 end
+              local mt
+              mt = {
+                  __index = function(_, k)
+                      if k == "isLoaded" or k == "initialized" then return false end
+                      return setmetatable({}, mt)
+                  end,
+                  __call = function() return 0 end,
+                  __newindex = function() end
+              }
+              return setmetatable({ _dummy_name = name }, mt)
+          end
+
+          -- Protect FFI from hanging or crashing on Windows/Desktop DLLs
+          local ok_ffi, ffi = pcall(require, "ffi")
+          if ok_ffi and ffi and ffi.load then
+              local orig_ffi_load = ffi.load
+              ffi.load = function(lib, global)
+                  log_step("ffi.load: " .. tostring(lib))
+                  local ok, res = pcall(orig_ffi_load, lib, global)
+                  if ok and res then return res end
+                  return make_dummy(lib)
+              end
+          end
+
+          if package and package.loadlib then
+              local orig_loadlib = package.loadlib
+              package.loadlib = function(path, init)
+                  log_step("loadlib: " .. tostring(path))
+                  local ok, res = pcall(orig_loadlib, path, init)
+                  if ok and res then return res end
+                  return function() return make_dummy(path) end
+              end
+          end
+
+          -- Track require calls to pinpoint exact loading progress
+          local orig_require = require
+          _G.require = function(modname)
+              log_step("require: " .. tostring(modname))
+              local low = tostring(modname):lower()
+              if low:find("steam") or low:find("discord") or low:find("galaxy") then
+                  return make_dummy(modname)
+              end
+              return orig_require(modname)
+          end
+
           local lg = love.graphics
           if lg then
               local orig_setColor = lg.setColor
@@ -125,7 +182,28 @@ jobs:
                   return orig_clear()
               end
 
-              -- LÖVE 0.9.1 Canvas & Stencil compatibility (crucial for preventing black screen rendering)
+              -- Safe Shader wrapper so desktop GLSL shaders never cause a black screen on mobile OpenGL ES
+              local orig_newShader = lg.newShader
+              local orig_setShader = lg.setShader
+              lg.newShader = function(code, code2)
+                  local ok, sh = pcall(orig_newShader, code, code2)
+                  if ok and sh then return sh end
+                  return {
+                      _is_dummy_shader = true,
+                      send = function() end,
+                      sendColor = function() end,
+                      hasUniform = function() return false end,
+                      getWarnings = function() return "" end
+                  }
+              end
+              lg.setShader = function(sh)
+                  if not sh or sh._is_dummy_shader then
+                      return orig_setShader()
+                  end
+                  return pcall(orig_setShader, sh)
+              end
+
+              -- LÖVE 0.9.1 Canvas & Stencil compatibility
               local orig_newCanvas = lg.newCanvas
               lg.newCanvas = function(w, h, format, msaa)
                   if format == "normal" or format == "rgba8" or format == nil then
@@ -174,18 +252,10 @@ jobs:
                   lg.drawq = lg.draw
               end
 
-              -- PixelEffect -> Shader compatibility
-              if not lg.newPixelEffect and lg.newShader then
-                  lg.newPixelEffect = lg.newShader
-              end
-              if not lg.setPixelEffect and lg.setShader then
-                  lg.setPixelEffect = lg.setShader
-              end
-              if not lg.getPixelEffect and lg.getShader then
-                  lg.getPixelEffect = lg.getShader
-              end
+              if not lg.newPixelEffect then lg.newPixelEffect = lg.newShader end
+              if not lg.setPixelEffect then lg.setPixelEffect = lg.setShader end
+              if not lg.getPixelEffect then lg.getPixelEffect = lg.getShader end
 
-              -- Desktop screen dimensions fallback for Android
               if not lg.getScreenWidth then
                   lg.getScreenWidth = lg.getWidth
                   lg.getScreenHeight = lg.getHeight
@@ -283,6 +353,8 @@ jobs:
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
           local err_txt, tc = nil, require("touch_controls")
+          local frame_count, start_time = 0, love.timer.getTime()
+
           function love.errorhandler(m)
               err_txt = tostring(m) .. "\n\n" .. debug.traceback("", 2)
               return function()
@@ -293,18 +365,52 @@ jobs:
                   love.graphics.present(); love.timer.sleep(0.05)
               end
           end
+
+          if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("loading orig_main") end
           local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
           if not ok then err_txt = tostring(e) end
-          local u0, d0 = love.update, love.draw
+
+          local l0, u0, d0 = love.load, love.update, love.draw
+          function love.load(args)
+              if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("running love.load") end
+              if l0 then
+                  local o, er = xpcall(function() l0(args) end, debug.traceback)
+                  if not o then err_txt = tostring(er) end
+              end
+              if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("love.load finished") end
+          end
+
           function love.update(dt)
               if err_txt then return end
               tc.update()
               if u0 then local o, er = xpcall(function() u0(dt) end, debug.traceback); if not o then err_txt = tostring(er) end end
           end
+
           function love.draw()
-              if err_txt then love.graphics.clear(0.15,0.25,0.55); love.graphics.setColor(1,1,1); love.graphics.printf("Move or Die Error:\n\n"..err_txt,30,30,love.graphics.getWidth()-60); return end
-              if d0 then local o, er = xpcall(function() d0() end, debug.traceback); if not o then err_txt = tostring(er) end end
+              frame_count = frame_count + 1
+              if err_txt then
+                  love.graphics.reset()
+                  love.graphics.clear(0.15, 0.25, 0.55)
+                  love.graphics.setColor(1, 1, 1)
+                  love.graphics.printf("Move or Die Error:\n\n" .. err_txt, 30, 30, love.graphics.getWidth()-60)
+                  return
+              end
+              if d0 then
+                  local o, er = xpcall(function() d0() end, debug.traceback)
+                  if not o then err_txt = tostring(er) end
+              end
+              -- Always reset canvas/shader/transform before drawing touch controls & startup HUD
+              love.graphics.setCanvas()
+              love.graphics.setShader()
+              love.graphics.origin()
               tc.draw()
+              -- Show live startup diagnostic HUD for the first 12 seconds
+              if (love.timer.getTime() - start_time) < 12 then
+                  love.graphics.push("all")
+                  love.graphics.setColor(1, 1, 0, 0.85)
+                  love.graphics.print("HUD | Frame: " .. frame_count .. " | Step: " .. tostring(_G.__MOD_STEP), 20, 20)
+                  love.graphics.pop()
+              end
           end
           EOF
 
