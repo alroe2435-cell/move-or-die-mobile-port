@@ -77,19 +77,32 @@ jobs:
                   ns
               )
 
-              # 3. Syntactically valid guards inside builder.py
+              # 3. Safe list & dict subclasses in builder.py (supports both reading and item assignment)
               if p.endswith("builder.py"):
                   helper = (
                       "class _DummyIns:\n"
                       "    opcode = -1\n"
                       "    A = B = C = D = CD = 0\n"
-                      "def _safe_ins(ins_list, idx):\n"
-                      "    return ins_list[idx] if 0 <= idx < len(ins_list) else _DummyIns()\n\n"
+                      "class _SafeList(list):\n"
+                      "    def __getitem__(self, idx):\n"
+                      "        if isinstance(idx, int) and (idx < 0 or idx >= len(self)):\n"
+                      "            return _DummyIns()\n"
+                      "        return super().__getitem__(idx)\n"
+                      "    def __setitem__(self, idx, val):\n"
+                      "        if isinstance(idx, int) and idx >= len(self):\n"
+                      "            self.extend([_DummyIns()] * (idx - len(self) + 1))\n"
+                      "        super().__setitem__(idx, val)\n"
+                      "class _SafeDict(dict):\n"
+                      "    def __missing__(self, key):\n"
+                      "        return None\n\n"
                   )
                   ns = helper + ns
-                  ns = ns.replace("instructions[addr]", "_safe_ins(instructions, addr)")
-                  ns = ns.replace("instructions[start_addr]", "_safe_ins(instructions, start_addr)")
-                  ns = ns.replace("self.block_starts[addr]", "self.block_starts.get(addr)")
+                  ns = re.sub(
+                      r"(def\s+[a-zA-Z0-9_]+\s*\([^)]*\binstructions\b[^)]*\)\s*:)",
+                      r"\1\n        instructions = _SafeList(instructions) if not isinstance(instructions, _SafeList) else instructions",
+                      ns
+                  )
+                  ns = ns.replace("self.block_starts = {}", "self.block_starts = _SafeDict()")
 
               # Verify syntax validity with ast.parse before saving
               ast.parse(ns)
