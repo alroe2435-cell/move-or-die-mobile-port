@@ -21,21 +21,24 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Build C++ LuaJIT Decompiler
-        env:
-          GIT_TERMINAL_PROMPT: "0"
+      - name: Install Wine, Pillow & Download Decompiler Release
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq wine64
           pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0LWRlY29tcGlsZXItdjImc29ydD1zdGFycw==" | base64 -d)
-          URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private')))")
-          git clone --depth 1 "$URL" dec
-          find dec -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's|\\|/|g' {} +
-          mkdir -p dec/build
-          g++ -O2 -std=c++17 $(find dec -name "*.cpp") -Idec -o dec/build/decompiler
+          python3 -c "
+          import requests
+          repo = next(i['full_name'] for i in requests.get('$API').json().get('items',[]) if not i.get('private'))
+          rel = requests.get(f'https://github.com{repo}/releases/latest').json()
+          asset = next(a['browser_download_url'] for a in rel.get('assets',[]) if a['name'].endswith(('.exe', '.zip')))
+          open('dec_asset', 'wb').write(requests.get(asset).content)
+          print('Downloaded:', asset)
+          "
+          if file dec_asset | grep -q Zip; then unzip -q dec_asset -d dec_bin; else mkdir -p dec_bin && mv dec_asset dec_bin/decompiler.exe; fi
 
-      - name: Download & Decompile Bytecode to Lua Text
+      - name: Download & Decompile Bytecode via Wine
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,9 +50,11 @@ jobs:
           fi
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
-          ./dec/build/decompiler raw_bc -o game_bundle || true
+          EXE=$(find dec_bin -name "*.exe" | head -n 1)
+          WINEDEBUG=-all wine64 ${EXE} raw_bc -o game_bundle || true
           python3 -c '
           import os, shutil, subprocess
+          exe = subprocess.check_output(["find", "dec_bin", "-name", "*.exe"]).decode().splitlines()[0]
           ok = 0
           for r, _, fs in os.walk("raw_bc"):
               for f in fs:
@@ -57,13 +62,13 @@ jobs:
                   d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
                   os.makedirs(os.path.dirname(d), exist_ok=True)
                   if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      subprocess.run(["./dec/build/decompiler", s, "-o", d], capture_output=True)
+                      if not (os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ"):
+                          subprocess.run(["wine64", exe, s, "-o", d], capture_output=True)
                       if os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ": ok += 1
                   else: shutil.copy2(s, d)
           print("Successfully decompiled files:", ok)
           assert ok > 0, "Decompiler failed"
           '
-
       - name: Inject Touch, Controllers & Icon
         run: |
           cat << 'EOF' > game_bundle/touch_controls.lua
@@ -146,7 +151,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc dec
+          rm -rf game_bundle download raw_bc dec_bin
 
       - name: Build 64-bit APK
         env:
@@ -173,7 +178,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          SIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | tail -n 1)
+          SIGNER=$(find ${ANDROID_HOME}/build-tools -name "apksigner" | tail -n 1)
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
-          "$SIGNER" sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
+          ${SIGNER} sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk ${APK}
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
