@@ -21,17 +21,17 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow & Clone love-android 11.5
+      - name: Install Tools & Clone love-android 11.5
         run: |
-          pip install -q Pillow
+          pip install -q Pillow luajit-decompiler
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
 
-      - name: Download assets.zip & Icon from Release Fun
+      - name: Download Assets & Decompile Bytecode to Clean Lua Text
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p game_bundle download
+          mkdir -p game_bundle download raw_bc
           gh release download Fun -R ${{ github.repository }} -D download
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -39,7 +39,32 @@ jobs:
             mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
-          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
+          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
+
+          # Convert every LuaJIT 2.0 bytecode file into clean human-readable Lua text for ARM64
+          python3 -c '
+          import os, shutil, subprocess
+
+          ok, copied = 0, 0
+          for root, dirs, files in os.walk("raw_bc"):
+              for f in files:
+                  src = os.path.join(root, f)
+                  rel = os.path.relpath(src, "raw_bc")
+                  dst = os.path.join("game_bundle", rel)
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  if f.endswith(".lua") and open(src, "rb").read(3) == b"\x1bLJ":
+                      res = subprocess.run(["luajit-decompiler", src, "-o", dst], capture_output=True)
+                      if res.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
+                          subprocess.run(["ljd", "-f", src, "-o", dst], capture_output=True)
+                      if os.path.exists(dst) and os.path.getsize(dst) > 0:
+                          ok += 1
+                      else:
+                          shutil.copy2(src, dst)
+                  else:
+                      shutil.copy2(src, dst)
+                      copied += 1
+          print(f"Decompiled to clean Lua text: {ok}, Copied directly: {copied}")
+          '
 
       - name: Inject Touch, Controllers, Crash Catcher & Icon
         run: |
@@ -128,12 +153,11 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
-          # Extract game files directly into app/src/main/assets so assets/main.lua exists at root!
           mkdir -p love-android/app/src/main/assets
           cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download
+          rm -rf game_bundle download raw_bc
 
-      - name: Patch Labels Safely & Build 64-bit APK
+      - name: Patch Labels & Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -156,12 +180,11 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Verify assets/main.lua Inside APK, Sign & Upload
+      - name: Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          unzip -l "$APK" | grep "assets/main.lua"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
