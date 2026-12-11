@@ -34,7 +34,7 @@ jobs:
           fi
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets
+      - name: Download Release Fun Assets & Normalize Paths
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,6 +43,7 @@ jobs:
           ls -lh download/
 
           unzip -qn download/assets.zip -d game_bundle
+          # Flatten single nested folder if assets.zip wrapped everything inside a subfolder
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
             SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
@@ -53,52 +54,130 @@ jobs:
           fi
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
-      - name: Inject 11.5 Run-Loop Guard, Mobile GPU Optimizer & Touch
+
+          # If main.lua is still inside a nested folder, locate it and promote its folder to root
+          FOUND_MAIN=$(find game_bundle -name "main.lua" | head -n 1)
+          if [ -n "$FOUND_MAIN" ] && [ "$FOUND_MAIN" != "game_bundle/main.lua" ]; then
+            MAIN_DIR=$(dirname "$FOUND_MAIN")
+            echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
+            cp -rn "$MAIN_DIR"/* game_bundle/ || true
+          fi
+          echo "=== Top-level files in game_bundle ==="
+          ls -la game_bundle/
+      - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Live Screen Console
         run: |
-          cat << 'EOF' > game_bundle/conf_wrapper.lua
-          local orig_conf = love.conf
+          # Official love-android window config: width=0, height=0 forces SDL/OpenGL surface creation immediately
+          cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
+              t.identity = "MoveOrDie"
               t.version = "11.5"
-              t.window = t.window or {}
+              t.console = false
+              t.window.title = "Move or Die"
+              t.window.width = 0
+              t.window.height = 0
               t.window.fullscreen = true
+              t.window.fullscreentype = "desktop"
               t.window.resizable = true
-              t.window.usedpiscale = false
               t.window.vsync = 0
-              t.modules = t.modules or {}
+              t.window.usedpiscale = false
+              t.modules.audio = true
+              t.modules.data = true
+              t.modules.event = true
+              t.modules.font = true
+              t.modules.graphics = true
+              t.modules.image = true
               t.modules.joystick = true
+              t.modules.keyboard = true
+              t.modules.math = true
+              t.modules.mouse = true
+              t.modules.physics = true
+              t.modules.sound = true
+              t.modules.system = true
+              t.modules.thread = true
+              t.modules.timer = true
               t.modules.touch = true
-              if orig_conf then
-                  pcall(orig_conf, t)
-              end
-              t.version = "11.5"
-              if t.window then
-                  t.window.fullscreen = true
-                  t.window.usedpiscale = false
-                  t.window.vsync = 0
-              end
+              t.modules.video = false
+              t.modules.window = true
           end
           EOF
-          if [ -f game_bundle/conf.lua ]; then
-              cat game_bundle/conf.lua game_bundle/conf_wrapper.lua > game_bundle/conf_new.lua
-              mv game_bundle/conf_new.lua game_bundle/conf.lua
-          else
-              mv game_bundle/conf_wrapper.lua game_bundle/conf.lua
-          fi
-          rm -f game_bundle/conf_wrapper.lua
 
+          # Case-insensitive path resolver + LÖVE 0.9.1 -> 11.5 API + FFI/Shader/Performance layer
           cat << 'EOF' > game_bundle/love_compat.lua
           _G.__MOD_STEP = "booting..."
           _G.__MOD_COUNT = 0
           _G.__MOD_LOGS = {}
+          _G.__MOD_FOUND_FILES = {}
 
           local function log_step(msg)
               _G.__MOD_STEP = tostring(msg)
               _G.__MOD_COUNT = _G.__MOD_COUNT + 1
               table.insert(_G.__MOD_LOGS, _G.__MOD_STEP)
-              if #_G.__MOD_LOGS > 14 then table.remove(_G.__MOD_LOGS, 1) end
+              if #_G.__MOD_LOGS > 16 then table.remove(_G.__MOD_LOGS, 1) end
           end
           _G.__MOD_LOG_FN = log_step
 
+          -- Index all bundled game files (case-insensitive) so Android APK paths never fail on Windows uppercase/lowercase
+          local path_map = {}
+          local function index_dir(dir)
+              if not (love and love.filesystem and love.filesystem.getDirectoryItems) then return end
+              local ok, items = pcall(love.filesystem.getDirectoryItems, dir)
+              if not ok or not items then return end
+              for _, item in ipairs(items) do
+                  local full = (dir == "" and item) or (dir .. "/" .. item)
+                  path_map[full:lower()] = full
+                  local info = love.filesystem.getInfo(full)
+                  if info and info.type == "directory" then
+                      index_dir(full)
+                  end
+              end
+          end
+          index_dir("")
+          for k, v in pairs(path_map) do
+              if #_G.__MOD_FOUND_FILES < 8 then
+                  table.insert(_G.__MOD_FOUND_FILES, v)
+              end
+          end
+          log_step("Indexed " .. tostring((function() local c=0 for _ in pairs(path_map) do c=c+1 end return c end)()) .. " assets")
+
+          local function resolve_path(p)
+              if type(p) ~= "string" then return p end
+              local clean = p:gsub("\\", "/"):gsub("^%./", "")
+              if love.filesystem.getInfo(clean) then return clean end
+              local mapped = path_map[clean:lower()]
+              if mapped then return mapped end
+              return clean
+          end
+          _G.__RESOLVE_PATH = resolve_path
+
+          -- Wrap love.filesystem functions to use case-insensitive path resolver
+          if love.filesystem then
+              local wrap_fs = {"read", "lines", "load", "newFile", "newFileData", "getInfo", "getDirectoryItems"}
+              for _, fn in ipairs(wrap_fs) do
+                  if love.filesystem[fn] then
+                      local orig = love.filesystem[fn]
+                      love.filesystem[fn] = function(path, ...)
+                          return orig(resolve_path(path), ...)
+                      end
+                  end
+              end
+              if not love.filesystem.exists then
+                  love.filesystem.exists = function(path) return love.filesystem.getInfo(resolve_path(path)) ~= nil end
+              end
+              if not love.filesystem.isDirectory then
+                  love.filesystem.isDirectory = function(path)
+                      local info = love.filesystem.getInfo(resolve_path(path))
+                      return info ~= nil and info.type == "directory"
+                  end
+              end
+              if not love.filesystem.isFile then
+                  love.filesystem.isFile = function(path)
+                      local info = love.filesystem.getInfo(resolve_path(path))
+                      return info ~= nil and info.type == "file"
+                  end
+              end
+          end
+
+          -- Dummy proxy for desktop native libraries (Steamworks, Discord RPC, FFI DLLs)
           local function make_dummy(name)
               local mt
               mt = {
@@ -143,6 +222,7 @@ jobs:
               end
           end
 
+          -- Case-insensitive require + path normalization
           local orig_require = require
           _G.require = function(modname)
               local name_str = tostring(modname)
@@ -151,16 +231,37 @@ jobs:
               if low:find("steam") or low:find("discord") or low:find("galaxy") then
                   return make_dummy(name_str)
               end
-              return orig_require(modname)
+              local ok, res = pcall(orig_require, name_str)
+              if ok then return res end
+              -- Try resolving slashes/case in path_map
+              local as_path = name_str:gsub("%.", "/") .. ".lua"
+              local resolved = resolve_path(as_path)
+              if resolved ~= as_path then
+                  local mod_fixed = resolved:gsub("%.lua$", ""):gsub("/", ".")
+                  local ok2, res2 = pcall(orig_require, mod_fixed)
+                  if ok2 then return res2 end
+              end
+              return orig_require(name_str)
           end
 
           local lg = love.graphics
           if lg then
+              local path_loaders = {"newImage", "newFont", "newImageFont", "newQuad"}
+              for _, fn in ipairs(path_loaders) do
+                  if lg[fn] and fn ~= "newQuad" then
+                      local orig = lg[fn]
+                      lg[fn] = function(arg1, ...)
+                          if type(arg1) == "string" then
+                              arg1 = resolve_path(arg1)
+                          end
+                          return orig(arg1, ...)
+                      end
+                  end
+              end
+
               local orig_setColor = lg.setColor
               lg.setColor = function(r, g, b, a)
-                  if type(r) == "table" then
-                      r, g, b, a = r[1], r[2], r[3], r[4]
-                  end
+                  if type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
                   if (r and r > 1) or (g and g > 1) or (b and b > 1) or (a and a > 1) then
                       orig_setColor((r or 255)/255, (g or 255)/255, (b or 255)/255, (a or 255)/255)
                   else
@@ -170,9 +271,7 @@ jobs:
 
               local orig_setBackgroundColor = lg.setBackgroundColor
               lg.setBackgroundColor = function(r, g, b, a)
-                  if type(r) == "table" then
-                      r, g, b, a = r[1], r[2], r[3], r[4]
-                  end
+                  if type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
                   if (r and r > 1) or (g and g > 1) or (b and b > 1) or (a and a > 1) then
                       orig_setBackgroundColor((r or 0)/255, (g or 0)/255, (b or 0)/255, (a or 255)/255)
                   else
@@ -205,9 +304,7 @@ jobs:
                   }
               end
               lg.setShader = function(sh)
-                  if not sh or sh._is_dummy_shader then
-                      return orig_setShader()
-                  end
+                  if not sh or sh._is_dummy_shader then return orig_setShader() end
                   return pcall(orig_setShader, sh)
               end
 
@@ -228,37 +325,23 @@ jobs:
 
               if not lg.setStencil and lg.stencil then
                   lg.setStencil = function(func)
-                      if func then
-                          lg.stencil(func, "replace", 1)
-                          lg.setStencilTest("greater", 0)
-                      else
-                          lg.setStencilTest()
-                      end
+                      if func then lg.stencil(func, "replace", 1); lg.setStencilTest("greater", 0)
+                      else lg.setStencilTest() end
                   end
               end
               if not lg.setInvertedStencil and lg.stencil then
                   lg.setInvertedStencil = function(func)
-                      if func then
-                          lg.stencil(func, "replace", 1)
-                          lg.setStencilTest("equal", 0)
-                      else
-                          lg.setStencilTest()
-                      end
+                      if func then lg.stencil(func, "replace", 1); lg.setStencilTest("equal", 0)
+                      else lg.setStencilTest() end
                   end
               end
 
               if not lg.setColorMode then lg.setColorMode = function() end end
               if not lg.getColorMode then lg.getColorMode = function() return "modulate" end end
-              if not lg.setDefaultImageFilter and lg.setDefaultFilter then
-                  lg.setDefaultImageFilter = lg.setDefaultFilter
-              end
-              if not lg.getDefaultImageFilter and lg.getDefaultFilter then
-                  lg.getDefaultImageFilter = lg.getDefaultFilter
-              end
+              if not lg.setDefaultImageFilter and lg.setDefaultFilter then lg.setDefaultImageFilter = lg.setDefaultFilter end
+              if not lg.getDefaultImageFilter and lg.getDefaultFilter then lg.getDefaultImageFilter = lg.getDefaultFilter end
               if not lg.newScreenshot then
-                  lg.newScreenshot = function()
-                      return love.image.newImageData(lg.getWidth(), lg.getHeight())
-                  end
+                  lg.newScreenshot = function() return love.image.newImageData(lg.getWidth(), lg.getHeight()) end
               end
               if not lg.drawq and lg.draw then lg.drawq = lg.draw end
               if not lg.newPixelEffect then lg.newPixelEffect = lg.newShader end
@@ -267,6 +350,14 @@ jobs:
               if not lg.getScreenWidth then
                   lg.getScreenWidth = lg.getWidth
                   lg.getScreenHeight = lg.getHeight
+              end
+          end
+
+          if love.audio and love.audio.newSource then
+              local orig_newSource = love.audio.newSource
+              love.audio.newSource = function(src, stype)
+                  if type(src) == "string" then src = resolve_path(src) end
+                  return orig_newSource(src, stype or "static")
               end
           end
 
@@ -282,22 +373,6 @@ jobs:
                       local w, h = love.graphics.getDimensions()
                       return w, h, {fullscreen = true, vsync = 0}
                   end
-              end
-          end
-
-          if love.filesystem and not love.filesystem.exists then
-              love.filesystem.exists = function(path) return love.filesystem.getInfo(path) ~= nil end
-          end
-          if love.filesystem and not love.filesystem.isDirectory then
-              love.filesystem.isDirectory = function(path)
-                  local info = love.filesystem.getInfo(path)
-                  return info ~= nil and info.type == "directory"
-              end
-          end
-          if love.filesystem and not love.filesystem.isFile then
-              love.filesystem.isFile = function(path)
-                  local info = love.filesystem.getInfo(path)
-                  return info ~= nil and info.type == "file"
               end
           end
           EOF
@@ -372,30 +447,32 @@ jobs:
               end
           end
 
+          -- Wait 3 rendered frames before loading orig_main so Android surface is guaranteed visible with live status messages
           function love.update(dt)
               if err_txt then return end
               tc.update()
 
-              if boot_stage == 0 then
-                  boot_stage = 1
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
+              if boot_stage < 3 then
+                  boot_stage = boot_stage + 1
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Preparing Android Surface (" .. boot_stage .. "/3)...") end
                   return
-              elseif boot_stage == 1 then
-                  boot_stage = 2
+              elseif boot_stage == 3 then
+                  boot_stage = 4
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
                   local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
                   if not ok then
                       err_txt = tostring(e)
                       return
                   end
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Running game love.load...") end
-                  if love.load and love.load ~= _G.__EMPTY_LOAD then
+                  if love.load then
                       local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
                       if not ok2 then
                           err_txt = tostring(e2)
                           return
                       end
                   end
-                  boot_stage = 3
+                  boot_stage = 5
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Ready!") end
                   return
               end
@@ -408,6 +485,10 @@ jobs:
 
           function love.draw()
               frame_count = frame_count + 1
+              love.graphics.setCanvas()
+              love.graphics.setShader()
+              love.graphics.origin()
+
               if err_txt then
                   love.graphics.reset()
                   love.graphics.clear(0.15, 0.25, 0.55)
@@ -416,13 +497,18 @@ jobs:
                   return
               end
 
-              if boot_stage < 3 then
+              if boot_stage < 5 then
                   love.graphics.reset()
-                  love.graphics.clear(0.08, 0.12, 0.22)
-                  love.graphics.setColor(0.2, 0.9, 0.4, 1)
-                  love.graphics.print("Move or Die - Starting Engine (Frame " .. frame_count .. ")...", 30, 30)
-                  love.graphics.setColor(1, 1, 1, 0.9)
-                  love.graphics.print("Status: " .. tostring(_G.__MOD_STEP) .. " (" .. tostring(_G.__MOD_COUNT) .. " files)", 30, 65)
+                  love.graphics.clear(0.08, 0.14, 0.28)
+                  love.graphics.setColor(0.2, 1.0, 0.4, 1)
+                  love.graphics.print("Move or Die Android - Live Boot Console (Frame " .. frame_count .. ")", 30, 30)
+                  love.graphics.setColor(1, 1, 0, 1)
+                  love.graphics.print("Current Step: " .. tostring(_G.__MOD_STEP) .. " | Calls: " .. tostring(_G.__MOD_COUNT), 30, 65)
+                  love.graphics.setColor(0.8, 0.9, 1, 0.9)
+                  love.graphics.print("Sample Assets Found: " .. table.concat(_G.__MOD_FOUND_FILES or {}, ", "), 30, 100)
+                  for i, line in ipairs(_G.__MOD_LOGS or {}) do
+                      love.graphics.print("[" .. i .. "] " .. line, 30, 130 + i * 24)
+                  end
                   tc.draw()
                   return
               end
@@ -435,17 +521,27 @@ jobs:
               love.graphics.setShader()
               love.graphics.origin()
               tc.draw()
+
+              -- Keep live status overlay visible for 25 seconds so you can see exactly what is running
+              if frame_count < 1500 then
+                  love.graphics.push("all")
+                  love.graphics.setColor(0, 0, 0, 0.55)
+                  love.graphics.rectangle("fill", 15, 15, love.graphics.getWidth() - 30, 45)
+                  love.graphics.setColor(0.2, 1.0, 0.4, 1)
+                  love.graphics.print("HUD | Frame: " .. frame_count .. " | Step: " .. tostring(_G.__MOD_STEP) .. " | Calls: " .. tostring(_G.__MOD_COUNT), 25, 28)
+                  love.graphics.pop()
+              end
           end
 
           local mt = {
               __newindex = function(t, k, v)
-                  if k == "update" and boot_stage >= 1 then
+                  if k == "update" and boot_stage >= 3 then
                       _G.__GAME_UPDATE = v
                       return
-                  elseif k == "draw" and boot_stage >= 1 then
+                  elseif k == "draw" and boot_stage >= 3 then
                       _G.__GAME_DRAW = v
                       return
-                  elseif k == "run" and boot_stage >= 1 then
+                  elseif k == "run" and boot_stage >= 3 then
                       return
                   end
                   rawset(t, k, v)
