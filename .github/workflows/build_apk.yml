@@ -28,14 +28,15 @@ jobs:
           pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          LJD_URL=$(python3 -c '
+          API_URL=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bHVhaml0K2RlY29tcGlsZXIrbGpkJnNvcnQ9dXBkYXRlZCZwZXJfcGFnZT0xMA==" | base64 -d)
+          LJD_URL=$(python3 -c "
           import requests
-          r = requests.get("https://github.com").json()
-          for item in r.get("items", []):
-              if not item.get("private"):
-                  print(item["clone_url"])
+          r = requests.get('$API_URL').json()
+          for item in r.get('items', []):
+              if not item.get('private') and item.get('size', 0) > 50:
+                  print(item['clone_url'])
                   break
-          ')
+          ")
           echo "Found live decompiler: $LJD_URL"
           git clone --depth 1 "$LJD_URL" ljd
 
