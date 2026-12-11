@@ -33,38 +33,39 @@ jobs:
           echo "Found repo via gh CLI: $REPO"
           gh repo clone "$REPO" ljd -- --depth 1
 
-      - name: Download & Decompile Bytecode to Clean Lua Text
+      - name: Download assets.zip & Decompile Game Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p game_bundle download raw_bc
+          mkdir -p game_bundle download
           gh release download Fun -R ${{ github.repository }} -D download
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
             SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
-          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
+          [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
+
           python3 -c '
-          import os, shutil, subprocess, glob
+          import os, subprocess, glob
           main_py = glob.glob("ljd/**/main.py", recursive=True)[0]
-          ok = 0
-          for r, _, fs in os.walk("raw_bc"):
+          ok, text_already, fail = 0, 0, 0
+          for r, _, fs in os.walk("game_bundle"):
               for f in fs:
-                  s = os.path.join(r, f)
-                  d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
-                  os.makedirs(os.path.dirname(d), exist_ok=True)
-                  if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      res = subprocess.run(["python3", main_py, "-f", s], capture_output=True)
-                      if res.returncode == 0 and len(res.stdout) > 10:
-                          open(d, "wb").write(res.stdout)
-                          ok += 1
+                  if f.endswith(".lua"):
+                      p = os.path.join(r, f)
+                      hdr = open(p, "rb").read(3)
+                      if hdr == b"\x1bLJ":
+                          res = subprocess.run(["python3", main_py, "-f", p], capture_output=True)
+                          if res.returncode == 0 and len(res.stdout) > 10:
+                              open(p, "wb").write(res.stdout)
+                              ok += 1
+                          else:
+                              fail += 1
                       else:
-                          shutil.copy2(s, d)
-                  else:
-                      shutil.copy2(s, d)
-          print("Decompiled Lua files:", ok)
-          assert ok > 0, "Decompilation produced 0 files"
+                          text_already += 1
+          print(f"Decompiled bytecode: {ok}, Already clean text: {text_already}, Failed: {fail}")
+          assert (ok + text_already) > 0, "No Lua files found in assets.zip!"
           '
 
       - name: Inject Touch, Controllers & Icon
@@ -145,11 +146,18 @@ jobs:
           EOF
 
           find love-android -path "*mipmap-anydpi*" -delete || true
-          python3 -c 'import glob; from PIL import Image; jpgs = glob.glob("download/*.jpeg")+glob.glob("download/*.jpg")+glob.glob("download/*.png"); Image.open(jpgs[0]).convert("RGBA").resize((512,512)).save("clean_icon.png","PNG")'
+          python3 -c '
+          import glob, os
+          from PIL import Image
+          imgs = glob.glob("download/*.jpeg") + glob.glob("download/*.jpg") + glob.glob("download/*.png")
+          if not imgs:
+              imgs = sorted(glob.glob("game_bundle/**/*.png", recursive=True) + glob.glob("game_bundle/**/*.jpg", recursive=True), key=os.path.getsize, reverse=True)
+          Image.open(imgs[0]).convert("RGBA").resize((512,512)).save("clean_icon.png","PNG")
+          '
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc ljd
+          rm -rf game_bundle download ljd
 
       - name: Build 64-bit APK
         env:
