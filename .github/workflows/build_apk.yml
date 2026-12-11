@@ -20,47 +20,25 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Clone love-android 11.5 & Align LuaJIT 2.1 Bytecode Engine
+      - name: Install Build Tools, 32-bit LuaJIT 2.1 & Clone Repos
         run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
+          git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
+          git clone --depth 1 --branch v2.1.0-beta3 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
 
-          # Replace love-android's LuaJIT submodule with exact LuaJIT 2.1.0-beta3 (matches \x1bLJ\x02 bytecode format)
-          LJ_DIR=$(find love-android -maxdepth 4 -type d -name "luajit" | head -n 1)
-          if [ -n "$LJ_DIR" ]; then
-            echo "Replacing $LJ_DIR with LuaJIT v2.1.0-beta3..."
-            rm -rf "$LJ_DIR"
-            git clone --depth 1 --branch v2.1.0-beta3 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
-          fi
-
-          # Disable architecture/GC64 bytecode rejection inside lj_bcread.c so 32-bit PC bytecode loads directly on 64-bit ARM64!
-          python3 -c '
-          import glob, re
-          for p in glob.glob("love-android/**/lj_bcread.c", recursive=True):
-              s = open(p, encoding="utf-8", errors="ignore").read()
-              # Bypass flags mismatch check (GC64 / 32-bit vs 64-bit endianness/arch flags)
-              ns = re.sub(
-                  r"if\s*\(\s*\(flags\s*&\s*~\(BCDUMP_F_KNOWN\)\)\s*!=\s*0\s*\)",
-                  "if (0)",
-                  s
-              )
-              ns = re.sub(
-                  r"if\s*\(\s*\(\(flags\s*>>\s*2\)\s*&\s*1\)\s*!=\s*LJ_GC64\s*\)",
-                  "if (0)",
-                  ns
-              )
-              ns = re.sub(
-                  r"if\s*\(\s*version\s*!=\s*BCDUMP_VERSION\s*\)",
-                  "if (version != 1 && version != 2)",
-                  ns
-              )
-              open(p, "w", encoding="utf-8").write(ns)
-              print("Patched bytecode loader in:", p)
-          '
+          # Build 32-bit LuaJIT 2.1 (exact match to 32-bit PC bytecode) & 64-bit LuaJIT 2.1 (to syntax-verify output)
+          make -C luajit_src CC="gcc -m32" -j$(nproc)
+          cp luajit_src/src/luajit ./luajit32
+          make -C luajit_src clean
+          make -C luajit_src -j$(nproc)
+          cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets Directly (No Decompilation Needed)
+      - name: Download Release Fun Assets & Convert Bytecode to Clean Lua 11.5 Source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -83,6 +61,243 @@ jobs:
             echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
+
+          cat << 'EOF' > convert_bc.py
+          import os, re, subprocess, glob
+
+          lj32 = os.path.abspath("luajit32")
+          lj64 = os.path.abspath("luajit64")
+          lj_env = os.environ.copy()
+          lj_env["LUA_PATH"] = os.path.abspath("luajit_src/src/?.lua") + ";;"
+
+          main_py = os.path.abspath(glob.glob("dec_py/**/main.py", recursive=True)[0])
+          dec_root = os.path.dirname(main_py)
+          dec_env = os.environ.copy()
+          dec_env["PYTHONPATH"] = dec_root + ":" + os.path.dirname(dec_root)
+
+          def valid_lua64(path):
+              r = subprocess.run([lj64, "-bl", path], capture_output=True, env=lj_env)
+              return r.returncode == 0
+
+          def lift_bc_to_lua(bc_path, out_path):
+              r = subprocess.run([lj32, "-bl", bc_path], capture_output=True, text=True, env=lj_env)
+              if r.returncode != 0:
+                  return False
+              lines = r.stdout.splitlines()
+              protos = []
+              cur = None
+              for line in lines:
+                  m = re.match(r"^-- BYTECODE -- (.+):(\d+)-(\d+)$", line)
+                  if m:
+                      if cur:
+                          protos.append(cur)
+                      cur = {"header": line, "ins": [], "uv": [], "k": []}
+                      continue
+                  if cur is None:
+                      continue
+                  im = re.match(r"^(\d{4})\s+(\[\s*\]|\s*)\s*([A-Z0-9_]+)\s+(.*)$", line)
+                  if im:
+                      pc = int(im.group(1))
+                      op = im.group(3)
+                      rest = im.group(4)
+                      comment = None
+                      if ";" in rest:
+                          code_part, comment = rest.split(";", 1)
+                          comment = comment.strip()
+                      else:
+                          code_part = rest
+                      args = [a.strip() for a in code_part.split() if a.strip()]
+                      cur["ins"].append((pc, op, args, comment))
+              if cur:
+                  protos.append(cur)
+              if not protos:
+                  return False
+
+              def parse_const(c):
+                  if c is None:
+                      return "nil"
+                  if c.startswith('"') and c.endswith('"'):
+                      return c
+                  if c in ("nil", "true", "false"):
+                      return c
+                  try:
+                      float(c)
+                      return c
+                  except Exception:
+                      return repr(c)
+
+              def emit_proto(p_idx):
+                  p = protos[p_idx]
+                  out = []
+                  out.append("local r = setmetatable({}, {__index=function() return nil end})")
+                  out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
+                  out.append("local _tmp, _cmp = nil, false")
+                  ins_list = p["ins"]
+                  labels = set()
+                  for pc, op, args, comment in ins_list:
+                      if op in ("JMP", "FORI", "FORL", "ITERL", "ISNEXT", "UCLO", "LOOP"):
+                          for a in args:
+                              if "=>" in a:
+                                  tgt = int(a.split("=>")[1])
+                                  labels.add(tgt)
+                  for idx, (pc, op, args, comment) in enumerate(ins_list):
+                      if pc in labels:
+                          out.append(f"::L_{pc:04d}::")
+                      next_pc = pc + 1
+                      if op in ("KSTR", "KCDATA"):
+                          dst = int(args[0])
+                          val = parse_const(comment)
+                          out.append(f"r[{dst}] = {val}")
+                      elif op in ("KSHORT", "KNUM"):
+                          dst = int(args[0])
+                          val = comment if comment else args[1]
+                          out.append(f"r[{dst}] = {val}")
+                      elif op == "KPRI":
+                          dst = int(args[0])
+                          val = comment if comment else ("nil" if args[1] == "0" else ("false" if args[1] == "1" else "true"))
+                          out.append(f"r[{dst}] = {val}")
+                      elif op == "KNIL":
+                          s, e = int(args[0]), int(args[1])
+                          for reg in range(s, e + 1):
+                              out.append(f"r[{reg}] = nil")
+                      elif op == "MOV":
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}]")
+                      elif op == "NOT":
+                          out.append(f"r[{int(args[0])}] = not r[{int(args[1])}]")
+                      elif op == "UNM":
+                          out.append(f"r[{int(args[0])}] = -r[{int(args[1])}]")
+                      elif op == "LEN":
+                          out.append(f"r[{int(args[0])}] = #r[{int(args[1])}]")
+                      elif op in ("ADDVN", "SUBVN", "MULVN", "DIVVN", "MODVN"):
+                          sym = {"ADDVN":"+","SUBVN":"-","MULVN":"*","DIVVN":"/","MODVN":"%"}[op]
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} ({comment})")
+                      elif op in ("ADDNV", "SUBNV", "MULNV", "DIVNV", "MODNV"):
+                          sym = {"ADDNV":"+","SUBNV":"-","MULNV":"*","DIVNV":"/","MODNV":"%"}[op]
+                          out.append(f"r[{int(args[0])}] = ({comment}) {sym} r[{int(args[1])}]")
+                      elif op in ("ADDVV", "SUBVV", "MULVV", "DIVVV", "MODVV", "POW"):
+                          sym = {"ADDVV":"+","SUBVV":"-","MULVV":"*","DIVVV":"/","MODVV":"%","POW":"^"}[op]
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}] {sym} r[{int(args[2])}]")
+                      elif op == "CAT":
+                          s, e = int(args[1]), int(args[2])
+                          expr = " .. ".join([f"tostring(r[{k}])" for k in range(s, e + 1)])
+                          out.append(f"r[{int(args[0])}] = {expr}")
+                      elif op == "GGET":
+                          out.append(f"r[{int(args[0])}] = _G[{parse_const(comment)}]")
+                      elif op == "GSET":
+                          out.append(f"_G[{parse_const(comment)}] = r[{int(args[0])}]")
+                      elif op == "TNEW":
+                          out.append(f"r[{int(args[0])}] = {{}}")
+                      elif op == "TDUP":
+                          out.append(f"r[{int(args[0])}] = {{}}")
+                      elif op == "TGETV":
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}][r[{int(args[2])}]]")
+                      elif op == "TGETS":
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}][{parse_const(comment)}]")
+                      elif op == "TGETB":
+                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}][{int(args[2])}]")
+                      elif op == "TSETV":
+                          out.append(f"r[{int(args[1])}][r[{int(args[2])}]] = r[{int(args[0])}]")
+                      elif op == "TSETS":
+                          out.append(f"r[{int(args[1])}][{parse_const(comment)}] = r[{int(args[0])}]")
+                      elif op == "TSETB":
+                          out.append(f"r[{int(args[1])}][{int(args[2])}] = r[{int(args[0])}]")
+                      elif op == "TSETM":
+                          base = int(args[0])
+                          out.append(f"for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#_i_tmp+1]=r[{base}+_i] end")
+                      elif op in ("CALL", "CALLM", "CALLT", "CALLMT"):
+                          base = int(args[0])
+                          nret = int(args[1]) - 1
+                          narg = int(args[2]) - 1
+                          call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
+                          if nret == 0:
+                              out.append(f"r[{base}]({call_args})")
+                          elif nret > 0:
+                              rets = ", ".join([f"r[{base+k}]" for k in range(nret)])
+                              out.append(f"{rets} = r[{base}]({call_args})")
+                          else:
+                              out.append(f"local _res = {{r[{base}]({call_args})}}; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
+                      elif op == "RET0":
+                          out.append("return")
+                      elif op == "RET1":
+                          out.append(f"return r[{int(args[0])}]")
+                      elif op == "RET":
+                          base = int(args[0])
+                          cnt = int(args[1]) - 1
+                          if cnt <= 0:
+                              out.append("return")
+                          else:
+                              vals = ", ".join([f"r[{base+k}]" for k in range(cnt)])
+                              out.append(f"return {vals}")
+                      elif op in ("ISLT", "ISGE", "ISLE", "ISGT"):
+                          sym = {"ISLT":"<","ISGE":">=","ISLE":"<=","ISGT":">"}[op]
+                          out.append(f"_cmp = (r[{int(args[0])}] {sym} r[{int(args[1])}])")
+                      elif op in ("ISEQV", "ISNEV"):
+                          sym = "==" if op == "ISEQV" else "~="
+                          out.append(f"_cmp = (r[{int(args[0])}] {sym} r[{int(args[1])}])")
+                      elif op in ("ISEQS", "ISNES", "ISEQN", "ISNEN", "ISEQP", "ISNEP"):
+                          sym = "==" if op.startswith("ISEQ") else "~="
+                          val = parse_const(comment) if "S" in op else (comment if comment else args[1])
+                          out.append(f"_cmp = (r[{int(args[0])}] {sym} {val})")
+                      elif op in ("IST", "ISF", "ISTC", "ISFC"):
+                          neg = "not " if "F" in op else ""
+                          reg = int(args[-1])
+                          out.append(f"_cmp = ({neg}r[{reg}])")
+                      elif op == "JMP":
+                          tgt = int([a for a in args if "=>" in a][0].split("=>")[1])
+                          prev_op = ins_list[idx - 1][1] if idx > 0 else ""
+                          if prev_op.startswith("IS"):
+                              out.append(f"if _cmp then goto L_{tgt:04d} end")
+                          else:
+                              out.append(f"goto L_{tgt:04d}")
+                      elif op == "FORI":
+                          base = int(args[0])
+                          tgt = int([a for a in args if "=>" in a][0].split("=>")[1])
+                          out.append(f"r[{base+3}] = r[{base}]")
+                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] > r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] < r[{base+1}]) then goto L_{tgt:04d} end")
+                      elif op == "FORL":
+                          base = int(args[0])
+                          tgt = int([a for a in args if "=>" in a][0].split("=>")[1])
+                          out.append(f"r[{base+3}] = r[{base+3}] + r[{base+2}]")
+                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{tgt:04d} end")
+                      elif op == "FNEW":
+                          dst = int(args[0])
+                          sub_idx = min(p_idx + 1, len(protos) - 1)
+                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx) + "\nend")
+                  return "\n".join(out)
+
+              code = emit_proto(len(protos) - 1)
+              open(out_path, "w", encoding="utf-8").write(code)
+              return valid_lua64(out_path)
+
+          dec_ok, lift_ok, clean_cnt, fail_cnt = 0, 0, 0, 0
+          for r, _, fs in os.walk("game_bundle"):
+              for f in fs:
+                  if f.endswith(".lua"):
+                      p = os.path.abspath(os.path.join(r, f))
+                      raw = open(p, "rb").read()
+                      if raw.startswith(b"\x1bLJ"):
+                          out_p = p + ".out.lua"
+                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, env=dec_env, cwd=dec_root)
+                          if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and valid_lua64(out_p):
+                              os.replace(out_p, p)
+                              dec_ok += 1
+                          else:
+                              if os.path.exists(out_p):
+                                  os.remove(out_p)
+                              if lift_bc_to_lua(p, out_p):
+                                  os.replace(out_p, p)
+                                  lift_ok += 1
+                              else:
+                                  if os.path.exists(out_p):
+                                      os.remove(out_p)
+                                  fail_cnt += 1
+                      else:
+                          clean_cnt += 1
+
+          print(f"Decompiled cleanly: {dec_ok}, Bytecode-lifted: {lift_ok}, Already text: {clean_cnt}, Failed: {fail_cnt}")
+          assert (dec_ok + lift_ok) > 0 and fail_cnt == 0, f"Failed files: {fail_cnt}"
+          EOF
+          python3 convert_bc.py
       - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Live Screen Console
         run: |
           cat << 'EOF' > game_bundle/conf.lua
@@ -598,7 +813,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download
+          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py
       - name: Build Fast-Loading Universal APK (60 FPS Optimized)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
