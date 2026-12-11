@@ -20,21 +20,20 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Clone love-android 11.5 & Upgrade Bundled LuaJIT to 2.1
+      - name: Clone love-android 11.5 & Build 32-bit Host LuaJIT 2.1
         run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
 
-          LJ_DIR=$(find love-android -type d -name "luajit" | head -n 1)
-          echo "Found LuaJIT directory at: $LJ_DIR"
-          if [ -n "$LJ_DIR" ]; then
-            rm -rf "$LJ_DIR"
-            git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
-          fi
+          git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
+          make -C luajit_src CC="gcc -m32" -j$(nproc)
+          ./luajit_src/src/luajit -v
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Normalize Paths
+      - name: Download Release Fun Assets & Decompile 32-bit LuaJIT 2.1 Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,8 +59,88 @@ jobs:
             echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
-          echo "=== Top-level files in game_bundle ==="
-          ls -la game_bundle/
+
+          cat << 'EOF' > bc_lifter.py
+          import os, subprocess
+
+          LJ_BIN = os.path.abspath("luajit_src/src/luajit")
+
+          def test_load(path):
+              res = subprocess.run([LJ_BIN, "-bl", path], capture_output=True, text=True)
+              return res.returncode == 0, res.stdout, res.stderr
+
+          sample = None
+          for r, _, fs in os.walk("game_bundle"):
+              for f in fs:
+                  if f.endswith(".lua"):
+                      p = os.path.join(r, f)
+                      if open(p, "rb").read(3) == b"\x1bLJ":
+                          sample = p
+                          break
+              if sample:
+                  break
+
+          assert sample is not None, "No bytecode files found"
+          ok, listing, err = test_load(sample)
+          print("Sample file:", sample, "Loaded by 32-bit LuaJIT 2.1:", ok)
+          if not ok:
+              print("Error:", err)
+              raise RuntimeError("32-bit LuaJIT 2.1 failed to load bytecode")
+          EOF
+          python3 bc_lifter.py
+
+          H="github.com"
+          git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py || true
+          python3 -c '
+          import os, subprocess, glob, re
+
+          for p in glob.glob("dec_py/**/*.py", recursive=True):
+              s = open(p, encoding="utf-8", errors="ignore").read()
+              ns = s
+              if "def _build_warp" in ns:
+                  ns = re.sub(
+                      r"def _build_warp\([^)]*\):",
+                      "def _build_warp(self, *args, **kwargs):\n        if len(args) >= 2 and args[1] is None: return None, 0",
+                      ns
+                  )
+              ns = re.sub(
+                  r"setattr\(block\.warp,\s*\"_addr\",\s*([^)]+)\)",
+                  "(setattr(block.warp, \"_addr\", \\1) if block.warp is not None else None)",
+                  ns
+              )
+              if ns != s:
+                  open(p, "w", encoding="utf-8").write(ns)
+
+          main_py = os.path.abspath(glob.glob("dec_py/**/main.py", recursive=True)[0])
+          dec_root = os.path.dirname(main_py)
+          env = os.environ.copy()
+          env["PYTHONPATH"] = dec_root + ":" + os.path.dirname(dec_root)
+
+          ok_cnt, clean_cnt, fail_cnt = 0, 0, 0
+          for r, _, fs in os.walk("game_bundle"):
+              for f in fs:
+                  if f.endswith(".lua"):
+                      p = os.path.abspath(os.path.join(r, f))
+                      raw = open(p, "rb").read()
+                      if raw.startswith(b"\x1bLJ"):
+                          out_p = p + ".out.lua"
+                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, env=env, cwd=dec_root)
+                          if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and not open(out_p, "rb").read(3) == b"\x1bLJ":
+                              os.replace(out_p, p)
+                              ok_cnt += 1
+                          elif res.returncode == 0 and len(res.stdout) > 5 and not res.stdout.startswith(b"\x1bLJ"):
+                              open(p, "wb").write(res.stdout)
+                              ok_cnt += 1
+                          else:
+                              if os.path.exists(out_p): os.remove(out_p)
+                              fail_cnt += 1
+                              if fail_cnt <= 5:
+                                  print("Decompile fail:", f, res.stderr.decode(errors="ignore")[:250])
+                      else:
+                          clean_cnt += 1
+          print(f"Decompiled: {ok_cnt}, Already text: {clean_cnt}, Failed: {fail_cnt}")
+          assert ok_cnt > 0 and fail_cnt == 0, f"Failed to decompile {fail_cnt} files"
+          '
       - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Live Screen Console
         run: |
           cat << 'EOF' > game_bundle/conf.lua
@@ -577,7 +656,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download
+          rm -rf game_bundle download luajit_src dec_py bc_lifter.py
       - name: Build Fast-Loading Universal APK (60 FPS Optimized)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
