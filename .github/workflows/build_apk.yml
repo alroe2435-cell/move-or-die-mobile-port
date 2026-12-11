@@ -33,7 +33,6 @@ jobs:
             git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" "$LJ_DIR"
           fi
 
-          # Disable LÖVE 11.5 Compatibility Warning dialog in C++/Lua boot script
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
       - name: Download Release Fun Assets
         env:
@@ -54,9 +53,8 @@ jobs:
           fi
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
           [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
-      - name: Inject Live Screen Flush, Anti-Hang Compat Layer & Touch
+      - name: Inject 11.5 Run-Loop Guard, Mobile GPU Optimizer & Touch
         run: |
-          # Patch conf.lua so LÖVE 11.5 never triggers the 0.9.1 Compatibility Warning popup and uses full screen landscape
           cat << 'EOF' > game_bundle/conf_wrapper.lua
           local orig_conf = love.conf
           function love.conf(t)
@@ -65,6 +63,7 @@ jobs:
               t.window.fullscreen = true
               t.window.resizable = true
               t.window.usedpiscale = false
+              t.window.vsync = 0
               t.modules = t.modules or {}
               t.modules.joystick = true
               t.modules.touch = true
@@ -75,6 +74,7 @@ jobs:
               if t.window then
                   t.window.fullscreen = true
                   t.window.usedpiscale = false
+                  t.window.vsync = 0
               end
           end
           EOF
@@ -86,40 +86,19 @@ jobs:
           fi
           rm -f game_bundle/conf_wrapper.lua
 
-          # Comprehensive LÖVE 0.9.1 -> 11.5 API, FFI, Anti-Hang & Immediate Screen Render layer
           cat << 'EOF' > game_bundle/love_compat.lua
           _G.__MOD_STEP = "booting..."
+          _G.__MOD_COUNT = 0
           _G.__MOD_LOGS = {}
-          local last_flush = 0
 
-          -- Flush directly to the Android screen during startup so it NEVER stays black while loading or hanging!
-          local function flush_hud(msg)
+          local function log_step(msg)
               _G.__MOD_STEP = tostring(msg)
+              _G.__MOD_COUNT = _G.__MOD_COUNT + 1
               table.insert(_G.__MOD_LOGS, _G.__MOD_STEP)
-              if #_G.__MOD_LOGS > 12 then table.remove(_G.__MOD_LOGS, 1) end
-
-              if love and love.graphics and love.graphics.isActive and love.graphics.isActive() then
-                  local now = love.timer and love.timer.getTime() or 0
-                  if (now - last_flush) > 0.08 then
-                      last_flush = now
-                      pcall(function()
-                          love.event.pump()
-                          love.graphics.reset()
-                          love.graphics.clear(0.08, 0.12, 0.22)
-                          love.graphics.setColor(0.2, 0.9, 0.4, 1)
-                          love.graphics.print("Move or Die - Loading Engine...", 30, 30)
-                          love.graphics.setColor(1, 1, 1, 0.9)
-                          for i, line in ipairs(_G.__MOD_LOGS) do
-                              love.graphics.print(i .. ". " .. line, 30, 60 + i * 24)
-                          end
-                          love.graphics.present()
-                      end)
-                  end
-              end
+              if #_G.__MOD_LOGS > 14 then table.remove(_G.__MOD_LOGS, 1) end
           end
-          _G.__MOD_LOG_FN = flush_hud
+          _G.__MOD_LOG_FN = log_step
 
-          -- Dummy proxy for desktop native libraries (Steamworks, Discord RPC, FFI DLLs)
           local function make_dummy(name)
               local mt
               mt = {
@@ -133,12 +112,11 @@ jobs:
               return setmetatable({ _dummy_name = name }, mt)
           end
 
-          -- Protect FFI from hanging or crashing on Windows/Desktop DLLs
           local ok_ffi, ffi = pcall(require, "ffi")
           if ok_ffi and ffi and ffi.load then
               local orig_ffi_load = ffi.load
               ffi.load = function(lib, global)
-                  flush_hud("ffi.load: " .. tostring(lib))
+                  log_step("ffi.load: " .. tostring(lib))
                   local ok, res = pcall(orig_ffi_load, lib, global)
                   if ok and res then return res end
                   return make_dummy(lib)
@@ -148,29 +126,27 @@ jobs:
           if package and package.loadlib then
               local orig_loadlib = package.loadlib
               package.loadlib = function(path, init)
-                  flush_hud("loadlib: " .. tostring(path))
+                  log_step("loadlib: " .. tostring(path))
                   local ok, res = pcall(orig_loadlib, path, init)
                   if ok and res then return res end
                   return function() return make_dummy(path) end
               end
           end
 
-          -- Prevent blocking network/HTTP calls during startup from freezing the game
           local ok_sock, socket = pcall(require, "socket")
           if ok_sock and socket and socket.tcp then
               local orig_tcp = socket.tcp
               socket.tcp = function()
                   local s = orig_tcp()
-                  if s and s.settimeout then s:settimeout(0.2) end
+                  if s and s.settimeout then s:settimeout(0.1) end
                   return s
               end
           end
 
-          -- Track require calls and render progress directly to screen
           local orig_require = require
           _G.require = function(modname)
               local name_str = tostring(modname)
-              flush_hud("require: " .. name_str)
+              log_step("require: " .. name_str)
               local low = name_str:lower()
               if low:find("steam") or low:find("discord") or low:find("galaxy") then
                   return make_dummy(name_str)
@@ -215,7 +191,6 @@ jobs:
                   return orig_clear()
               end
 
-              -- Safe Shader wrapper so desktop GLSL shaders never cause a black screen on mobile OpenGL ES
               local orig_newShader = lg.newShader
               local orig_setShader = lg.setShader
               lg.newShader = function(code, code2)
@@ -236,13 +211,17 @@ jobs:
                   return pcall(orig_setShader, sh)
               end
 
-              -- LÖVE 0.9.1 Canvas & Stencil compatibility
               local orig_newCanvas = lg.newCanvas
               lg.newCanvas = function(w, h, format, msaa)
+                  if type(w) == "number" and type(h) == "number" and w > 1280 then
+                      local scale = 1280 / w
+                      w = 1280
+                      h = math.max(1, math.floor(h * scale))
+                  end
                   if format == "normal" or format == "rgba8" or format == nil then
                       return orig_newCanvas(w, h)
                   end
-                  local ok, c = pcall(orig_newCanvas, w, h, {format = format, msaa = msaa})
+                  local ok, c = pcall(orig_newCanvas, w, h, {format = format, msaa = 0})
                   if ok and c then return c end
                   return orig_newCanvas(w, h)
               end
@@ -281,14 +260,10 @@ jobs:
                       return love.image.newImageData(lg.getWidth(), lg.getHeight())
                   end
               end
-              if not lg.drawq and lg.draw then
-                  lg.drawq = lg.draw
-              end
-
+              if not lg.drawq and lg.draw then lg.drawq = lg.draw end
               if not lg.newPixelEffect then lg.newPixelEffect = lg.newShader end
               if not lg.setPixelEffect then lg.setPixelEffect = lg.setShader end
               if not lg.getPixelEffect then lg.getPixelEffect = lg.getShader end
-
               if not lg.getScreenWidth then
                   lg.getScreenWidth = lg.getWidth
                   lg.getScreenHeight = lg.getHeight
@@ -305,15 +280,13 @@ jobs:
               if not love.window.getMode then
                   love.window.getMode = function()
                       local w, h = love.graphics.getDimensions()
-                      return w, h, {fullscreen = true, vsync = true}
+                      return w, h, {fullscreen = true, vsync = 0}
                   end
               end
           end
 
           if love.filesystem and not love.filesystem.exists then
-              love.filesystem.exists = function(path)
-                  return love.filesystem.getInfo(path) ~= nil
-              end
+              love.filesystem.exists = function(path) return love.filesystem.getInfo(path) ~= nil end
           end
           if love.filesystem and not love.filesystem.isDirectory then
               love.filesystem.isDirectory = function(path)
@@ -386,9 +359,7 @@ jobs:
           package.preload["luasteam"] = function() return {} end
           package.preload["discord-rpc"] = function() return {} end
           local err_txt, tc = nil, require("touch_controls")
-          local frame_count, start_time = 0, love.timer.getTime()
-
-          if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("main.lua started") end
+          local frame_count, boot_stage = 0, 0
 
           function love.errorhandler(m)
               err_txt = tostring(m) .. "\n\n" .. debug.traceback("", 2)
@@ -401,24 +372,38 @@ jobs:
               end
           end
 
-          if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("loading orig_main") end
-          local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
-          if not ok then err_txt = tostring(e) end
-
-          local l0, u0, d0 = love.load, love.update, love.draw
-          function love.load(args)
-              if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("running love.load") end
-              if l0 then
-                  local o, er = xpcall(function() l0(args) end, debug.traceback)
-                  if not o then err_txt = tostring(er) end
-              end
-              if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("love.load finished") end
-          end
-
           function love.update(dt)
               if err_txt then return end
               tc.update()
-              if u0 then local o, er = xpcall(function() u0(dt) end, debug.traceback); if not o then err_txt = tostring(er) end end
+
+              if boot_stage == 0 then
+                  boot_stage = 1
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
+                  return
+              elseif boot_stage == 1 then
+                  boot_stage = 2
+                  local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
+                  if not ok then
+                      err_txt = tostring(e)
+                      return
+                  end
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Running game love.load...") end
+                  if love.load and love.load ~= _G.__EMPTY_LOAD then
+                      local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
+                      if not ok2 then
+                          err_txt = tostring(e2)
+                          return
+                      end
+                  end
+                  boot_stage = 3
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Ready!") end
+                  return
+              end
+
+              if _G.__GAME_UPDATE then
+                  local o, er = xpcall(function() _G.__GAME_UPDATE(dt) end, debug.traceback)
+                  if not o then err_txt = tostring(er) end
+              end
           end
 
           function love.draw()
@@ -430,21 +415,43 @@ jobs:
                   love.graphics.printf("Move or Die Error:\n\n" .. err_txt, 30, 30, love.graphics.getWidth()-60)
                   return
               end
-              if d0 then
-                  local o, er = xpcall(function() d0() end, debug.traceback)
+
+              if boot_stage < 3 then
+                  love.graphics.reset()
+                  love.graphics.clear(0.08, 0.12, 0.22)
+                  love.graphics.setColor(0.2, 0.9, 0.4, 1)
+                  love.graphics.print("Move or Die - Starting Engine (Frame " .. frame_count .. ")...", 30, 30)
+                  love.graphics.setColor(1, 1, 1, 0.9)
+                  love.graphics.print("Status: " .. tostring(_G.__MOD_STEP) .. " (" .. tostring(_G.__MOD_COUNT) .. " files)", 30, 65)
+                  tc.draw()
+                  return
+              end
+
+              if _G.__GAME_DRAW then
+                  local o, er = xpcall(function() _G.__GAME_DRAW() end, debug.traceback)
                   if not o then err_txt = tostring(er) end
               end
               love.graphics.setCanvas()
               love.graphics.setShader()
               love.graphics.origin()
               tc.draw()
-              if (love.timer.getTime() - start_time) < 15 then
-                  love.graphics.push("all")
-                  love.graphics.setColor(1, 1, 0, 0.9)
-                  love.graphics.print("HUD | Frame: " .. frame_count .. " | Step: " .. tostring(_G.__MOD_STEP), 20, 20)
-                  love.graphics.pop()
-              end
           end
+
+          local mt = {
+              __newindex = function(t, k, v)
+                  if k == "update" and boot_stage >= 1 then
+                      _G.__GAME_UPDATE = v
+                      return
+                  elseif k == "draw" and boot_stage >= 1 then
+                      _G.__GAME_DRAW = v
+                      return
+                  elseif k == "run" and boot_stage >= 1 then
+                      return
+                  end
+                  rawset(t, k, v)
+              end
+          }
+          setmetatable(love, mt)
           EOF
 
           find love-android -path "*mipmap-anydpi*" -delete || true
@@ -460,7 +467,7 @@ jobs:
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
           rm -rf game_bundle download
-      - name: Build Universal APK (ARM64 + ARMv7 with LuaJIT 2.1)
+      - name: Build Fast-Loading Universal APK (60 FPS Optimized)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
@@ -475,6 +482,8 @@ jobs:
                       nt = re.sub(r"<string name=\"[^\"]*app_name[^\"]*\">.*?</string>", "<string name=\"app_name\">Move or Die</string>", nt)
                       nt = re.sub(r"L[^\s\"<]*VE for Android", "Move or Die", nt)
                       nt = re.sub(r"resValue\s+[\"'\'']string[\"'\''],\s*[\"'\'']app_name[\"'\''],\s*[\"'\''].*?[\"'\'']", "resValue \"string\", \"app_name\", \"Move or Die\"", nt)
+                      if p.endswith(("build.gradle", "build.gradle.kts")) and "android {" in nt and "noCompress" not in nt:
+                          nt = nt.replace("android {", "android {\n    aaptOptions { noCompress \"lua\", \"ogg\", \"wav\", \"mp3\", \"png\", \"jpg\", \"json\", \"ttf\" }\n", 1)
                       if nt != t: open(p, "w", encoding="utf-8").write(nt)
                   except Exception: pass
           '
