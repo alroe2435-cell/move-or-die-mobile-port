@@ -128,9 +128,9 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
 
-          mkdir -p love-android/app/src/embed/assets love-android/app/src/main/assets
-          (cd game_bundle && zip -6rq ../love-android/app/src/embed/assets/game.love .)
-          cp love-android/app/src/embed/assets/game.love love-android/app/src/main/assets/game.love
+          # Extract game files directly into app/src/main/assets so assets/main.lua exists at root!
+          mkdir -p love-android/app/src/main/assets
+          cp -r game_bundle/* love-android/app/src/main/assets/
           rm -rf game_bundle download
 
       - name: Patch Labels Safely & Build 64-bit APK
@@ -156,12 +156,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon
 
-      - name: Verify, Sign & Upload MoveOrDie.apk
+      - name: Verify assets/main.lua Inside APK, Sign & Upload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          ls -lh "$APK"
+          unzip -l "$APK" | grep "assets/main.lua"
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk "$APK"
           gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
