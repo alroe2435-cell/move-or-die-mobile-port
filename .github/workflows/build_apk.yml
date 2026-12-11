@@ -45,6 +45,9 @@ jobs:
           typedef void* HANDLE;
           typedef const char* LPCSTR;
           typedef char* LPSTR;
+          #define TRUE 1
+          #define FALSE 0
+          #define MAX_PATH 4096
           #define CP_UTF8 65001
           #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
           #define FILE_ATTRIBUTE_DIRECTORY 0x10
@@ -54,6 +57,53 @@ jobs:
               struct stat st;
               if (stat(p, &st) != 0) return INVALID_FILE_ATTRIBUTES;
               return S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : 0;
+          }
+          static inline BOOL CreateDirectoryA(const char* p, void*) {
+              return mkdir(p, 0755) == 0 ? TRUE : FALSE;
+          }
+          EOF
+
+          cat << 'EOF' > dec_shims/shlwapi.h
+          #pragma once
+          #include "windows.h"
+          #include <strings.h>
+          static inline BOOL PathFileExistsA(const char* p) {
+              return access(p, F_OK) == 0 ? TRUE : FALSE;
+          }
+          static inline BOOL PathIsDirectoryA(const char* p) {
+              struct stat st;
+              return (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) ? TRUE : FALSE;
+          }
+          static inline LPSTR PathFindFileNameA(LPCSTR p) {
+              const char* s = strrchr(p, '/');
+              return (LPSTR)(s ? s + 1 : p);
+          }
+          static inline LPSTR PathFindExtensionA(LPCSTR p) {
+              const char* dot = strrchr(p, '.');
+              const char* slash = strrchr(p, '/');
+              if (!dot || (slash && dot < slash)) return (LPSTR)(p + strlen(p));
+              return (LPSTR)dot;
+          }
+          static inline BOOL PathRemoveFileSpecA(LPSTR p) {
+              char* s = strrchr(p, '/');
+              if (!s) return FALSE;
+              *s = '\0';
+              return TRUE;
+          }
+          static inline void PathStripPathA(LPSTR p) {
+              char* f = PathFindFileNameA(p);
+              if (f != p) memmove(p, f, strlen(f) + 1);
+          }
+          static inline LPSTR PathCombineA(LPSTR dst, LPCSTR dir, LPCSTR file) {
+              if (!dir || !*dir) { strcpy(dst, file ? file : ""); return dst; }
+              if (!file || !*file) { strcpy(dst, dir); return dst; }
+              size_t len = strlen(dir);
+              if (dir[len - 1] == '/') snprintf(dst, MAX_PATH, "%s%s", dir, file);
+              else snprintf(dst, MAX_PATH, "%s/%s", dir, file);
+              return dst;
+          }
+          static inline LPSTR StrStrIA(LPCSTR haystack, LPCSTR needle) {
+              return (LPSTR)strcasestr(haystack, needle);
           }
           EOF
 
@@ -66,6 +116,17 @@ jobs:
           cat << 'EOF' > dec_shims/fileapi.h
           #pragma once
           #include "windows.h"
+          EOF
+
+          cat << 'EOF' > dec_shims/direct.h
+          #pragma once
+          #include <sys/stat.h>
+          #include <unistd.h>
+          EOF
+
+          cat << 'EOF' > dec_shims/io.h
+          #pragma once
+          #include <unistd.h>
           EOF
 
           find dec_repo -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's|\\|/|g' {} +
