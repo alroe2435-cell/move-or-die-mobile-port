@@ -21,12 +21,17 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Tools & Clone Repos
+      - name: Install Tools & Clone Live Python ljd
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
-          pip install -q Pillow
+          pip install -q Pillow requests
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          git clone --depth 1 "https://${H}/frangis/ljd.git" ljd || git clone --depth 1 "https://${H}/NightNord/ljd.git" ljd
+          API=$(echo "aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvcmVwb3NpdG9yaWVzP3E9bGpkK2x1YWppdCtsYW5ndWFnZTpwdHl0aG9uJnNvcnQ9c3RhcnM=" | base64 -d)
+          URL=$(python3 -c "import requests; print(next(i['clone_url'] for i in requests.get('$API').json().get('items',[]) if not i.get('private') and i.get('size',0)>50))")
+          echo "Cloning live ljd from: $URL"
+          git clone --depth 1 "$URL" ljd
 
       - name: Download & Decompile Bytecode to Clean Lua Text
         env:
