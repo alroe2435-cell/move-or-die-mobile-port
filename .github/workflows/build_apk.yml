@@ -31,8 +31,8 @@ jobs:
           REPO=$(gh search repos "ljd luajit 2.1" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
           [ -z "$REPO" ] && REPO=$(gh search repos "ljd luajit" --language python --sort stars --limit 1 --json fullName -q '.[0].fullName')
           echo "Using ljd repo: $REPO"
-          gh repo clone "$REPO" ljd -- --depth 1
-          find ljd -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
+          gh repo clone "$REPO" ljd_repo -- --depth 1
+          find ljd_repo -name "*.py" -exec sed -i 's/version != 1/version not in (1, 2)/g' {} +
       - name: Download Release Fun & Decompile Game Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,10 +49,20 @@ jobs:
 
           python3 -c '
           import os, subprocess, glob
-          main_py = os.path.abspath(glob.glob("ljd/**/main.py", recursive=True)[0])
-          ljd_root = os.path.dirname(main_py)
+
+          rawdump_dirs = glob.glob("ljd_repo/**/rawdump", recursive=True)
+          assert len(rawdump_dirs) > 0, "Could not find rawdump module inside ljd_repo"
+          pkg_dir = os.path.dirname(rawdump_dirs[0])
+          parent_dir = os.path.abspath(os.path.dirname(pkg_dir))
+          main_py = os.path.abspath(glob.glob("ljd_repo/**/main.py", recursive=True)[0])
+
+          print("Detected package dir:", pkg_dir)
+          print("Detected PYTHONPATH:", parent_dir)
+          print("Detected main.py:", main_py)
+
           env = os.environ.copy()
-          env["PYTHONPATH"] = ljd_root + ":" + os.path.dirname(ljd_root)
+          env["PYTHONPATH"] = parent_dir
+
           ok, clean, fail = 0, 0, 0
           for r, _, fs in os.walk("game_bundle"):
               for f in fs:
@@ -60,14 +70,14 @@ jobs:
                       p = os.path.abspath(os.path.join(r, f))
                       data = open(p, "rb").read()
                       if data.startswith(b"\x1bLJ"):
-                          res = subprocess.run(["python3", main_py, "-f", p], capture_output=True, env=env, cwd=ljd_root)
+                          res = subprocess.run(["python3", main_py, "-f", p], capture_output=True, env=env, cwd=parent_dir)
                           if res.returncode == 0 and len(res.stdout) > 5 and not res.stdout.startswith(b"\x1bLJ"):
                               open(p, "wb").write(res.stdout)
                               ok += 1
                           else:
                               fail += 1
                               if fail <= 3:
-                                  print("Fail sample:", f, res.stderr.decode(errors="ignore")[:250])
+                                  print("Fail sample:", f, res.stderr.decode(errors="ignore")[:300])
                       else:
                           clean += 1
           print(f"Decompiled: {ok}, Clean text: {clean}, Failed: {fail}")
@@ -162,7 +172,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download ljd
+          rm -rf game_bundle download ljd_repo
       - name: Build 64-bit APK
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
