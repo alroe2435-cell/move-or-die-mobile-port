@@ -46,10 +46,13 @@ jobs:
           find game_bundle -name "*.el" -delete
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d raw_bc
           EXE=$(find dec_bin -name "*.exe" | head -n 1)
-          WINEDEBUG=-all wine64 ${EXE} raw_bc -o game_bundle || true
+          # luajit-decompiler-v2 outputs directly to ./output when given a folder without -o
+          WINEDEBUG=-all wine64 ${EXE} raw_bc || true
+          if [ -d output ]; then
+            cp -rn output/* game_bundle/ || true
+          fi
           python3 -c '
-          import os, shutil, subprocess
-          exe = subprocess.check_output(["find", "dec_bin", "-name", "*.exe"]).decode().splitlines()[0]
+          import os, shutil
           ok = 0
           for r, _, fs in os.walk("raw_bc"):
               for f in fs:
@@ -57,10 +60,10 @@ jobs:
                   d = os.path.join("game_bundle", os.path.relpath(s, "raw_bc"))
                   os.makedirs(os.path.dirname(d), exist_ok=True)
                   if f.endswith(".lua") and open(s, "rb").read(3) == b"\x1bLJ":
-                      if not (os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ"):
-                          subprocess.run(["wine64", exe, s, "-o", d], capture_output=True)
-                      if os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ": ok += 1
-                  else: shutil.copy2(s, d)
+                      if os.path.exists(d) and os.path.getsize(d) > 0 and open(d, "rb").read(3) != b"\x1bLJ":
+                          ok += 1
+                  else:
+                      shutil.copy2(s, d)
           print("Successfully decompiled files:", ok)
           assert ok > 0, "Decompiler failed"
           '
@@ -146,7 +149,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download raw_bc dec_bin
+          rm -rf game_bundle download raw_bc dec_bin output
 
       - name: Build 64-bit APK
         env:
