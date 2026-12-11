@@ -27,17 +27,17 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           git clone --depth 1 "https://${H}/marsinator358/luajit-decompiler-v2.git" dec
-          # Patch Windows-only headers to compile natively on Linux g++
           find dec -type f \( -name "*.cpp" -o -name "*.h" \) -exec sed -i 's|\\|/|g' {} +
           python3 -c '
-          h = open("dec/main.h", encoding="utf-8", errors="ignore").read()
-          h = h.replace("#error Default char is not unsigned!", "")
-          h = h.replace("#include <windows.h>", "#include <unistd.h>\n#include <cstring>\n#include <cstdio>\n#include <cstdlib>")
-          open("dec/main.h", "w", encoding="utf-8").write(h)
-          for p in ["dec/main.cpp"]:
-              c = open(p, encoding="utf-8", errors="ignore").read()
-              c = c.replace("SetConsoleOutputCP(CP_UTF8);", "")
-              open(p, "w", encoding="utf-8").write(c)
+          import glob
+          for p in glob.glob("dec/**/*", recursive=True):
+              if p.endswith((".cpp", ".h")):
+                  s = open(p, encoding="utf-8", errors="ignore").read()
+                  s = s.replace("#error Default char is not unsigned!", "")
+                  s = s.replace("#include <windows.h>", "#include <unistd.h>\n#include <cstring>\n#include <cstdio>\n#include <cstdlib>")
+                  s = s.replace("#include <conio.h>", "#define _getch() getchar()")
+                  s = s.replace("SetConsoleOutputCP(CP_UTF8);", "")
+                  open(p, "w", encoding="utf-8").write(s)
           '
           mkdir -p dec/build
           g++ -O2 -std=c++17 -funsigned-char $(find dec -name "*.cpp") -Idec -o dec/build/decompiler
