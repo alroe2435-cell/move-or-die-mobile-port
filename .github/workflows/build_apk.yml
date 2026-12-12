@@ -349,7 +349,7 @@ jobs:
               t.modules.thread = true
               t.modules.timer = true
               t.modules.touch = true
-              t.modules.video = false
+              t.modules.video = true
               t.modules.window = true
           end
           EOF
@@ -447,7 +447,9 @@ jobs:
               local mt
               mt = {
                   __index = function(_, k)
-                      if k == "isLoaded" or k == "initialized" or k == "connected" then return false end
+                      if k == "isLoaded" or k == "initialized" or k == "connected" or k == "isPlaying" then
+                          return function() return false end
+                      end
                       return setmetatable({}, mt)
                   end,
                   __call = function() return setmetatable({}, mt) end,
@@ -528,17 +530,58 @@ jobs:
 
           local lg = love.graphics
           if lg then
-              local path_loaders = {"newImage", "newFont", "newImageFont", "newQuad"}
+              local orig_getWidth = lg.getWidth
+              local orig_getHeight = lg.getHeight
+              local orig_getDimensions = lg.getDimensions
+              lg.getWidth = function()
+                  local w = orig_getWidth()
+                  return (w and w > 0) and w or 1280
+              end
+              lg.getHeight = function()
+                  local h = orig_getHeight()
+                  return (h and h > 0) and h or 720
+              end
+              lg.getDimensions = function()
+                  local w, h = orig_getDimensions()
+                  return (w and w > 0) and w or 1280, (h and h > 0) and h or 720
+              end
+
+              local path_loaders = {"newImage", "newFont", "newImageFont", "newVideo"}
               for _, fn in ipairs(path_loaders) do
-                  if lg[fn] and fn ~= "newQuad" then
+                  if lg[fn] then
                       local orig = lg[fn]
                       lg[fn] = function(arg1, ...)
                           if type(arg1) == "string" then
                               arg1 = resolve_path(arg1)
                           end
+                          if fn == "newVideo" then
+                              local ok, vid = pcall(orig, arg1, ...)
+                              if ok and vid then return vid end
+                              return {
+                                  play = function() end,
+                                  pause = function() end,
+                                  rewind = function() end,
+                                  seek = function() end,
+                                  isPlaying = function() return false end,
+                                  getWidth = function() return 1280 end,
+                                  getHeight = function() return 720 end,
+                                  getDimensions = function() return 1280, 720 end,
+                                  getSource = function() return nil end
+                              }
+                          end
                           return orig(arg1, ...)
                       end
                   end
+              end
+
+              local orig_setBlendMode = lg.setBlendMode
+              lg.setBlendMode = function(mode, alphamode)
+                  if mode == "premultiplied" then
+                      return pcall(orig_setBlendMode, "alpha", "premultiplied")
+                  elseif not alphamode then
+                      return pcall(orig_setBlendMode, mode or "alpha", "alphamultiply")
+                  end
+                  return pcall(orig_setBlendMode, mode, alphamode)
               end
 
               local orig_setColor = lg.setColor
@@ -592,11 +635,8 @@ jobs:
 
               local orig_newCanvas = lg.newCanvas
               lg.newCanvas = function(w, h, format, msaa)
-                  if type(w) == "number" and type(h) == "number" and w > 1280 then
-                      local scale = 1280 / w
-                      w = 1280
-                      h = math.max(1, math.floor(h * scale))
-                  end
+                  w = (type(w) == "number" and w > 0) and w or lg.getWidth()
+                  h = (type(h) == "number" and h > 0) and h or lg.getHeight()
                   if format == "normal" or format == "rgba8" or format == nil then
                       return orig_newCanvas(w, h)
                   end
@@ -661,27 +701,7 @@ jobs:
 
           cat << 'EOF' > game_bundle/touch_controls.lua
           local t = { l = false, r = false, j = false, esc = false, on = true }
-          local function ctrl()
-              if not love.joystick then return false end
-              for _, joy in ipairs(love.joystick.getJoysticks()) do
-                  local n = (joy:getName() or ""):lower()
-                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") and joy:isConnected() then
-                      return true
-                  end
-              end
-              return false
-          end
           function t.update()
-              if ctrl() then
-                  if t.on then
-                      if t.l then love.keyreleased("a","a"); t.l=false end
-                      if t.r then love.keyreleased("d","d"); t.r=false end
-                      if t.j then love.keyreleased("w","w"); t.j=false end
-                      if t.esc then love.keyreleased("escape","escape"); t.esc=false end
-                      t.on = false
-                  end
-                  return
-              end
               t.on = true
               local w, h = love.graphics.getDimensions()
               local l, r, j, esc = false, false, false, false
@@ -698,13 +718,13 @@ jobs:
               if esc ~= t.esc then if esc then love.keypressed("escape","escape") else love.keyreleased("escape","escape") end t.esc = esc end
           end
           function t.draw()
-              if not t.on then return end
               local w, h = love.graphics.getDimensions()
               love.graphics.push("all")
-              love.graphics.setColor(1,1,1, t.l and 0.6 or 0.25); love.graphics.circle("fill", w*0.09, h*0.82, h*0.09)
-              love.graphics.setColor(1,1,1, t.r and 0.6 or 0.25); love.graphics.circle("fill", w*0.28, h*0.82, h*0.09)
-              love.graphics.setColor(0.2,0.9,0.4, t.j and 0.7 or 0.3); love.graphics.circle("fill", w*0.85, h*0.82, h*0.11)
-              love.graphics.setColor(0.9,0.3,0.3, t.esc and 0.7 or 0.3); love.graphics.circle("fill", w*0.93, h*0.09, h*0.05)
+              love.graphics.setBlendMode("alpha", "alphamultiply")
+              love.graphics.setColor(1,1,1, t.l and 0.65 or 0.30); love.graphics.circle("fill", w*0.09, h*0.82, h*0.09)
+              love.graphics.setColor(1,1,1, t.r and 0.65 or 0.30); love.graphics.circle("fill", w*0.28, h*0.82, h*0.09)
+              love.graphics.setColor(0.2,0.9,0.4, t.j and 0.75 or 0.35); love.graphics.circle("fill", w*0.85, h*0.82, h*0.11)
+              love.graphics.setColor(0.9,0.3,0.3, t.esc and 0.75 or 0.35); love.graphics.circle("fill", w*0.93, h*0.09, h*0.05)
               love.graphics.pop()
           end
           return t
@@ -801,19 +821,20 @@ jobs:
                   local o, er = xpcall(function() _G.__GAME_DRAW() end, debug.traceback)
                   if not o then err_txt = _G.__MOD_FIRST_ERR or tostring(er) end
               end
+              love.graphics.reset()
               love.graphics.setCanvas()
               love.graphics.setShader()
+              love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
 
-              if frame_count < 1500 then
-                  love.graphics.push("all")
-                  love.graphics.setColor(0, 0, 0, 0.55)
-                  love.graphics.rectangle("fill", 15, 15, love.graphics.getWidth() - 30, 45)
-                  love.graphics.setColor(0.2, 1.0, 0.4, 1)
-                  love.graphics.print("HUD | Frame: " .. frame_count .. " | Step: " .. tostring(_G.__MOD_STEP) .. " | Calls: " .. tostring(_G.__MOD_COUNT), 25, 28)
-                  love.graphics.pop()
-              end
+              love.graphics.push("all")
+              love.graphics.setBlendMode("alpha", "alphamultiply")
+              love.graphics.setColor(0, 0, 0, 0.70)
+              love.graphics.rectangle("fill", 15, 15, love.graphics.getWidth() - 30, 50)
+              love.graphics.setColor(0.2, 1.0, 0.4, 1)
+              love.graphics.print("LIVE | Frame: " .. frame_count .. " | Res: " .. love.graphics.getWidth() .. "x" .. love.graphics.getHeight() .. " | Last: " .. tostring(_G.__MOD_STEP), 25, 30)
+              love.graphics.pop()
           end
 
           local mt = {
