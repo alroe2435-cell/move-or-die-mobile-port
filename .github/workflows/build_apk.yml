@@ -360,6 +360,7 @@ jobs:
           _G.__MOD_LOGS = {}
           _G.__MOD_FOUND_FILES = {}
           _G.__MOD_FIRST_ERR = nil
+          _G.__MOD_DRAW_CALLS = 0
 
           if debug and debug.setmetatable then
               local bool_mt
@@ -530,6 +531,18 @@ jobs:
 
           local lg = love.graphics
           if lg then
+              local orig_present = lg.present
+              lg.present = function()
+                  if _G.__FORCE_OVERLAY then _G.__FORCE_OVERLAY() end
+                  if orig_present then orig_present() end
+              end
+
+              local orig_draw = lg.draw
+              lg.draw = function(...)
+                  _G.__MOD_DRAW_CALLS = _G.__MOD_DRAW_CALLS + 1
+                  return orig_draw(...)
+              end
+
               local orig_getWidth = lg.getWidth
               local orig_getHeight = lg.getHeight
               local orig_getDimensions = lg.getDimensions
@@ -739,6 +752,22 @@ jobs:
           local frame_count, boot_stage = 0, 0
           local orig_main_attempted = false
 
+          _G.__FORCE_OVERLAY = function()
+              love.graphics.reset()
+              love.graphics.setCanvas()
+              love.graphics.setShader()
+              love.graphics.setStencilTest()
+              love.graphics.origin()
+              tc.draw()
+              love.graphics.push("all")
+              love.graphics.setBlendMode("alpha", "alphamultiply")
+              love.graphics.setColor(0, 0, 0, 0.75)
+              love.graphics.rectangle("fill", 15, 15, love.graphics.getWidth() - 30, 52)
+              love.graphics.setColor(0.2, 1.0, 0.4, 1)
+              love.graphics.print("LIVE | F:" .. frame_count .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | Last:" .. tostring(_G.__MOD_STEP), 25, 30)
+              love.graphics.pop()
+          end
+
           function love.errorhandler(m)
               err_txt = _G.__MOD_FIRST_ERR or (tostring(m) .. "\n\n" .. debug.traceback("", 2))
               return function()
@@ -821,20 +850,7 @@ jobs:
                   local o, er = xpcall(function() _G.__GAME_DRAW() end, debug.traceback)
                   if not o then err_txt = _G.__MOD_FIRST_ERR or tostring(er) end
               end
-              love.graphics.reset()
-              love.graphics.setCanvas()
-              love.graphics.setShader()
-              love.graphics.setStencilTest()
-              love.graphics.origin()
-              tc.draw()
-
-              love.graphics.push("all")
-              love.graphics.setBlendMode("alpha", "alphamultiply")
-              love.graphics.setColor(0, 0, 0, 0.70)
-              love.graphics.rectangle("fill", 15, 15, love.graphics.getWidth() - 30, 50)
-              love.graphics.setColor(0.2, 1.0, 0.4, 1)
-              love.graphics.print("LIVE | Frame: " .. frame_count .. " | Res: " .. love.graphics.getWidth() .. "x" .. love.graphics.getHeight() .. " | Last: " .. tostring(_G.__MOD_STEP), 25, 30)
-              love.graphics.pop()
+              _G.__FORCE_OVERLAY()
           end
 
           local mt = {
