@@ -142,7 +142,6 @@ jobs:
                   m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
                   return m_fb.group(0) if m_fb else "0"
 
-              emitted_cache = {}
               def emit_proto(p_idx, is_root=False, depth=0):
                   if depth > 12:
                       return "return nil"
@@ -372,7 +371,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Top-Bar Error Reporter & Official Pro Touch UI
+      - name: Inject Android Window Fix, Extended Telemetry Top-Bar & Official Pro Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -418,6 +417,9 @@ jobs:
           _G.__MOD_DRAW_CALLS = 0
           _G.__MOD_EXEC_CNT = 0
           _G.__MOD_IN_LOAD = false
+          _G.__MOD_REQ_LIST = {}
+          _G.__MOD_STUB_LIST = {}
+          _G.__MOD_GSET_LOG = {}
           local last_flush_t = 0
 
           if debug and debug.setmetatable then
@@ -438,8 +440,13 @@ jobs:
           end
 
           local function log_warn(msg)
-              _G.__MOD_WARN = tostring(msg):gsub("\n", " ")
-              if #_G.__MOD_WARN > 95 then _G.__MOD_WARN = _G.__MOD_WARN:sub(1, 95) .. "..." end
+              local s = tostring(msg):gsub("\n", " ")
+              _G.__MOD_WARN = s
+              if #_G.__MOD_WARN > 110 then _G.__MOD_WARN = _G.__MOD_WARN:sub(1, 110) .. "..." end
+              if s:find("Stub loaded:") then
+                  local fn = s:gsub("Stub loaded:%s*", "")
+                  table.insert(_G.__MOD_STUB_LIST, fn)
+              end
           end
           _G.__MOD_WARN_FN = log_warn
 
@@ -587,6 +594,9 @@ jobs:
           _G.require = function(modname)
               local name_str = tostring(modname)
               log_step("require: " .. name_str)
+              if #_G.__MOD_REQ_LIST < 12 then
+                  table.insert(_G.__MOD_REQ_LIST, name_str)
+              end
               local low = name_str:lower()
               if low:find("steam") or low:find("discord") or low:find("galaxy") then
                   return make_dummy(name_str)
@@ -963,6 +973,7 @@ jobs:
           local err_txt, tc = nil, require("touch_controls")
           local frame_count, boot_stage = 0, 0
           local orig_main_attempted = false
+          local upd_ticks = 0
 
           _G.__FORCE_OVERLAY = function()
               love.graphics.reset()
@@ -971,21 +982,29 @@ jobs:
               love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
-              local has_warn = (_G.__MOD_WARN and _G.__MOD_WARN ~= "")
-              if frame_count < 900 or has_warn then
-                  love.graphics.push("all")
-                  love.graphics.setBlendMode("alpha", "alphamultiply")
-                  local box_h = has_warn and 64 or 38
-                  love.graphics.setColor(0.05, 0.08, 0.12, 0.85)
-                  love.graphics.rectangle("fill", 16, 14, 960, box_h, 8, 8)
-                  love.graphics.setColor(0.25, 0.95, 0.55, 1)
-                  love.graphics.print("LIVE | F:" .. frame_count .. " | Exec:" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | " .. tostring(_G.__MOD_STEP), 28, 22)
-                  if has_warn then
-                      love.graphics.setColor(1.0, 0.82, 0.20, 1)
-                      love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 46)
-                  end
-                  love.graphics.pop()
-              end
+              love.graphics.push("all")
+              love.graphics.setBlendMode("alpha", "alphamultiply")
+              local w, h = love.graphics.getDimensions()
+              local box_w = math.min(w - 140, 1280)
+              love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
+              love.graphics.rectangle("fill", 16, 14, box_w, 124, 10, 10)
+              love.graphics.setColor(0.25, 0.95, 0.55, 1)
+              love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | Res:%dx%d | Step:%s",
+                  frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, w, h, tostring(_G.__MOD_STEP)), 28, 22)
+              love.graphics.setColor(0.45, 0.85, 1.0, 1)
+              love.graphics.print(string.format("Hooks -> load:%s | upd:%s | draw:%s | gameUpd:%s | gameDraw:%s",
+                  tostring(type(rawget(love, "load"))),
+                  tostring(type(rawget(love, "update"))),
+                  tostring(type(rawget(love, "draw"))),
+                  tostring(type(_G.__GAME_UPDATE)),
+                  tostring(type(_G.__GAME_DRAW))), 28, 44)
+              love.graphics.setColor(0.85, 0.85, 0.95, 0.95)
+              love.graphics.print("Reqs(" .. #(_G.__MOD_REQ_LIST or {}) .. "): " .. table.concat(_G.__MOD_REQ_LIST or {}, ", "), 28, 66)
+              love.graphics.setColor(1.0, 0.65, 0.35, 1)
+              love.graphics.print("Stubs(" .. #(_G.__MOD_STUB_LIST or {}) .. "): " .. table.concat(_G.__MOD_STUB_LIST or {}, ", "), 28, 88)
+              love.graphics.setColor(1.0, 0.88, 0.25, 1)
+              love.graphics.print("LastWarn: " .. tostring(_G.__MOD_WARN or "none"), 28, 110)
+              love.graphics.pop()
           end
 
           function love.errorhandler(m)
@@ -1001,6 +1020,7 @@ jobs:
           end
 
           function love.update(dt)
+              upd_ticks = upd_ticks + 1
               if err_txt then return end
               tc.update()
 
