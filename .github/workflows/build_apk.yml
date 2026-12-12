@@ -371,7 +371,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Full Game-State Discovery & Official Pro Touch UI
+      - name: Inject Android Window Fix, Custom love.run Bridge & Official Pro Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -419,7 +419,6 @@ jobs:
           _G.__MOD_IN_LOAD = false
           _G.__MOD_REQ_LIST = {}
           _G.__MOD_STUB_LIST = {}
-          _G.__MOD_ORIG_MAIN_HEAD = ""
           local last_flush_t = 0
 
           if debug and debug.setmetatable then
@@ -467,6 +466,14 @@ jobs:
           end
           _G.__MOD_LOG_FN = log_step
 
+          if love.event and love.event.pump then
+              local orig_pump = love.event.pump
+              love.event.pump = function(...)
+                  if _G.__MOD_TICK_FN then pcall(_G.__MOD_TICK_FN) end
+                  return orig_pump(...)
+              end
+          end
+
           local raw_getInfo = love.filesystem and love.filesystem.getInfo
           local raw_getDirItems = love.filesystem and love.filesystem.getDirectoryItems
 
@@ -503,14 +510,6 @@ jobs:
           _G.__RESOLVE_PATH = resolve_path
 
           if love.filesystem then
-              local ok_om, om_txt = pcall(love.filesystem.read, "orig_main.lua")
-              if ok_om and type(om_txt) == "string" then
-                  local keys = {}
-                  for k in om_txt:gmatch('"(%w+)"') do
-                      if #keys < 14 then table.insert(keys, k) end
-                  end
-                  _G.__MOD_ORIG_MAIN_HEAD = "len=" .. #om_txt .. " [" .. table.concat(keys, ",") .. "]"
-              end
               local wrap_fs = {"read", "lines", "load", "newFile", "newFileData", "getInfo", "getDirectoryItems"}
               for _, fn in ipairs(wrap_fs) do
                   if love.filesystem[fn] then
@@ -639,6 +638,9 @@ jobs:
 
           local lg = love.graphics
           if lg then
+              if not lg.isCreated then lg.isCreated = function() return true end end
+              if not lg.isActive then lg.isActive = function() return true end end
+
               local orig_present = lg.present
               _G.__RAW_PRESENT = orig_present
               lg.present = function()
@@ -982,39 +984,39 @@ jobs:
           local frame_count, boot_stage = 0, 0
           local orig_main_attempted = false
           local upd_ticks = 0
+          local load_done = false
+
+          _G.__MOD_TICK_FN = function()
+              upd_ticks = upd_ticks + 1
+              tc.update()
+          end
 
           _G.__FORCE_OVERLAY = function()
+              frame_count = frame_count + 1
               love.graphics.reset()
               love.graphics.setCanvas()
               love.graphics.setShader()
               love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
-              love.graphics.push("all")
-              love.graphics.setBlendMode("alpha", "alphamultiply")
-              local w, h = love.graphics.getDimensions()
-              local box_w = math.min(w - 140, 1280)
-              love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
-              love.graphics.rectangle("fill", 16, 14, box_w, 146, 10, 10)
-              love.graphics.setColor(0.25, 0.95, 0.55, 1)
-              love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | Res:%dx%d | Step:%s",
-                  frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, w, h, tostring(_G.__MOD_STEP)), 28, 22)
-              love.graphics.setColor(0.45, 0.85, 1.0, 1)
-              love.graphics.print(string.format("Hooks -> load:%s | upd:%s | draw:%s | gameUpd:%s | gameDraw:%s",
-                  tostring(type(rawget(love, "load"))),
-                  tostring(type(rawget(love, "update"))),
-                  tostring(type(rawget(love, "draw"))),
-                  tostring(type(_G.__GAME_UPDATE)),
-                  tostring(type(_G.__GAME_DRAW))), 28, 44)
-              love.graphics.setColor(0.85, 0.85, 0.95, 0.95)
-              love.graphics.print("Reqs(" .. #(_G.__MOD_REQ_LIST or {}) .. "): " .. table.concat(_G.__MOD_REQ_LIST or {}, ", "), 28, 66)
-              love.graphics.setColor(1.0, 0.65, 0.35, 1)
-              love.graphics.print("Stubs(" .. #(_G.__MOD_STUB_LIST or {}) .. "): " .. table.concat(_G.__MOD_STUB_LIST or {}, ", "), 28, 88)
-              love.graphics.setColor(1.0, 0.88, 0.25, 1)
-              love.graphics.print("LastWarn: " .. tostring(_G.__MOD_WARN or "none"), 28, 110)
-              love.graphics.setColor(0.75, 1.0, 0.85, 0.95)
-              love.graphics.print("OrigMain: " .. tostring(_G.__MOD_ORIG_MAIN_HEAD or ""), 28, 132)
-              love.graphics.pop()
+              local has_warn = (_G.__MOD_WARN and _G.__MOD_WARN ~= "")
+              if frame_count < 900 or has_warn then
+                  love.graphics.push("all")
+                  love.graphics.setBlendMode("alpha", "alphamultiply")
+                  local w, h = love.graphics.getDimensions()
+                  local box_w = math.min(w - 140, 1100)
+                  local box_h = has_warn and 64 or 38
+                  love.graphics.setColor(0.04, 0.07, 0.11, 0.85)
+                  love.graphics.rectangle("fill", 16, 14, box_w, box_h, 8, 8)
+                  love.graphics.setColor(0.25, 0.95, 0.55, 1)
+                  love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | %s",
+                      frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(_G.__MOD_STEP)), 28, 22)
+                  if has_warn then
+                      love.graphics.setColor(1.0, 0.88, 0.25, 1)
+                      love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 44)
+                  end
+                  love.graphics.pop()
+              end
           end
 
           function love.errorhandler(m)
@@ -1047,9 +1049,21 @@ jobs:
                   if not ok then
                       if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("orig_main err: " .. tostring(e)) end
                   end
+
+                  if type(_G.__GAME_RUN) == "function" then
+                      boot_stage = 5
+                      if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Starting Game Custom Run Loop...") end
+                      local ok_r, err_r = xpcall(_G.__GAME_RUN, debug.traceback)
+                      if not ok_r and _G.__MOD_WARN_FN then
+                          _G.__MOD_WARN_FN("game.run err: " .. tostring(err_r))
+                      end
+                      return
+                  end
+
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Entering game love.load...") end
                   _G.__MOD_IN_LOAD = true
-                  if love.load then
+                  if love.load and not load_done then
+                      load_done = true
                       local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
                       _G.__MOD_IN_LOAD = false
                       if not ok2 then
@@ -1069,7 +1083,6 @@ jobs:
           end
 
           function love.draw()
-              frame_count = frame_count + 1
               love.graphics.setCanvas()
               love.graphics.setShader()
               love.graphics.origin()
@@ -1083,6 +1096,7 @@ jobs:
               end
 
               if boot_stage < 5 then
+                  frame_count = frame_count + 1
                   love.graphics.reset()
                   love.graphics.clear(0.08, 0.14, 0.28)
                   love.graphics.setColor(0.2, 1.0, 0.4, 1)
@@ -1114,6 +1128,15 @@ jobs:
                       _G.__GAME_DRAW = v
                       return
                   elseif k == "run" and boot_stage >= 3 then
+                      _G.__GAME_RUN = v
+                      return
+                  elseif k == "load" and boot_stage >= 3 then
+                      local orig_l = v
+                      rawset(t, "load", function(...)
+                          if load_done then return end
+                          load_done = true
+                          return orig_l(...)
+                      end)
                       return
                   end
                   rawset(t, k, v)
