@@ -399,10 +399,10 @@ jobs:
           local last_flush_t = 0
 
           if debug and debug.setmetatable then
-              local bool_mt
-              bool_mt = {
+              local safe_prim_mt
+              safe_prim_mt = {
                   __index = function(_, k)
-                      return setmetatable({}, bool_mt)
+                      return setmetatable({}, safe_prim_mt)
                   end,
                   __newindex = function() end,
                   __call = function() return 0 end,
@@ -410,15 +410,9 @@ jobs:
                       return tostring(a or "") .. tostring(b or "")
                   end
               }
-              pcall(debug.setmetatable, true, bool_mt)
-
-              local nil_mt
-              nil_mt = {
-                  __concat = function(a, b)
-                      return tostring(a or "") .. tostring(b or "")
-                  end
-              }
-              pcall(debug.setmetatable, nil, nil_mt)
+              pcall(debug.setmetatable, true, safe_prim_mt)
+              pcall(debug.setmetatable, 0, safe_prim_mt)
+              pcall(debug.setmetatable, nil, safe_prim_mt)
           end
 
           local function log_warn(msg)
