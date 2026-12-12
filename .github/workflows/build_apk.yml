@@ -318,7 +318,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Live Screen Console
+      - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Official Pro Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -713,31 +713,134 @@ jobs:
           EOF
 
           cat << 'EOF' > game_bundle/touch_controls.lua
-          local t = { l = false, r = false, j = false, esc = false, on = true }
+          local t = { l = false, r = false, d = false, j = false, act = false, esc = false, on = true }
+
+          local function has_gamepad()
+              if not love.joystick then return false end
+              for _, joy in ipairs(love.joystick.getJoysticks()) do
+                  local n = (joy:getName() or ""):lower()
+                  if not n:find("accelerometer") and not n:find("sensor") and not n:find("fingerprint") and not n:find("sec_touch") and joy:isConnected() then
+                      return true
+                  end
+              end
+              return false
+          end
+
+          local function set_key(state_key, key_name, pressed)
+              if pressed ~= t[state_key] then
+                  if pressed then
+                      if love.keypressed then pcall(love.keypressed, key_name, key_name, false) end
+                  else
+                      if love.keyreleased then pcall(love.keyreleased, key_name, key_name) end
+                  end
+                  t[state_key] = pressed
+              end
+          end
+
           function t.update()
+              if has_gamepad() then
+                  if t.on then
+                      set_key("l", "a", false)
+                      set_key("r", "d", false)
+                      set_key("d", "s", false)
+                      set_key("j", "w", false)
+                      set_key("act", "return", false)
+                      set_key("esc", "escape", false)
+                      t.on = false
+                  end
+                  return
+              end
               t.on = true
+
               local w, h = love.graphics.getDimensions()
-              local l, r, j, esc = false, false, false, false
+              local l, r, d, j, act, esc = false, false, false, false, false, false
+
+              local cx_l, cy_dpad = w * 0.085, h * 0.80
+              local cx_r = w * 0.225
+              local cx_d, cy_d = w * 0.155, h * 0.88
+              local rad_dpad = h * 0.085
+
+              local cx_j, cy_j, rad_j = w * 0.885, h * 0.78, h * 0.105
+              local cx_act, cy_act, rad_act = w * 0.765, h * 0.85, h * 0.075
+              local cx_esc, cy_esc, rad_esc = w * 0.94, h * 0.085, h * 0.048
+
               for _, id in ipairs(love.touch.getTouches()) do
                   local x, y = love.touch.getPosition(id)
-                  if x < w*0.18 and y > h*0.65 then l = true
-                  elseif x < w*0.38 and y > h*0.65 then r = true
-                  elseif x > w*0.72 and y > h*0.65 then j = true
-                  elseif x > w*0.85 and y < h*0.18 then esc = true end
+                  if math.hypot(x - cx_l, y - cy_dpad) <= rad_dpad * 1.25 then l = true end
+                  if math.hypot(x - cx_r, y - cy_dpad) <= rad_dpad * 1.25 then r = true end
+                  if math.hypot(x - cx_d, y - cy_d) <= rad_dpad * 1.15 then d = true end
+                  if math.hypot(x - cx_j, y - cy_j) <= rad_j * 1.2 then j = true end
+                  if math.hypot(x - cx_act, y - cy_act) <= rad_act * 1.2 then act = true end
+                  if math.hypot(x - cx_esc, y - cy_esc) <= rad_esc * 1.3 then esc = true end
               end
-              if l ~= t.l then if l then love.keypressed("a","a") else love.keyreleased("a","a") end t.l = l end
-              if r ~= t.r then if r then love.keypressed("d","d") else love.keyreleased("d","d") end t.r = r end
-              if j ~= t.j then if j then love.keypressed("w","w") else love.keyreleased("w","w") end t.j = j end
-              if esc ~= t.esc then if esc then love.keypressed("escape","escape") else love.keyreleased("escape","escape") end t.esc = esc end
+
+              set_key("l", "a", l)
+              set_key("r", "d", r)
+              set_key("d", "s", d)
+              set_key("j", "w", j)
+              set_key("act", "return", act)
+              set_key("esc", "escape", esc)
           end
+
+          local function draw_pro_button(cx, cy, r, active, base_col, icon_type, label_txt)
+              local alpha = active and 0.88 or 0.42
+              local scale = active and 0.94 or 1.0
+              local rr = r * scale
+
+              love.graphics.setColor(0, 0, 0, active and 0.55 or 0.30)
+              love.graphics.circle("fill", cx, cy + 5, rr + 3)
+
+              love.graphics.setColor(0.08, 0.10, 0.14, alpha)
+              love.graphics.circle("fill", cx, cy, rr)
+
+              love.graphics.setColor(base_col[1], base_col[2], base_col[3], active and 0.55 or 0.22)
+              love.graphics.circle("fill", cx, cy, rr * 0.82)
+
+              love.graphics.setLineWidth(active and 3.5 or 2.2)
+              love.graphics.setColor(base_col[1], base_col[2], base_col[3], active and 1.0 or 0.72)
+              love.graphics.circle("line", cx, cy, rr)
+
+              love.graphics.setLineWidth(1.2)
+              love.graphics.setColor(1, 1, 1, active and 0.45 or 0.18)
+              love.graphics.circle("line", cx, cy, rr * 0.84)
+
+              love.graphics.setColor(1, 1, 1, active and 1.0 or 0.88)
+              local s = rr * 0.36
+              if icon_type == "left" then
+                  love.graphics.polygon("fill", cx - s, cy, cx + s*0.5, cy - s*0.85, cx + s*0.5, cy + s*0.85)
+              elseif icon_type == "right" then
+                  love.graphics.polygon("fill", cx + s, cy, cx - s*0.5, cy - s*0.85, cx - s*0.5, cy + s*0.85)
+              elseif icon_type == "down" then
+                  love.graphics.polygon("fill", cx, cy + s*0.85, cx - s*0.8, cy - s*0.45, cx + s*0.8, cy - s*0.45)
+              elseif icon_type == "jump" then
+                  love.graphics.polygon("fill", cx, cy - s*0.95, cx - s*0.8, cy + s*0.2, cx + s*0.8, cy + s*0.2)
+                  love.graphics.rectangle("fill", cx - s*0.35, cy + s*0.2, s*0.7, s*0.65, 3, 3)
+              elseif icon_type == "ok" then
+                  love.graphics.setLineWidth(3.2)
+                  love.graphics.line(cx - s*0.65, cy + s*0.05, cx - s*0.15, cy + s*0.6, cx + s*0.75, cy - s*0.55)
+              elseif icon_type == "pause" then
+                  local bw, bh = s * 0.32, s * 1.15
+                  love.graphics.rectangle("fill", cx - s*0.55, cy - bh*0.5, bw, bh, 2, 2)
+                  love.graphics.rectangle("fill", cx + s*0.23, cy - bh*0.5, bw, bh, 2, 2)
+              end
+              love.graphics.setLineWidth(1)
+          end
+
           function t.draw()
+              if not t.on then return end
               local w, h = love.graphics.getDimensions()
               love.graphics.push("all")
               love.graphics.setBlendMode("alpha", "alphamultiply")
-              love.graphics.setColor(1,1,1, t.l and 0.65 or 0.30); love.graphics.circle("fill", w*0.09, h*0.82, h*0.09)
-              love.graphics.setColor(1,1,1, t.r and 0.65 or 0.30); love.graphics.circle("fill", w*0.28, h*0.82, h*0.09)
-              love.graphics.setColor(0.2,0.9,0.4, t.j and 0.75 or 0.35); love.graphics.circle("fill", w*0.85, h*0.82, h*0.11)
-              love.graphics.setColor(0.9,0.3,0.3, t.esc and 0.75 or 0.35); love.graphics.circle("fill", w*0.93, h*0.09, h*0.05)
+
+              draw_pro_button(w * 0.085, h * 0.80, h * 0.085, t.l, {0.25, 0.78, 1.0}, "left")
+              draw_pro_button(w * 0.225, h * 0.80, h * 0.085, t.r, {0.25, 0.78, 1.0}, "right")
+              draw_pro_button(w * 0.155, h * 0.88, h * 0.062, t.d, {0.55, 0.70, 0.90}, "down")
+
+              draw_pro_button(w * 0.885, h * 0.78, h * 0.105, t.j, {0.20, 0.95, 0.48}, "jump")
+              draw_pro_button(w * 0.765, h * 0.85, h * 0.075, t.act, {1.0, 0.78, 0.15}, "ok")
+
+              draw_pro_button(w * 0.945, h * 0.085, h * 0.045, t.esc, {0.95, 0.32, 0.35}, "pause")
+
               love.graphics.pop()
           end
           return t
@@ -759,13 +862,15 @@ jobs:
               love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
-              love.graphics.push("all")
-              love.graphics.setBlendMode("alpha", "alphamultiply")
-              love.graphics.setColor(0, 0, 0, 0.75)
-              love.graphics.rectangle("fill", 15, 15, love.graphics.getWidth() - 30, 52)
-              love.graphics.setColor(0.2, 1.0, 0.4, 1)
-              love.graphics.print("LIVE | F:" .. frame_count .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | Last:" .. tostring(_G.__MOD_STEP), 25, 30)
-              love.graphics.pop()
+              if frame_count < 360 then
+                  love.graphics.push("all")
+                  love.graphics.setBlendMode("alpha", "alphamultiply")
+                  love.graphics.setColor(0.05, 0.08, 0.12, 0.75)
+                  love.graphics.rectangle("fill", 16, 14, 520, 36, 8, 8)
+                  love.graphics.setColor(0.25, 0.95, 0.55, 1)
+                  love.graphics.print("LIVE | F:" .. frame_count .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | " .. tostring(_G.__MOD_STEP), 28, 25)
+                  love.graphics.pop()
+              end
           end
 
           function love.errorhandler(m)
