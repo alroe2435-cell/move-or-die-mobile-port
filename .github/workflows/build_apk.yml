@@ -142,6 +142,7 @@ jobs:
                   out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
                   out.append("local _tmp, _cmp = nil, false")
                   out.append("local function _n(v) return tonumber(v) or 0 end")
+                  out.append("local function _call(fn, ...) if type(fn)=='function' then return fn(...) elseif type(fn)=='table' then local mt=getmetatable(fn); if mt and mt.__call then return fn(...) end; return setmetatable({}, {__index=fn}) end end")
                   ins_list = p["ins"]
                   labels = set()
                   for pc, op, args, comment, jmp_tgt in ins_list:
@@ -215,13 +216,14 @@ jobs:
                           nret = (int(args[1]) - 1) if len(args) > 1 else 0
                           narg = (int(args[2]) - 1) if len(args) > 2 else 0
                           call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
+                          arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
                           if nret == 0:
-                              out.append(f"if r[{base}] then r[{base}]({call_args}) end")
+                              out.append(f"_call({arg_list})")
                           elif nret > 0:
                               rets = ", ".join([f"r[{base+k}]" for k in range(nret)])
-                              out.append(f"{rets} = r[{base}] and r[{base}]({call_args}) or nil")
+                              out.append(f"{rets} = _call({arg_list})")
                           else:
-                              out.append(f"local _res = r[{base}] and {{r[{base}]({call_args})}} or {{}}; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
+                              out.append(f"local _res = {{_call({arg_list})}}; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
                       elif op == "RET0":
                           out.append("return")
                       elif op == "RET1":
@@ -299,12 +301,20 @@ jobs:
                               else:
                                   if os.path.exists(out_p):
                                       os.remove(out_p)
-                                  open(p, "w", encoding="utf-8").write(f"-- fallback stub for {f}\nreturn setmetatable({{}}, {{__index=function() return function() end end}})\n")
+                                  stub_code = (
+                                      f"-- callable stub for {f}\n"
+                                      "local mt; mt = {\n"
+                                      "  __index = function(_, k) return setmetatable({}, mt) end,\n"
+                                      "  __call = function(t, ...) return setmetatable({}, mt) end\n"
+                                      "}\n"
+                                      "return setmetatable({}, mt)\n"
+                                  )
+                                  open(p, "w", encoding="utf-8").write(stub_code)
                                   stub_cnt += 1
                       else:
                           clean_cnt += 1
 
-          print(f"Decompiled: {dec_ok}, Bytecode-lifted: {lift_ok}, Already text: {clean_cnt}, Stubbed non-essential: {stub_cnt}")
+          print(f"Decompiled: {dec_ok}, Bytecode-lifted: {lift_ok}, Already text: {clean_cnt}, Callable stubs: {stub_cnt}")
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
@@ -428,7 +438,7 @@ jobs:
                       if k == "isLoaded" or k == "initialized" or k == "connected" then return false end
                       return setmetatable({}, mt)
                   end,
-                  __call = function() return 0 end,
+                  __call = function() return setmetatable({}, mt) end,
                   __newindex = function() end
               }
               return setmetatable({ _dummy_name = name }, mt)
