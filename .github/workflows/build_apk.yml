@@ -135,14 +135,16 @@ jobs:
                   m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
                   return m_fb.group(0) if m_fb else "0"
 
-              def emit_proto(p_idx):
+              def emit_proto(p_idx, is_root=False):
                   p = protos[p_idx]
                   out = []
+                  if is_root:
+                      out.append("local _uv = setmetatable({}, {__index=function(t,k) return _G[k] end, __newindex=function(t,k,v) rawset(t,k,v); _G[k]=v end})")
                   out.append("local r = setmetatable({}, {__index=function() return nil end})")
                   out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
                   out.append("local _tmp, _cmp = nil, false")
                   out.append("local function _n(v) return tonumber(v) or 0 end")
-                  out.append("local function _call(fn, ...) if type(fn)=='function' then return fn(...) elseif type(fn)=='table' then local mt=getmetatable(fn); if mt and mt.__call then return fn(...) end; return setmetatable({}, {__index=fn}) end end")
+                  out.append("local function _call(fn, ...) if _G.__MOD_EXEC_CNT then _G.__MOD_EXEC_CNT = _G.__MOD_EXEC_CNT + 1 end; if type(fn)=='function' then return fn(...) elseif type(fn)=='table' then local mt=getmetatable(fn); if mt and mt.__call then return fn(...) end; return setmetatable({}, {__index=fn}) end end")
                   ins_list = p["ins"]
                   labels = set()
                   for pc, op, args, comment, jmp_tgt in ins_list:
@@ -175,6 +177,24 @@ jobs:
                           out.append(f"r[{int(args[0])}] = -_n(r[{int(args[1])}])")
                       elif op == "LEN":
                           out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table' or type(r[{int(args[1])}])=='string') and #r[{int(args[1])}] or 0")
+                      elif op == "UGET":
+                          dst = int(args[0])
+                          ukey = parse_const(comment) if comment else str(int(args[1]))
+                          out.append(f"r[{dst}] = _uv[{ukey}]")
+                      elif op == "USETV":
+                          ukey = parse_const(comment) if comment else str(int(args[0]))
+                          out.append(f"_uv[{ukey}] = r[{int(args[1])}]")
+                      elif op == "USETS":
+                          ukey = str(int(args[0]))
+                          out.append(f"_uv[{ukey}] = {parse_const(comment)}")
+                      elif op == "USETN":
+                          ukey = str(int(args[0]))
+                          out.append(f"_uv[{ukey}] = {parse_num(comment, args[1] if len(args) > 1 else '0')}")
+                      elif op == "USETP":
+                          ukey = str(int(args[0]))
+                          pcode = args[1] if len(args) > 1 else "0"
+                          val = comment if comment in ("nil", "true", "false") else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
+                          out.append(f"_uv[{ukey}] = {val}")
                       elif op in ("ADDVN", "SUBVN", "MULVN", "DIVVN", "MODVN"):
                           sym = {"ADDVN":"+","SUBVN":"-","MULVN":"*","DIVVN":"/","MODVN":"%"}[op]
                           val = parse_num(comment, "0")
@@ -270,13 +290,24 @@ jobs:
                           base = int(args[0])
                           out.append(f"r[{base+3}] = _n(r[{base+3}]) + _n(r[{base+2}])")
                           out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{jmp_tgt:04d} end")
+                      elif op == "ITERC" and jmp_tgt is not None:
+                          base = int(args[0])
+                          out.append(f"r[{base}], r[{base+1}] = _call(r[{base-3}], r[{base-2}], r[{base-1}])")
+                          out.append(f"if r[{base}] ~= nil then r[{base-1}] = r[{base}]; goto L_{jmp_tgt:04d} end")
+                      elif op == "ITERN" and jmp_tgt is not None:
+                          base = int(args[0])
+                          out.append(f"local _k, _v = next(r[{base-2}], r[{base-1}])")
+                          out.append(f"r[{base}], r[{base+1}] = _k, _v")
+                          out.append(f"if _k ~= nil then r[{base-1}] = _k; goto L_{jmp_tgt:04d} end")
+                      elif op == "ISNEXT" and jmp_tgt is not None:
+                          out.append(f"goto L_{jmp_tgt:04d}")
                       elif op == "FNEW":
                           dst = int(args[0])
                           sub_idx = min(p_idx + 1, len(protos) - 1)
-                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx) + "\nend")
+                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx, False) + "\nend")
                   return "\n".join(out)
 
-              code = emit_proto(len(protos) - 1)
+              code = emit_proto(len(protos) - 1, True)
               open(out_path, "w", encoding="utf-8").write(code)
               return valid_lua64(out_path)
 
@@ -303,6 +334,7 @@ jobs:
                                       os.remove(out_p)
                                   stub_code = (
                                       f"-- callable stub for {f}\n"
+                                      "if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN('Stub loaded: " + f + "') end\n"
                                       "local mt; mt = {\n"
                                       "  __index = function(_, k) return setmetatable({}, mt) end,\n"
                                       "  __call = function(t, ...) return setmetatable({}, mt) end\n"
@@ -318,7 +350,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Deep Load Tracer & Official Pro Touch UI
+      - name: Inject Android Window Fix, Top-Bar Error Reporter & Official Pro Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -356,11 +388,13 @@ jobs:
 
           cat << 'EOF' > game_bundle/love_compat.lua
           _G.__MOD_STEP = "booting..."
+          _G.__MOD_WARN = ""
           _G.__MOD_COUNT = 0
           _G.__MOD_LOGS = {}
           _G.__MOD_FOUND_FILES = {}
           _G.__MOD_FIRST_ERR = nil
           _G.__MOD_DRAW_CALLS = 0
+          _G.__MOD_EXEC_CNT = 0
           _G.__MOD_IN_LOAD = false
           local last_flush_t = 0
 
@@ -376,6 +410,12 @@ jobs:
               pcall(debug.setmetatable, true, bool_mt)
           end
 
+          local function log_warn(msg)
+              _G.__MOD_WARN = tostring(msg):gsub("\n", " ")
+              if #_G.__MOD_WARN > 95 then _G.__MOD_WARN = _G.__MOD_WARN:sub(1, 95) .. "..." end
+          end
+          _G.__MOD_WARN_FN = log_warn
+
           local function log_step(msg)
               _G.__MOD_STEP = tostring(msg)
               _G.__MOD_COUNT = _G.__MOD_COUNT + 1
@@ -383,7 +423,7 @@ jobs:
               if #_G.__MOD_LOGS > 16 then table.remove(_G.__MOD_LOGS, 1) end
               if _G.__MOD_IN_LOAD and love.timer and love.graphics then
                   local now = love.timer.getTime()
-                  if now - last_flush_t > 0.12 then
+                  if now - last_flush_t > 0.10 then
                       last_flush_t = now
                       if love.event and love.event.pump then pcall(love.event.pump) end
                       if _G.__FORCE_OVERLAY then pcall(_G.__FORCE_OVERLAY) end
@@ -462,7 +502,7 @@ jobs:
               local orig_sleep = love.timer.sleep
               love.timer.sleep = function(sec)
                   if type(sec) == "number" and sec > 0.05 then
-                      log_step("sleep(" .. tostring(sec) .. "s) capped")
+                      log_warn("sleep(" .. tostring(sec) .. "s) capped")
                       return orig_sleep(0.01)
                   end
                   return orig_sleep(sec)
@@ -488,7 +528,7 @@ jobs:
           if ok_ffi and ffi and ffi.load then
               local orig_ffi_load = ffi.load
               ffi.load = function(lib, global)
-                  log_step("ffi.load: " .. tostring(lib))
+                  log_warn("ffi.load bypassed: " .. tostring(lib))
                   local ok, res = pcall(orig_ffi_load, lib, global)
                   if ok and res then return res end
                   return make_dummy(lib)
@@ -498,7 +538,7 @@ jobs:
           if package and package.loadlib then
               local orig_loadlib = package.loadlib
               package.loadlib = function(path, init)
-                  log_step("loadlib: " .. tostring(path))
+                  log_warn("loadlib bypassed: " .. tostring(path))
                   local ok, res = pcall(orig_loadlib, path, init)
                   if ok and res then return res end
                   return function() return make_dummy(path) end
@@ -525,7 +565,7 @@ jobs:
                   return make_dummy(name_str)
               end
               if active_requires[name_str] then
-                  log_step("SKIP circular require: " .. name_str)
+                  log_warn("circular require: " .. name_str)
                   return package.loaded[name_str] or make_dummy(name_str)
               end
               active_requires[name_str] = true
@@ -548,10 +588,8 @@ jobs:
               end
 
               active_requires[name_str] = nil
-              if not _G.__MOD_FIRST_ERR then
-                  _G.__MOD_FIRST_ERR = "Failed requiring '" .. name_str .. "':\n" .. tostring(res)
-              end
-              error(_G.__MOD_FIRST_ERR, 0)
+              log_warn("req fail: " .. name_str .. " -> " .. tostring(res))
+              return make_dummy(name_str)
           end
 
           local lg = love.graphics
@@ -597,6 +635,7 @@ jobs:
                           if fn == "newVideo" then
                               local ok, vid = pcall(orig, arg1, ...)
                               if ok and vid then return vid end
+                              log_warn("Video skipped: " .. tostring(arg1))
                               return {
                                   play = function() end,
                                   pause = function() end,
@@ -611,6 +650,7 @@ jobs:
                           end
                           local ok, res = pcall(orig, arg1, ...)
                           if ok and res then return res end
+                          log_warn(fn .. " fallback: " .. tostring(arg1))
                           if fn == "newFont" or fn == "newImageFont" then
                               return lg.getFont()
                           elseif fn == "newImage" then
@@ -668,6 +708,7 @@ jobs:
               lg.newShader = function(code, code2)
                   local ok, sh = pcall(orig_newShader, code, code2)
                   if ok and sh then return sh end
+                  log_warn("Shader fallback active")
                   return {
                       _is_dummy_shader = true,
                       send = function() end,
@@ -732,6 +773,7 @@ jobs:
                   end
                   local ok, s = pcall(orig_newSource, src, stype or "static")
                   if ok and s then return s end
+                  log_warn("Audio fallback: " .. tostring(src))
                   return make_dummy("audio")
               end
           end
@@ -902,19 +944,26 @@ jobs:
               love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
-              if frame_count < 600 then
+              local has_warn = (_G.__MOD_WARN and _G.__MOD_WARN ~= "")
+              if frame_count < 900 or has_warn then
                   love.graphics.push("all")
                   love.graphics.setBlendMode("alpha", "alphamultiply")
-                  love.graphics.setColor(0.05, 0.08, 0.12, 0.82)
-                  love.graphics.rectangle("fill", 16, 14, 760, 40, 8, 8)
+                  local box_h = has_warn and 64 or 38
+                  love.graphics.setColor(0.05, 0.08, 0.12, 0.85)
+                  love.graphics.rectangle("fill", 16, 14, 960, box_h, 8, 8)
                   love.graphics.setColor(0.25, 0.95, 0.55, 1)
-                  love.graphics.print("LIVE | F:" .. frame_count .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | " .. tostring(_G.__MOD_STEP), 28, 26)
+                  love.graphics.print("LIVE | F:" .. frame_count .. " | Exec:" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | " .. tostring(_G.__MOD_STEP), 28, 22)
+                  if has_warn then
+                      love.graphics.setColor(1.0, 0.82, 0.20, 1)
+                      love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 46)
+                  end
                   love.graphics.pop()
               end
           end
 
           function love.errorhandler(m)
               err_txt = _G.__MOD_FIRST_ERR or (tostring(m) .. "\n\n" .. debug.traceback("", 2))
+              if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("ERR: " .. tostring(m)) end
               return function()
                   love.event.pump()
                   for n in love.event.poll() do if n == "quit" then return 1 end end
@@ -939,8 +988,7 @@ jobs:
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
                   local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
                   if not ok then
-                      err_txt = _G.__MOD_FIRST_ERR or tostring(e)
-                      return
+                      if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("orig_main err: " .. tostring(e)) end
                   end
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Entering game love.load...") end
                   _G.__MOD_IN_LOAD = true
@@ -948,8 +996,7 @@ jobs:
                       local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
                       _G.__MOD_IN_LOAD = false
                       if not ok2 then
-                          err_txt = _G.__MOD_FIRST_ERR or tostring(e2)
-                          return
+                          if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("love.load err: " .. tostring(e2)) end
                       end
                   end
                   _G.__MOD_IN_LOAD = false
@@ -960,7 +1007,7 @@ jobs:
 
               if _G.__GAME_UPDATE then
                   local o, er = xpcall(function() _G.__GAME_UPDATE(dt) end, debug.traceback)
-                  if not o then err_txt = _G.__MOD_FIRST_ERR or tostring(er) end
+                  if not o and _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("update err: " .. tostring(er)) end
               end
           end
 
@@ -996,7 +1043,7 @@ jobs:
 
               if _G.__GAME_DRAW then
                   local o, er = xpcall(function() _G.__GAME_DRAW() end, debug.traceback)
-                  if not o then err_txt = _G.__MOD_FIRST_ERR or tostring(er) end
+                  if not o and _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("draw err: " .. tostring(er)) end
               end
               _G.__FORCE_OVERLAY()
           end
