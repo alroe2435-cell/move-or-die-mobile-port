@@ -208,7 +208,7 @@ jobs:
                           out.append(f"r[{int(args[0])}] = _n(r[{int(args[1])}]) {sym} _n(r[{int(args[2])}])")
                       elif op == "CAT":
                           s, e = int(args[1]), int(args[2])
-                          expr = " .. ".join([f"tostring(r[{k}])" for k in range(s, e + 1)])
+                          expr = " .. ".join([f"(r[{k}] == nil and '' or tostring(r[{k}]))" for k in range(s, e + 1)])
                           out.append(f"r[{int(args[0])}] = {expr}")
                       elif op == "GGET":
                           out.append(f"r[{int(args[0])}] = _G[{parse_const(comment)}]")
@@ -405,9 +405,20 @@ jobs:
                       return setmetatable({}, bool_mt)
                   end,
                   __newindex = function() end,
-                  __call = function() return 0 end
+                  __call = function() return 0 end,
+                  __concat = function(a, b)
+                      return tostring(a or "") .. tostring(b or "")
+                  end
               }
               pcall(debug.setmetatable, true, bool_mt)
+
+              local nil_mt
+              nil_mt = {
+                  __concat = function(a, b)
+                      return tostring(a or "") .. tostring(b or "")
+                  end
+              }
+              pcall(debug.setmetatable, nil, nil_mt)
           end
 
           local function log_warn(msg)
