@@ -83,13 +83,15 @@ jobs:
                   return False
               lines = r.stdout.splitlines()
               protos = []
+              proto_by_span = {}
               cur = None
               for line in lines:
                   m = re.match(r"^-- BYTECODE -- (.+):(\d+)-(\d+)$", line)
                   if m:
                       if cur:
                           protos.append(cur)
-                      cur = {"header": line, "ins": [], "uv": [], "k": []}
+                      span_key = f"{m.group(1)}:{m.group(2)}-{m.group(3)}"
+                      cur = {"header": line, "span": span_key, "ins": [], "uv": [], "k": []}
                       continue
                   if cur is None:
                       continue
@@ -114,6 +116,11 @@ jobs:
               if not protos:
                   return False
 
+              for i, p in enumerate(protos):
+                  proto_by_span[p["span"]] = i
+                  short_span = p["span"].split("/")[-1]
+                  proto_by_span[short_span] = i
+
               def parse_const(c):
                   if c is None:
                       return "nil"
@@ -135,7 +142,10 @@ jobs:
                   m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
                   return m_fb.group(0) if m_fb else "0"
 
-              def emit_proto(p_idx, is_root=False):
+              emitted_cache = {}
+              def emit_proto(p_idx, is_root=False, depth=0):
+                  if depth > 12:
+                      return "return nil"
                   p = protos[p_idx]
                   out = []
                   if is_root:
@@ -150,6 +160,7 @@ jobs:
                   for pc, op, args, comment, jmp_tgt in ins_list:
                       if jmp_tgt is not None:
                           labels.add(jmp_tgt)
+                  fnew_seq = 0
                   for idx, (pc, op, args, comment, jmp_tgt) in enumerate(ins_list):
                       if pc in labels:
                           out.append(f"::L_{pc:04d}::")
@@ -303,11 +314,22 @@ jobs:
                           out.append(f"goto L_{jmp_tgt:04d}")
                       elif op == "FNEW":
                           dst = int(args[0])
-                          sub_idx = min(p_idx + 1, len(protos) - 1)
-                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx, False) + "\nend")
+                          sub_idx = None
+                          if comment:
+                              c_clean = comment.strip()
+                              if c_clean in proto_by_span:
+                                  sub_idx = proto_by_span[c_clean]
+                              elif c_clean.split("/")[-1] in proto_by_span:
+                                  sub_idx = proto_by_span[c_clean.split("/")[-1]]
+                          if sub_idx is None:
+                              sub_idx = max(0, p_idx - 1 - fnew_seq)
+                          fnew_seq += 1
+                          if sub_idx == p_idx:
+                              sub_idx = max(0, p_idx - 1)
+                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx, False, depth + 1) + "\nend")
                   return "\n".join(out)
 
-              code = emit_proto(len(protos) - 1, True)
+              code = emit_proto(len(protos) - 1, True, 0)
               open(out_path, "w", encoding="utf-8").write(code)
               return valid_lua64(out_path)
 
