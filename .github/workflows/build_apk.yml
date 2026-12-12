@@ -371,7 +371,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Extended Telemetry Top-Bar & Official Pro Touch UI
+      - name: Inject Android Window Fix, Full Game-State Discovery & Official Pro Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -419,7 +419,7 @@ jobs:
           _G.__MOD_IN_LOAD = false
           _G.__MOD_REQ_LIST = {}
           _G.__MOD_STUB_LIST = {}
-          _G.__MOD_GSET_LOG = {}
+          _G.__MOD_ORIG_MAIN_HEAD = ""
           local last_flush_t = 0
 
           if debug and debug.setmetatable then
@@ -503,6 +503,14 @@ jobs:
           _G.__RESOLVE_PATH = resolve_path
 
           if love.filesystem then
+              local ok_om, om_txt = pcall(love.filesystem.read, "orig_main.lua")
+              if ok_om and type(om_txt) == "string" then
+                  local keys = {}
+                  for k in om_txt:gmatch('"(%w+)"') do
+                      if #keys < 14 then table.insert(keys, k) end
+                  end
+                  _G.__MOD_ORIG_MAIN_HEAD = "len=" .. #om_txt .. " [" .. table.concat(keys, ",") .. "]"
+              end
               local wrap_fs = {"read", "lines", "load", "newFile", "newFileData", "getInfo", "getDirectoryItems"}
               for _, fn in ipairs(wrap_fs) do
                   if love.filesystem[fn] then
@@ -987,7 +995,7 @@ jobs:
               local w, h = love.graphics.getDimensions()
               local box_w = math.min(w - 140, 1280)
               love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
-              love.graphics.rectangle("fill", 16, 14, box_w, 124, 10, 10)
+              love.graphics.rectangle("fill", 16, 14, box_w, 146, 10, 10)
               love.graphics.setColor(0.25, 0.95, 0.55, 1)
               love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | Res:%dx%d | Step:%s",
                   frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, w, h, tostring(_G.__MOD_STEP)), 28, 22)
@@ -1004,6 +1012,8 @@ jobs:
               love.graphics.print("Stubs(" .. #(_G.__MOD_STUB_LIST or {}) .. "): " .. table.concat(_G.__MOD_STUB_LIST or {}, ", "), 28, 88)
               love.graphics.setColor(1.0, 0.88, 0.25, 1)
               love.graphics.print("LastWarn: " .. tostring(_G.__MOD_WARN or "none"), 28, 110)
+              love.graphics.setColor(0.75, 1.0, 0.85, 0.95)
+              love.graphics.print("OrigMain: " .. tostring(_G.__MOD_ORIG_MAIN_HEAD or ""), 28, 132)
               love.graphics.pop()
           end
 
