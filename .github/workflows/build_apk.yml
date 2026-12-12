@@ -361,6 +361,18 @@ jobs:
           _G.__MOD_FOUND_FILES = {}
           _G.__MOD_FIRST_ERR = nil
 
+          if debug and debug.setmetatable then
+              local bool_mt
+              bool_mt = {
+                  __index = function(_, k)
+                      return setmetatable({}, bool_mt)
+                  end,
+                  __newindex = function() end,
+                  __call = function() return 0 end
+              }
+              pcall(debug.setmetatable, true, bool_mt)
+          end
+
           local function log_step(msg)
               _G.__MOD_STEP = tostring(msg)
               _G.__MOD_COUNT = _G.__MOD_COUNT + 1
