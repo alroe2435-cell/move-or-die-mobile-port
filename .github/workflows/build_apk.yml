@@ -318,7 +318,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Case-Insensitive Path Resolver & Official Pro Touch UI
+      - name: Inject Android Window Fix, Deep Load Tracer & Official Pro Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -361,6 +361,8 @@ jobs:
           _G.__MOD_FOUND_FILES = {}
           _G.__MOD_FIRST_ERR = nil
           _G.__MOD_DRAW_CALLS = 0
+          _G.__MOD_IN_LOAD = false
+          local last_flush_t = 0
 
           if debug and debug.setmetatable then
               local bool_mt
@@ -379,6 +381,15 @@ jobs:
               _G.__MOD_COUNT = _G.__MOD_COUNT + 1
               table.insert(_G.__MOD_LOGS, _G.__MOD_STEP)
               if #_G.__MOD_LOGS > 16 then table.remove(_G.__MOD_LOGS, 1) end
+              if _G.__MOD_IN_LOAD and love.timer and love.graphics then
+                  local now = love.timer.getTime()
+                  if now - last_flush_t > 0.12 then
+                      last_flush_t = now
+                      if love.event and love.event.pump then pcall(love.event.pump) end
+                      if _G.__FORCE_OVERLAY then pcall(_G.__FORCE_OVERLAY) end
+                      if _G.__RAW_PRESENT then pcall(_G.__RAW_PRESENT) end
+                  end
+              end
           end
           _G.__MOD_LOG_FN = log_step
 
@@ -423,6 +434,9 @@ jobs:
                   if love.filesystem[fn] then
                       local orig = love.filesystem[fn]
                       love.filesystem[fn] = function(path, ...)
+                          if _G.__MOD_IN_LOAD and type(path) == "string" and (fn == "read" or fn == "load" or fn == "newFileData") then
+                              log_step("fs." .. fn .. ": " .. path)
+                          end
                           return orig(resolve_path(path), ...)
                       end
                   end
@@ -444,11 +458,22 @@ jobs:
               end
           end
 
+          if love.timer and love.timer.sleep then
+              local orig_sleep = love.timer.sleep
+              love.timer.sleep = function(sec)
+                  if type(sec) == "number" and sec > 0.05 then
+                      log_step("sleep(" .. tostring(sec) .. "s) capped")
+                      return orig_sleep(0.01)
+                  end
+                  return orig_sleep(sec)
+              end
+          end
+
           local function make_dummy(name)
               local mt
               mt = {
                   __index = function(_, k)
-                      if k == "isLoaded" or k == "initialized" or k == "connected" or k == "isPlaying" then
+                      if k == "isLoaded" or k == "initialized" or k == "connected" or k == "isPlaying" or k == "isRunning" then
                           return function() return false end
                       end
                       return setmetatable({}, mt)
@@ -485,7 +510,7 @@ jobs:
               local orig_tcp = socket.tcp
               socket.tcp = function()
                   local s = orig_tcp()
-                  if s and s.settimeout then s:settimeout(0.1) end
+                  if s and s.settimeout then s:settimeout(0.05) end
                   return s
               end
           end
@@ -532,6 +557,7 @@ jobs:
           local lg = love.graphics
           if lg then
               local orig_present = lg.present
+              _G.__RAW_PRESENT = orig_present
               lg.present = function()
                   if _G.__FORCE_OVERLAY then _G.__FORCE_OVERLAY() end
                   if orig_present then orig_present() end
@@ -566,6 +592,7 @@ jobs:
                       lg[fn] = function(arg1, ...)
                           if type(arg1) == "string" then
                               arg1 = resolve_path(arg1)
+                              log_step(fn .. ": " .. arg1)
                           end
                           if fn == "newVideo" then
                               local ok, vid = pcall(orig, arg1, ...)
@@ -582,7 +609,15 @@ jobs:
                                   getSource = function() return nil end
                               }
                           end
-                          return orig(arg1, ...)
+                          local ok, res = pcall(orig, arg1, ...)
+                          if ok and res then return res end
+                          if fn == "newFont" or fn == "newImageFont" then
+                              return lg.getFont()
+                          elseif fn == "newImage" then
+                              local id = love.image.newImageData(4, 4)
+                              return orig(id)
+                          end
+                          error(res)
                       end
                   end
               end
@@ -691,8 +726,13 @@ jobs:
           if love.audio and love.audio.newSource then
               local orig_newSource = love.audio.newSource
               love.audio.newSource = function(src, stype)
-                  if type(src) == "string" then src = resolve_path(src) end
-                  return orig_newSource(src, stype or "static")
+                  if type(src) == "string" then
+                      src = resolve_path(src)
+                      log_step("newSource: " .. src)
+                  end
+                  local ok, s = pcall(orig_newSource, src, stype or "static")
+                  if ok and s then return s end
+                  return make_dummy("audio")
               end
           end
 
@@ -782,7 +822,7 @@ jobs:
               set_key("esc", "escape", esc)
           end
 
-          local function draw_pro_button(cx, cy, r, active, base_col, icon_type, label_txt)
+          local function draw_pro_button(cx, cy, r, active, base_col, icon_type)
               local alpha = active and 0.88 or 0.42
               local scale = active and 0.94 or 1.0
               local rr = r * scale
@@ -862,13 +902,13 @@ jobs:
               love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
-              if frame_count < 360 then
+              if frame_count < 600 then
                   love.graphics.push("all")
                   love.graphics.setBlendMode("alpha", "alphamultiply")
-                  love.graphics.setColor(0.05, 0.08, 0.12, 0.75)
-                  love.graphics.rectangle("fill", 16, 14, 520, 36, 8, 8)
+                  love.graphics.setColor(0.05, 0.08, 0.12, 0.82)
+                  love.graphics.rectangle("fill", 16, 14, 760, 40, 8, 8)
                   love.graphics.setColor(0.25, 0.95, 0.55, 1)
-                  love.graphics.print("LIVE | F:" .. frame_count .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | " .. tostring(_G.__MOD_STEP), 28, 25)
+                  love.graphics.print("LIVE | F:" .. frame_count .. " | Draws:" .. tostring(_G.__MOD_DRAW_CALLS) .. " | " .. tostring(_G.__MOD_STEP), 28, 26)
                   love.graphics.pop()
               end
           end
@@ -902,14 +942,17 @@ jobs:
                       err_txt = _G.__MOD_FIRST_ERR or tostring(e)
                       return
                   end
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Running game love.load...") end
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Entering game love.load...") end
+                  _G.__MOD_IN_LOAD = true
                   if love.load then
                       local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
+                      _G.__MOD_IN_LOAD = false
                       if not ok2 then
                           err_txt = _G.__MOD_FIRST_ERR or tostring(e2)
                           return
                       end
                   end
+                  _G.__MOD_IN_LOAD = false
                   boot_stage = 5
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Ready!") end
                   return
