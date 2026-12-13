@@ -37,7 +37,7 @@ jobs:
           cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Inspect Decoded orig_main.lua
+      - name: Download Release Fun Assets & Convert Bytecode to Clean Lua 11.5 Source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -132,15 +132,15 @@ jobs:
               def parse_const(c):
                   if c is None:
                       return "nil"
+                  c = c.strip()
                   if c.startswith('"') and c.endswith('"'):
                       return c
+                  if c.startswith("'") and c.endswith("'"):
+                      return '"' + c[1:-1].replace('"', '\\"') + '"'
                   if c in ("nil", "true", "false"):
                       return c
-                  try:
-                      float(c)
-                      return c
-                  except Exception:
-                      return repr(c)
+                  # Keep string names as quoted Lua strings rather than turning them into numeric indices
+                  return '"' + c.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
               def parse_num(c, fallback="0"):
                   if c is not None:
@@ -403,14 +403,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-
-          echo "=== DIAGNOSTIC: DECODED orig_main.lua (FIRST 160 LINES) ==="
-          nl -ba game_bundle/main.lua | head -n 160
-          echo "=== DIAGNOSTIC: DECODED orig_main.lua (LINES 161-360) ==="
-          nl -ba game_bundle/main.lua | sed -n '161,360p'
-          echo "=== DIAGNOSTIC: DECODED Engine/GameSetup.lua (FIRST 80 LINES) ==="
-          [ -f game_bundle/Engine/GameSetup.lua ] && nl -ba game_bundle/Engine/GameSetup.lua | head -n 80 || true
-      - name: Inject Android Window Fix, Unlimited FPS & Diagnostic HUD
+      - name: Inject Android Window Fix, Windows OS Spoof & Responsive Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -460,6 +453,10 @@ jobs:
           _G.__MOD_REQ_LIST = {}
           _G.__MOD_STUB_LIST = {}
           local last_flush_t = 0
+
+          if love.system and love.system.getOS then
+              love.system.getOS = function() return "Windows" end
+          end
 
           if debug and debug.setmetatable then
               local safe_prim_mt
@@ -891,7 +888,11 @@ jobs:
           EOF
 
           cat << 'EOF' > game_bundle/touch_controls.lua
-          local t = { l = false, r = false, d = false, j = false, act = false, esc = false, on = true }
+          local t = {
+              l = false, r = false, d = false, j = false, act = false, esc = false, on = true,
+              anim = { l = 0, r = 0, d = 0, j = 0, act = 0, esc = 0 },
+              active_touches = {}
+          }
 
           local function dist(x1, y1, x2, y2)
               local dx = x1 - x2
@@ -921,7 +922,26 @@ jobs:
               end
           end
 
-          function t.update()
+          function t.on_touch_down(id, x, y)
+              t.active_touches[tostring(id)] = { x = x, y = y }
+          end
+
+          function t.on_touch_move(id, x, y)
+              local key = tostring(id)
+              if t.active_touches[key] then
+                  t.active_touches[key].x = x
+                  t.active_touches[key].y = y
+              else
+                  t.active_touches[key] = { x = x, y = y }
+              end
+          end
+
+          function t.on_touch_up(id)
+              t.active_touches[tostring(id)] = nil
+          end
+
+          function t.update(dt)
+              dt = dt or 0.016
               if has_gamepad() then
                   if t.on then
                       set_key("l", "a", false)
@@ -949,17 +969,41 @@ jobs:
               local cx_act, cy_act, rad_act = w * 0.765, h * 0.85, h * 0.075
               local cx_esc, cy_esc, rad_esc = w * 0.945, h * 0.085, h * 0.048
 
-              local touches = (love.touch and love.touch.getTouches) and love.touch.getTouches() or {}
-              for _, id in ipairs(touches) do
-                  local x, y = love.touch.getPosition(id)
-                  if type(x) == "number" and type(y) == "number" then
-                      if dist(x, y, cx_l, cy_dpad) <= rad_dpad * 1.15 then l = true end
-                      if dist(x, y, cx_r, cy_dpad) <= rad_dpad * 1.15 then r = true end
-                      if dist(x, y, cx_d, cy_d) <= rad_down * 1.15 then d = true end
-                      if dist(x, y, cx_j, cy_j) <= rad_j * 1.15 then j = true end
-                      if dist(x, y, cx_act, cy_act) <= rad_act * 1.15 then act = true end
-                      if dist(x, y, cx_esc, cy_esc) <= rad_esc * 1.25 then esc = true end
+              local points = {}
+              for _, pt in pairs(t.active_touches) do
+                  table.insert(points, pt)
+              end
+              if love.touch and love.touch.getTouches then
+                  local ok, touches = pcall(love.touch.getTouches)
+                  if ok and touches then
+                      for _, id in ipairs(touches) do
+                          local okp, tx, ty = pcall(love.touch.getPosition, id)
+                          if okp and type(tx) == "number" and type(ty) == "number" then
+                              table.insert(points, { x = tx, y = ty })
+                          end
+                      end
                   end
+              end
+              if love.mouse and love.mouse.isDown and love.mouse.isDown(1) then
+                  local mx, my = love.mouse.getPosition()
+                  if type(mx) == "number" and type(my) == "number" then
+                      table.insert(points, { x = mx, y = my })
+                  end
+              end
+
+              for _, pt in ipairs(points) do
+                  local x, y = pt.x, pt.y
+                  -- Normalize coordinates if touch returns 0..1 normalized values
+                  if x <= 1.0 and y <= 1.0 and w > 10 and h > 10 then
+                      x = x * w
+                      y = y * h
+                  end
+                  if dist(x, y, cx_l, cy_dpad) <= rad_dpad * 1.25 then l = true end
+                  if dist(x, y, cx_r, cy_dpad) <= rad_dpad * 1.25 then r = true end
+                  if dist(x, y, cx_d, cy_d) <= rad_down * 1.25 then d = true end
+                  if dist(x, y, cx_j, cy_j) <= rad_j * 1.25 then j = true end
+                  if dist(x, y, cx_act, cy_act) <= rad_act * 1.25 then act = true end
+                  if dist(x, y, cx_esc, cy_esc) <= rad_esc * 1.35 then esc = true end
               end
 
               set_key("l", "a", l)
@@ -968,48 +1012,63 @@ jobs:
               set_key("j", "w", j)
               set_key("act", "return", act)
               set_key("esc", "escape", esc)
+
+              local speed = 18 * dt
+              for k, active in pairs({ l = l, r = r, d = d, j = j, act = act, esc = esc }) do
+                  local target = active and 1.0 or 0.0
+                  t.anim[k] = t.anim[k] + (target - t.anim[k]) * math.min(1, speed)
+              end
           end
 
-          local function draw_pro_button(cx, cy, r, active, base_col, icon_type)
-              local alpha = active and 0.88 or 0.42
-              local scale = active and 0.94 or 1.0
+          local function draw_pro_button(cx, cy, r, press_amt, base_col, icon_type)
+              local active = press_amt > 0.15
+              local alpha = 0.42 + press_amt * 0.52
+              local scale = 1.0 - press_amt * 0.12
               local rr = r * scale
+              local y_off = press_amt * 4
 
-              love.graphics.setColor(0, 0, 0, active and 0.55 or 0.30)
-              love.graphics.circle("fill", cx, cy + 5, rr + 3)
+              love.graphics.setColor(0, 0, 0, 0.32 + press_amt * 0.25)
+              love.graphics.circle("fill", cx, cy + 5 - y_off * 0.5, rr + 3)
 
               love.graphics.setColor(0.08, 0.10, 0.14, alpha)
-              love.graphics.circle("fill", cx, cy, rr)
+              love.graphics.circle("fill", cx, cy + y_off, rr)
 
-              love.graphics.setColor(base_col[1], base_col[2], base_col[3], active and 0.55 or 0.22)
-              love.graphics.circle("fill", cx, cy, rr * 0.82)
+              love.graphics.setColor(base_col[1], base_col[2], base_col[3], 0.22 + press_amt * 0.55)
+              love.graphics.circle("fill", cx, cy + y_off, rr * 0.82)
 
-              love.graphics.setLineWidth(active and 3.5 or 2.2)
-              love.graphics.setColor(base_col[1], base_col[2], base_col[3], active and 1.0 or 0.72)
-              love.graphics.circle("line", cx, cy, rr)
+              if press_amt > 0.05 then
+                  love.graphics.setLineWidth(3.0)
+                  love.graphics.setColor(base_col[1], base_col[2], base_col[3], press_amt * 0.65)
+                  love.graphics.circle("line", cx, cy + y_off, rr + 4 + press_amt * 4)
+              end
+
+              love.graphics.setLineWidth(active and 3.8 or 2.2)
+              love.graphics.setColor(base_col[1], base_col[2], base_col[3], 0.72 + press_amt * 0.28)
+              love.graphics.circle("line", cx, cy + y_off, rr)
 
               love.graphics.setLineWidth(1.2)
-              love.graphics.setColor(1, 1, 1, active and 0.45 or 0.18)
-              love.graphics.circle("line", cx, cy, rr * 0.84)
+              love.graphics.setColor(1, 1, 1, 0.18 + press_amt * 0.45)
+              love.graphics.circle("line", cx, cy + y_off, rr * 0.84)
 
-              love.graphics.setColor(1, 1, 1, active and 1.0 or 0.88)
+              love.graphics.setColor(1, 1, 1, 0.88 + press_amt * 0.12)
               local s = rr * 0.36
+              local icy = cy + y_off
               if icon_type == "left" then
-                  love.graphics.polygon("fill", cx - s, cy, cx + s*0.5, cy - s*0.85, cx + s*0.5, cy + s*0.85)
+                  love.graphics.polygon("fill", cx - s, icy, cx + s*0.5, icy - s*0.85, cx + s*0.5, icy + s*0.85)
               elseif icon_type == "right" then
-                  love.graphics.polygon("fill", cx + s, cy, cx - s*0.5, cy - s*0.85, cx - s*0.5, cy + s*0.85)
+                  love.graphics.polygon("fill", cx + s, icy, cx - s*0.5, icy - s*0.85, cx - s*0.5, icy + s*0.85)
               elseif icon_type == "down" then
-                  love.graphics.polygon("fill", cx, cy + s*0.85, cx - s*0.8, cy - s*0.45, cx + s*0.8, cy - s*0.45)
+                  love.graphics.polygon("fill", cx, icy + s*0.85, cx - s*0.8, icy - s*0.45, cx + s*0.8, icy - s*0.45)
               elseif icon_type == "jump" then
-                  love.graphics.polygon("fill", cx, cy - s*0.95, cx - s*0.8, cy + s*0.2, cx + s*0.8, cy + s*0.2)
-                  love.graphics.rectangle("fill", cx - s*0.35, cy + s*0.2, s*0.7, s*0.65, 3, 3)
+                  love.graphics.polygon("fill", cx, icy - s*0.95, cx - s*0.8, icy + s*0.2, cx + s*0.8, icy + s*0.2)
+                  love.graphics.rectangle("fill", cx - s*0.35, icy + s*0.2, s*0.7, s*0.65, 3, 3)
               elseif icon_type == "ok" then
                   love.graphics.setLineWidth(3.2)
-                  love.graphics.line(cx - s*0.65, cy + s*0.05, cx - s*0.15, cy + s*0.6, cx + s*0.75, cy - s*0.55)
+                  love.graphics.line(cx - s*0.65, icy + s*0.05, cx - s*0.15, icy + s*0.6, cx + s*0.75, icy - s*0.55)
               elseif icon_type == "pause" then
                   local bw, bh = s * 0.32, s * 1.15
-                  love.graphics.rectangle("fill", cx - s*0.55, cy - bh*0.5, bw, bh, 2, 2)
-                  love.graphics.rectangle("fill", cx + s*0.23, cy - bh*0.5, bw, bh, 2, 2)
+                  love.graphics.rectangle("fill", cx - s*0.55, icy - bh*0.5, bw, bh, 2, 2)
+                  love.graphics.rectangle("fill", cx + s*0.23, icy - bh*0.5, bw, bh, 2, 2)
               end
               love.graphics.setLineWidth(1)
           end
@@ -1020,14 +1079,14 @@ jobs:
               love.graphics.push("all")
               love.graphics.setBlendMode("alpha", "alphamultiply")
 
-              draw_pro_button(w * 0.085, h * 0.78, h * 0.075, t.l, {0.25, 0.78, 1.0}, "left")
-              draw_pro_button(w * 0.225, h * 0.78, h * 0.075, t.r, {0.25, 0.78, 1.0}, "right")
-              draw_pro_button(w * 0.155, h * 0.89, h * 0.058, t.d, {0.55, 0.70, 0.90}, "down")
+              draw_pro_button(w * 0.085, h * 0.78, h * 0.075, t.anim.l, {0.25, 0.78, 1.0}, "left")
+              draw_pro_button(w * 0.225, h * 0.78, h * 0.075, t.anim.r, {0.25, 0.78, 1.0}, "right")
+              draw_pro_button(w * 0.155, h * 0.89, h * 0.058, t.anim.d, {0.55, 0.70, 0.90}, "down")
 
-              draw_pro_button(w * 0.885, h * 0.78, h * 0.105, t.j, {0.20, 0.95, 0.48}, "jump")
-              draw_pro_button(w * 0.765, h * 0.85, h * 0.075, t.act, {1.0, 0.78, 0.15}, "ok")
+              draw_pro_button(w * 0.885, h * 0.78, h * 0.105, t.anim.j, {0.20, 0.95, 0.48}, "jump")
+              draw_pro_button(w * 0.765, h * 0.85, h * 0.075, t.anim.act, {1.0, 0.78, 0.15}, "ok")
 
-              draw_pro_button(w * 0.945, h * 0.085, h * 0.045, t.esc, {0.95, 0.32, 0.35}, "pause")
+              draw_pro_button(w * 0.945, h * 0.085, h * 0.045, t.anim.esc, {0.95, 0.32, 0.35}, "pause")
 
               love.graphics.pop()
           end
@@ -1048,7 +1107,7 @@ jobs:
 
           _G.__MOD_TICK_FN = function()
               upd_ticks = upd_ticks + 1
-              tc.update()
+              tc.update(0.016)
           end
 
           _G.__FORCE_OVERLAY = function()
@@ -1087,10 +1146,25 @@ jobs:
               end
           end
 
+          function love.touchpressed(id, x, y, dx, dy, pressure)
+              tc.on_touch_down(id, x, y)
+              if _G.__GAME_TOUCHPRESSED then pcall(_G.__GAME_TOUCHPRESSED, id, x, y, dx, dy, pressure) end
+          end
+
+          function love.touchmoved(id, x, y, dx, dy, pressure)
+              tc.on_touch_move(id, x, y)
+              if _G.__GAME_TOUCHMOVED then pcall(_G.__GAME_TOUCHMOVED, id, x, y, dx, dy, pressure) end
+          end
+
+          function love.touchreleased(id, x, y, dx, dy, pressure)
+              tc.on_touch_up(id)
+              if _G.__GAME_TOUCHRELEASED then pcall(_G.__GAME_TOUCHRELEASED, id, x, y, dx, dy, pressure) end
+          end
+
           function love.update(dt)
               upd_ticks = upd_ticks + 1
               if err_txt then return end
-              tc.update()
+              tc.update(dt)
 
               if boot_stage < 3 then
                   boot_stage = boot_stage + 1
@@ -1132,8 +1206,11 @@ jobs:
                   _G.__GAME_LOAD = captured.load
                   _G.__GAME_UPDATE = captured.update
                   _G.__GAME_DRAW = captured.draw
+                  _G.__GAME_TOUCHPRESSED = captured.touchpressed
+                  _G.__GAME_TOUCHMOVED = captured.touchmoved
+                  _G.__GAME_TOUCHRELEASED = captured.touchreleased
                   for k, v in pairs(captured) do
-                      if k ~= "run" and k ~= "load" and k ~= "update" and k ~= "draw" then
+                      if k ~= "run" and k ~= "load" and k ~= "update" and k ~= "draw" and k ~= "touchpressed" and k ~= "touchmoved" and k ~= "touchreleased" then
                           love[k] = v
                       end
                   end
