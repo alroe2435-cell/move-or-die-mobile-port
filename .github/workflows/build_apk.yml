@@ -1059,26 +1059,50 @@ jobs:
                   orig_main_attempted = true
                   boot_stage = 4
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
+
+                  local saved_run = love.run
+                  local saved_load = love.load
+                  local saved_update = love.update
+                  local saved_draw = love.draw
+                  love.run = nil
+                  love.load = nil
+                  love.update = nil
+                  love.draw = nil
+
                   local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
                   if not ok then
                       if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("orig_main err: " .. tostring(e)) end
                   end
 
+                  if type(love.run) == "function" then _G.__GAME_RUN = love.run end
+                  if type(love.load) == "function" then _G.__GAME_LOAD = love.load end
+                  if type(love.update) == "function" then _G.__GAME_UPDATE = love.update end
+                  if type(love.draw) == "function" then _G.__GAME_DRAW = love.draw end
+
+                  love.run = saved_run
+                  love.load = saved_load
+                  love.update = saved_update
+                  love.draw = saved_draw
+
                   if type(_G.__GAME_RUN) == "function" then
                       boot_stage = 5
                       if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Starting Game Custom Run Loop...") end
-                      local ok_r, err_r = xpcall(_G.__GAME_RUN, debug.traceback)
+                      _G.__MOD_IN_LOAD = true
+                      local ok_r, res_r = xpcall(_G.__GAME_RUN, debug.traceback)
+                      _G.__MOD_IN_LOAD = false
                       if not ok_r and _G.__MOD_WARN_FN then
-                          _G.__MOD_WARN_FN("game.run err: " .. tostring(err_r))
+                          _G.__MOD_WARN_FN("game.run err: " .. tostring(res_r))
+                      elseif type(res_r) == "function" then
+                          _G.__GAME_STEP_FN = res_r
                       end
                       return
                   end
 
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Entering game love.load...") end
                   _G.__MOD_IN_LOAD = true
-                  if love.load and not load_done then
+                  if _G.__GAME_LOAD and not load_done then
                       load_done = true
-                      local ok2, e2 = xpcall(function() love.load(arg or {}) end, debug.traceback)
+                      local ok2, e2 = xpcall(function() _G.__GAME_LOAD(arg or {}) end, debug.traceback)
                       _G.__MOD_IN_LOAD = false
                       if not ok2 then
                           if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("love.load err: " .. tostring(e2)) end
@@ -1087,6 +1111,12 @@ jobs:
                   _G.__MOD_IN_LOAD = false
                   boot_stage = 5
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Ready!") end
+                  return
+              end
+
+              if _G.__GAME_STEP_FN then
+                  local o, er = xpcall(_G.__GAME_STEP_FN, debug.traceback)
+                  if not o and _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("step err: " .. tostring(er)) end
                   return
               end
 
@@ -1132,31 +1162,6 @@ jobs:
               end
               _G.__FORCE_OVERLAY()
           end
-
-          local mt = {
-              __newindex = function(t, k, v)
-                  if k == "update" and boot_stage >= 3 then
-                      _G.__GAME_UPDATE = v
-                      return
-                  elseif k == "draw" and boot_stage >= 3 then
-                      _G.__GAME_DRAW = v
-                      return
-                  elseif k == "run" and boot_stage >= 3 then
-                      _G.__GAME_RUN = v
-                      return
-                  elseif k == "load" and boot_stage >= 3 then
-                      local orig_l = v
-                      rawset(t, "load", function(...)
-                          if load_done then return end
-                          load_done = true
-                          return orig_l(...)
-                      end)
-                      return
-                  end
-                  rawset(t, k, v)
-              end
-          }
-          setmetatable(love, mt)
           EOF
 
           find love-android -path "*mipmap-anydpi*" -delete || true
