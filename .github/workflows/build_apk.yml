@@ -61,7 +61,7 @@ jobs:
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
 
-          python3 -c '
+          cat << 'EOF' > patch_dec.py
           import glob, ast, re
           for bpath in glob.glob("dec_py/**/*.py", recursive=True):
               src = open(bpath, encoding="utf-8").read()
@@ -79,12 +79,13 @@ jobs:
                       else:
                           new_lines.append(line)
                   src = "\n".join(new_lines)
-              src = re.sub(r"(\w+)\.opcode\b", r"(getattr(\1, \"opcode\", -1))", src)
+              src = re.sub(r"(\w+)\.opcode\b", r"(getattr(\1, 'opcode', -1))", src)
               if src != orig:
                   ast.parse(src)
                   open(bpath, "w", encoding="utf-8").write(src)
                   print("Successfully patched:", bpath)
-          '
+          EOF
+          python3 patch_dec.py
 
           cat << 'EOF' > convert_bc.py
           import os, re, subprocess, glob
@@ -1416,7 +1417,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt ast_tb.txt
+          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 patch_dec.py convert_bc.py dry_run_full.lua conv_stats.txt ast_tb.txt
       - name: Build Fast-Loading Universal APK (Unlimited FPS)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
