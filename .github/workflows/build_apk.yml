@@ -375,7 +375,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Custom love.run Bridge & Official Pro Touch UI
+      - name: Inject Android Window Fix, Direct love.run & Diagnostic HUD
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -1013,6 +1013,7 @@ jobs:
           local orig_main_attempted = false
           local upd_ticks = 0
           local load_done = false
+          local game_funcs = {}
 
           _G.__MOD_TICK_FN = function()
               upd_ticks = upd_ticks + 1
@@ -1027,24 +1028,20 @@ jobs:
               love.graphics.setStencilTest()
               love.graphics.origin()
               tc.draw()
-              local has_warn = (_G.__MOD_WARN and _G.__MOD_WARN ~= "")
-              if frame_count < 900 or has_warn then
-                  love.graphics.push("all")
-                  love.graphics.setBlendMode("alpha", "alphamultiply")
-                  local w, h = love.graphics.getDimensions()
-                  local box_w = math.min(w - 140, 1100)
-                  local box_h = has_warn and 64 or 38
-                  love.graphics.setColor(0.04, 0.07, 0.11, 0.85)
-                  love.graphics.rectangle("fill", 16, 14, box_w, box_h, 8, 8)
-                  love.graphics.setColor(0.25, 0.95, 0.55, 1)
-                  love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | %s",
-                      frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(_G.__MOD_STEP)), 28, 22)
-                  if has_warn then
-                      love.graphics.setColor(1.0, 0.88, 0.25, 1)
-                      love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 44)
-                  end
-                  love.graphics.pop()
-              end
+              love.graphics.push("all")
+              love.graphics.setBlendMode("alpha", "alphamultiply")
+              local w, h = love.graphics.getDimensions()
+              local box_w = math.min(w - 140, 1250)
+              love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
+              love.graphics.rectangle("fill", 16, 14, box_w, 86, 8, 8)
+              love.graphics.setColor(0.25, 0.95, 0.55, 1)
+              love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | %s",
+                  frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(_G.__MOD_STEP)), 28, 22)
+              love.graphics.setColor(0.45, 0.85, 1.0, 1)
+              love.graphics.print("Funcs: " .. (#game_funcs > 0 and table.concat(game_funcs, ",") or "none"), 28, 44)
+              love.graphics.setColor(1.0, 0.88, 0.25, 1)
+              love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 66)
+              love.graphics.pop()
           end
 
           function love.errorhandler(m)
@@ -1074,33 +1071,45 @@ jobs:
                   boot_stage = 4
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
 
-                  local saved_run = love.run
-                  local saved_load = love.load
-                  local saved_update = love.update
-                  local saved_draw = love.draw
-                  love.run = nil
-                  love.load = nil
-                  love.update = nil
-                  love.draw = nil
+                  local saved = {}
+                  for k, v in pairs(love) do
+                      if type(v) == "function" then
+                          saved[k] = v
+                          love[k] = nil
+                      end
+                  end
 
                   local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
                   if not ok then
                       if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("orig_main err: " .. tostring(e)) end
                   end
 
-                  if type(love.run) == "function" then _G.__GAME_RUN = love.run end
-                  if type(love.load) == "function" then _G.__GAME_LOAD = love.load end
-                  if type(love.update) == "function" then _G.__GAME_UPDATE = love.update end
-                  if type(love.draw) == "function" then _G.__GAME_DRAW = love.draw end
+                  local captured = {}
+                  for k, v in pairs(love) do
+                      if type(v) == "function" then
+                          captured[k] = v
+                          table.insert(game_funcs, k)
+                      end
+                  end
+                  table.sort(game_funcs)
 
-                  love.run = saved_run
-                  love.load = saved_load
-                  love.update = saved_update
-                  love.draw = saved_draw
+                  for k, v in pairs(saved) do
+                      love[k] = v
+                  end
+
+                  _G.__GAME_RUN = captured.run
+                  _G.__GAME_LOAD = captured.load
+                  _G.__GAME_UPDATE = captured.update
+                  _G.__GAME_DRAW = captured.draw
+                  for k, v in pairs(captured) do
+                      if k ~= "run" and k ~= "load" and k ~= "update" and k ~= "draw" then
+                          love[k] = v
+                      end
+                  end
 
                   if type(_G.__GAME_RUN) == "function" then
                       boot_stage = 5
-                      if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Starting Game Custom Run Loop...") end
+                      if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Running captured love.run...") end
                       _G.__MOD_IN_LOAD = true
                       local ok_r, res_r = xpcall(_G.__GAME_RUN, debug.traceback)
                       _G.__MOD_IN_LOAD = false
