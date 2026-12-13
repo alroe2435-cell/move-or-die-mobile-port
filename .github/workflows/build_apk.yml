@@ -66,17 +66,24 @@ jobs:
           for bpath in glob.glob("dec_py/**/*.py", recursive=True):
               src = open(bpath, encoding="utf-8").read()
               orig = src
-              if "builder.py" in bpath:
-                  src = src.replace("last = instructions[-1]", "if len(instructions) == 0: return None, 0\n\tlast = instructions[-1]")
-                  src = src.replace("block.warp, shift = _build_warp(", "res_w = _build_warp(")
-                  src = src.replace("_build_warp(state, block.last_address, warp)", "_build_warp(state, block.last_address, warp)\n\t\t\tif res_w is None: continue\n\t\t\tblock.warp, shift = res_w")
+              if bpath.endswith("builder.py"):
+                  lines = src.splitlines()
+                  new_lines = []
+                  for line in lines:
+                      m = re.match(r"^(\s*)last = instructions\[-1\]\s*$", line)
+                      if m:
+                          ind = m.group(1)
+                          new_lines.append(f"{ind}if len(instructions) == 0:")
+                          new_lines.append(f"{ind}    return warp, 0")
+                          new_lines.append(line)
+                      else:
+                          new_lines.append(line)
+                  src = "\n".join(new_lines)
               src = re.sub(r"(\w+)\.opcode\b", r"(getattr(\1, \"opcode\", -1))", src)
               if src != orig:
-                  try:
-                      ast.parse(src)
-                      open(bpath, "w", encoding="utf-8").write(src)
-                  except Exception as e:
-                      print("Patch skip:", bpath, e)
+                  ast.parse(src)
+                  open(bpath, "w", encoding="utf-8").write(src)
+                  print("Successfully patched:", bpath)
           '
 
           cat << 'EOF' > convert_bc.py
