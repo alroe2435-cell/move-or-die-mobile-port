@@ -35,230 +35,142 @@ jobs:
           unzip -q templates.tpz -d templates_tmp
           mv templates_tmp/templates/* "$TDIR/"
           rm -rf godot.zip templates.tpz godot_bin templates_tmp
-      - name: Download Release Fun Assets & Extract Every Validated Asset Layer
+      - name: Extract Assets & Build Manifest
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
         run: |
           mkdir -p project/media/audio project/media/bodies project/media/faces project/media/maps project/media/ui project/media/props project/media/fonts project/scripts download raw_assets
           gh release download Fun -R "$REPO_NAME" -D download || true
-          if [ -f download/assets.zip ]; then
-            unzip -qn download/assets.zip -d raw_assets || true
-          fi
+          [ -f download/assets.zip ] && unzip -qn download/assets.zip -d raw_assets || true
 
           cat << 'EOF' > organize_assets.py
           import os, re, json, shutil
           from PIL import Image
 
           manifest = {
-              "logo": "",
-              "menu_bg": "",
-              "online_tex": "",
-              "ready_tex": "",
-              "btn_tex": "",
-              "panel_tex": "",
-              "explosion_tex": "",
-              "bomb_tex": "",
-              "crown_tex": "",
-              "bodies": [],
-              "faces": {"idle": [], "happy": [], "scared": [], "dead": []},
-              "maps": [],
-              "props": [],
-              "announcer_packs": {},
-              "music": [],
-              "sfx": [],
-              "fonts": []
+              "logo": "", "menu_bg": "", "online_tex": "", "ready_tex": "",
+              "btn_tex": "", "panel_tex": "", "explosion_tex": "", "bomb_tex": "", "crown_tex": "",
+              "bodies": [], "faces": {"idle": [], "happy": [], "scared": [], "dead": []},
+              "maps": [], "announcer_packs": {}, "music": [], "sfx": [], "fonts": []
           }
 
           def clean_label(name):
-              base = os.path.splitext(os.path.basename(name))[0]
-              base = re.sub(r"^(char|character|skin|player|avatar|body|face|eyes|mouth|map|level|arena|stage|bg|mode)[_\-\s]*", "", base, flags=re.I)
-              base = re.sub(r"[_\-\s]*(idle|walk|run|jump|happy|scared|dead|sheet|sprite|preview|icon|full|body|1|01)$", "", base, flags=re.I)
-              base = base.replace("_", " ").replace("-", " ").strip()
-              return base.title() if base else "Fighter"
+              b = os.path.splitext(os.path.basename(name))[0]
+              b = re.sub(r"^(char|character|skin|player|avatar|body|face|eyes|mouth|map|level|arena|stage|bg|mode)[_\-\s]*", "", b, flags=re.I)
+              b = re.sub(r"[_\-\s]*(idle|walk|run|jump|happy|scared|dead|sheet|sprite|preview|icon|full|body|1|01)$", "", b, flags=re.I)
+              return b.replace("_", " ").replace("-", " ").strip().title() or "Fighter"
 
-          def slice_clean_frame(im):
+          def slice_frame(im):
               im = im.convert("RGBA")
               w, h = im.size
               if w < 12 or h < 12:
                   return None
-              cell_w, cell_h = w, h
+              cw, ch = w, h
               if w >= h * 1.75:
-                  cols = max(2, round(w / float(h)))
-                  cell_w = max(12, w // cols)
+                  cw = max(12, w // max(2, round(w / float(h))))
               elif w >= 256 and h >= 256 and abs(w - h) <= 24:
-                  cell_w = w // 2
-                  cell_h = h // 2
-              frame = im.crop((0, 0, min(w, cell_w), min(h, cell_h)))
-              bbox = frame.getbbox()
-              if bbox is None:
-                  bbox = im.getbbox()
-                  if bbox is None:
-                      return None
-                  frame = im.crop(bbox)
-              else:
-                  frame = frame.crop(bbox)
-              if frame.width < 10 or frame.height < 10:
+                  cw, ch = w // 2, h // 2
+              fr = im.crop((0, 0, min(w, cw), min(h, ch)))
+              bb = fr.getbbox() or im.getbbox()
+              if not bb:
                   return None
-              return frame
+              fr = (fr if fr.getbbox() else im).crop(bb)
+              return fr if (fr.width >= 10 and fr.height >= 10) else None
 
-          body_idx = 0
-          face_idx = 0
-          map_idx = 0
-          prop_idx = 0
-          best_logo_area = 0
-          best_bg_area = 0
-          skipped = 0
+          b_i = f_i = m_i = 0
+          best_logo = best_bg = 0
+          prio_keys = ("vamp", "dracula", "chicken", "hen", "rooster", "frank", "cynic", "blonde", "pilot", "cupcake", "skull", "brain", "zombi", "joe", "kiki", "ninja", "robot", "alien", "cat", "dog", "shark", "dino")
 
-          priority_names = ("vamp", "dracula", "chicken", "hen", "rooster", "frank", "cynic", "blonde", "pilot", "cupcake", "skull", "brain", "zombi", "joe", "kiki", "ninja", "robot", "alien", "cat", "dog", "shark", "dino")
-
-          for root, dirs, files in sorted(os.walk("raw_assets")):
+          for root, _, files in sorted(os.walk("raw_assets")):
               for f in sorted(files):
                   src = os.path.join(root, f)
                   rel = os.path.relpath(src, "raw_assets").replace("\\", "/")
                   low = rel.lower()
                   if "encr" in low:
-                      skipped += 1
                       continue
+                  safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", rel)
 
-                  safe_name = re.sub(r"[^A-Za-z0-9_.\-]", "_", rel)
-
-                  # 1. Audio & Announcer Packs (Lib_Sound_Announcer_ProZD_..., Default, etc.)
                   if low.endswith((".ogg", ".wav", ".mp3")):
                       try:
-                          with open(src, "rb") as fp:
-                              hdr = fp.read(4)
+                          hdr = open(src, "rb").read(4)
                           if hdr in (b"OggS", b"RIFF") or hdr.startswith(b"ID3") or (len(hdr) >= 2 and hdr[0] == 0xFF and (hdr[1] & 0xE0) == 0xE0):
-                              dst = os.path.join("project/media/audio", safe_name)
-                              shutil.copy2(src, dst)
-                              res_path = "res://media/audio/" + safe_name
-                              parts = [p for p in rel.split("/") if p]
+                              shutil.copy2(src, os.path.join("project/media/audio", safe))
+                              rp = "res://media/audio/" + safe
                               if any(k in low for k in ("announcer", "voice", "narrator", "commentator", "vox", "speech")):
-                                  pack_name = "Default"
-                                  for i, p in enumerate(parts):
-                                      if any(k in p.lower() for k in ("announcer", "voice", "narrator", "vox")) and i + 1 < len(parts) - 1:
-                                          pack_name = clean_label(parts[i + 1])
-                                          break
-                                  if pack_name == "Default":
-                                      m_pk = re.search(r"(?:announcer|voice|vox)[_\-]([a-z0-9]+)", low)
-                                      if m_pk and m_pk.group(1) not in ("sfx", "sound", "audio", "ogg", "wav", "mp3", "mode", "win", "start", "round"):
-                                          pack_name = m_pk.group(1).title()
-                                  manifest["announcer_packs"].setdefault(pack_name, []).append(res_path)
+                                  pk = "Default"
+                                  m_pk = re.search(r"(?:announcer|voice|vox)[_\-]([a-z0-9]+)", low)
+                                  if m_pk and m_pk.group(1) not in ("sfx", "sound", "audio", "ogg", "wav", "mp3", "mode", "win", "start", "round"):
+                                      pk = m_pk.group(1).title()
+                                  manifest["announcer_packs"].setdefault(pk, []).append(rp)
                               elif any(k in low for k in ("music", "song", "theme", "loop", "menu", "bgm", "track")):
-                                  manifest["music"].append(res_path)
+                                  manifest["music"].append(rp)
                               else:
-                                  manifest["sfx"].append(res_path)
-                          else:
-                              skipped += 1
+                                  manifest["sfx"].append(rp)
                       except Exception:
-                          skipped += 1
-
-                  # 2. Fonts
+                          pass
                   elif low.endswith((".ttf", ".otf")):
                       try:
-                          with open(src, "rb") as fp:
-                              hdr = fp.read(4)
-                          if hdr in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
-                              dst = os.path.join("project/media/fonts", safe_name)
-                              shutil.copy2(src, dst)
-                              manifest["fonts"].append("res://media/fonts/" + safe_name)
-                          else:
-                              skipped += 1
+                          if open(src, "rb").read(4) in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
+                              shutil.copy2(src, os.path.join("project/media/fonts", safe))
+                              manifest["fonts"].append("res://media/fonts/" + safe)
                       except Exception:
-                          skipped += 1
-
-                  # 3. Images: Bodies, Face Expressions, ALL Levels/Maps, Explosion Gamemode Circle, Props, UI
+                          pass
                   elif low.endswith((".png", ".jpg", ".jpeg", ".webp")):
                       try:
-                          with Image.open(src) as test_im:
-                              test_im.verify()
+                          with Image.open(src) as ti:
+                              ti.verify()
                           im = Image.open(src).convert("RGBA")
                           w, h = im.size
                           area = w * h
-
                           if any(k in low for k in ("mask", "shadow", "lut", "noise")):
                               continue
-
-                          # Explosion circle/orb for Explosion Gamemode
                           if any(k in low for k in ("explod", "explosion", "blast", "boom", "nuke", "shockwave")):
-                              fr = slice_clean_frame(im)
+                              fr = slice_frame(im)
                               if fr and (not manifest["explosion_tex"] or area > 4000):
                                   fr.save("project/media/props/explosion.png", "PNG")
                                   manifest["explosion_tex"] = "res://media/props/explosion.png"
-                              continue
-                          if "bomb" in low and not any(k in low for k in ("bg", "map", "mode", "level")):
-                              fr = slice_clean_frame(im)
+                          elif "bomb" in low and not any(k in low for k in ("bg", "map", "mode", "level")):
+                              fr = slice_frame(im)
                               if fr and not manifest["bomb_tex"]:
                                   fr.save("project/media/props/bomb.png", "PNG")
                                   manifest["bomb_tex"] = "res://media/props/bomb.png"
-                              continue
-                          if ("crown" in low or "hat" in low) and not any(k in low for k in ("bg", "map", "mode", "level")):
-                              fr = slice_clean_frame(im)
+                          elif ("crown" in low or "hat" in low) and not any(k in low for k in ("bg", "map", "mode", "level")):
+                              fr = slice_frame(im)
                               if fr and not manifest["crown_tex"]:
                                   fr.save("project/media/props/crown.png", "PNG")
                                   manifest["crown_tex"] = "res://media/props/crown.png"
-                              continue
-
-                          # Logo
-                          if any(k in low for k in ("logo", "title", "moveordie")) and w >= 160 and w > h * 1.15:
-                              if area > best_logo_area:
-                                  best_logo_area = area
-                                  im.save("project/media/ui/game_logo.png", "PNG")
-                                  manifest["logo"] = "res://media/ui/game_logo.png"
-                              continue
-
-                          # Face Expressions (eyes / mouths / expressions)
-                          if any(k in low for k in ("face", "eye", "eyes", "mouth", "expr", "emote", "blink", "wink")):
-                              fr = slice_clean_frame(im)
-                              if fr and face_idx < 48:
-                                  out_fn = f"face_{face_idx:02d}.png"
-                                  fr.save(os.path.join("project/media/faces", out_fn), "PNG")
-                                  rpath = "res://media/faces/" + out_fn
-                                  if any(k in low for k in ("dead", "die", "hurt", "pain", "ko", "sad")):
-                                      manifest["faces"]["dead"].append(rpath)
-                                  elif any(k in low for k in ("scare", "panic", "shock", "fear", "sweat", "low")):
-                                      manifest["faces"]["scared"].append(rpath)
-                                  elif any(k in low for k in ("happy", "win", "joy", "smile", "grin")):
-                                      manifest["faces"]["happy"].append(rpath)
-                                  else:
-                                      manifest["faces"]["idle"].append(rpath)
-                                  face_idx += 1
-                              continue
-
-                          # Character Bodies (Vampire, Chicken, Roster)
-                          is_char_dir = any(k in low for k in ("char", "skin", "avatar", "player", "fighter") + priority_names)
-                          if is_char_dir and not any(k in low for k in ("ui", "hud", "menu", "bg", "background", "map", "level", "stage", "button", "banner")):
-                              fr = slice_clean_frame(im)
-                              if fr and body_idx < 60:
-                                  out_fn = f"body_{body_idx:02d}.png"
-                                  fr.save(os.path.join("project/media/bodies", out_fn), "PNG")
-                                  prio = 0 if any(pk in low for pk in priority_names) else 1
-                                  manifest["bodies"].append({
-                                      "name": clean_label(f),
-                                      "path": "res://media/bodies/" + out_fn,
-                                      "prio": prio
-                                  })
-                                  body_idx += 1
-                              continue
-
-                          # ALL Real Levels / Maps / Stages / Arenas (no low cap so every level is included!)
-                          if (any(k in low for k in ("map", "level", "arena", "stage", "world", "tile", "platform", "bg", "background", "mode")) and w >= 320 and h >= 180):
-                              out_fn = f"map_{map_idx:03d}.png"
-                              im.save(os.path.join("project/media/maps", out_fn), "PNG")
-                              rpath = "res://media/maps/" + out_fn
-                              if "menu" in low and area > best_bg_area:
-                                  best_bg_area = area
-                                  manifest["menu_bg"] = rpath
-                              elif map_idx < 120:
-                                  manifest["maps"].append({
-                                      "name": clean_label(f),
-                                      "path": rpath
-                                  })
-                                  map_idx += 1
-                              continue
-
-                          # Lobby / Online / Ready / Button UI Sprites
-                          if "online" in low and not manifest["online_tex"] and w >= 48:
+                          elif any(k in low for k in ("logo", "title", "moveordie")) and w >= 160 and w > h * 1.15 and area > best_logo:
+                              best_logo = area
+                              im.save("project/media/ui/game_logo.png", "PNG")
+                              manifest["logo"] = "res://media/ui/game_logo.png"
+                          elif any(k in low for k in ("face", "eye", "eyes", "mouth", "expr", "emote", "blink", "wink")):
+                              fr = slice_frame(im)
+                              if fr and f_i < 48:
+                                  fn = f"face_{f_i:02d}.png"
+                                  fr.save(os.path.join("project/media/faces", fn), "PNG")
+                                  rp = "res://media/faces/" + fn
+                                  grp = "dead" if any(k in low for k in ("dead", "die", "hurt", "pain", "ko", "sad")) else ("scared" if any(k in low for k in ("scare", "panic", "shock", "fear", "sweat")) else ("happy" if any(k in low for k in ("happy", "win", "joy", "smile")) else "idle"))
+                                  manifest["faces"][grp].append(rp)
+                                  f_i += 1
+                          elif any(k in low for k in ("char", "skin", "avatar", "player", "fighter") + prio_keys) and not any(k in low for k in ("ui", "hud", "menu", "bg", "background", "map", "level", "stage", "button", "banner")):
+                              fr = slice_frame(im)
+                              if fr and b_i < 60:
+                                  fn = f"body_{b_i:02d}.png"
+                                  fr.save(os.path.join("project/media/bodies", fn), "PNG")
+                                  manifest["bodies"].append({"name": clean_label(f), "path": "res://media/bodies/" + fn, "prio": 0 if any(pk in low for pk in prio_keys) else 1})
+                                  b_i += 1
+                          elif any(k in low for k in ("map", "level", "arena", "stage", "world", "tile", "platform", "bg", "background", "mode")) and w >= 320 and h >= 180:
+                              fn = f"map_{m_i:03d}.png"
+                              im.save(os.path.join("project/media/maps", fn), "PNG")
+                              rp = "res://media/maps/" + fn
+                              if "menu" in low and area > best_bg:
+                                  best_bg = area
+                                  manifest["menu_bg"] = rp
+                              elif m_i < 120:
+                                  manifest["maps"].append({"name": clean_label(f), "path": rp})
+                                  m_i += 1
+                          elif "online" in low and not manifest["online_tex"] and w >= 48:
                               im.save("project/media/ui/online_sprite.png", "PNG")
                               manifest["online_tex"] = "res://media/ui/online_sprite.png"
                           elif "ready" in low and not manifest["ready_tex"] and w >= 48:
@@ -270,24 +182,16 @@ jobs:
                           elif any(k in low for k in ("panel", "box", "frame", "card", "window", "lobby")) and w >= 48 and h >= 48 and not manifest["panel_tex"]:
                               im.save("project/media/ui/panel_sprite.png", "PNG")
                               manifest["panel_tex"] = "res://media/ui/panel_sprite.png"
-                          elif prop_idx < 60 and w >= 20 and h >= 20:
-                              out_p = f"prop_{prop_idx:02d}.png"
-                              im.save(os.path.join("project/media/props", out_p), "PNG")
-                              manifest["props"].append("res://media/props/" + out_p)
-                              prop_idx += 1
                       except Exception:
-                          skipped += 1
+                          pass
 
           manifest["bodies"].sort(key=lambda x: (x["prio"], x["name"]))
           if not manifest["menu_bg"] and manifest["maps"]:
               manifest["menu_bg"] = manifest["maps"][0]["path"]
           if not manifest["announcer_packs"]:
               manifest["announcer_packs"]["Default"] = manifest["sfx"][:12]
-
-          with open("project/media/manifest.json", "w", encoding="utf-8") as fp:
-              json.dump(manifest, fp, indent=2)
-
-          print(f"FULL EXTRACTION -> Bodies: {len(manifest['bodies'])}, Faces: {face_idx}, Maps/Levels: {len(manifest['maps'])}, Announcers: {list(manifest['announcer_packs'].keys())}, Music: {len(manifest['music'])}, SFX: {len(manifest['sfx'])}, Skipped: {skipped}")
+          json.dump(manifest, open("project/media/manifest.json", "w", encoding="utf-8"), indent=2)
+          print(f"VERIFIED ASSETS -> Bodies: {len(manifest['bodies'])}, Faces: {f_i}, Maps: {len(manifest['maps'])}, Announcers: {list(manifest['announcer_packs'].keys())}, Audio: {len(manifest['music'])+len(manifest['sfx'])}")
           EOF
           python3 organize_assets.py
 
@@ -304,13 +208,11 @@ jobs:
               bg.save("project/icon.png", "PNG")
           else:
               im = Image.new("RGBA", (512, 512), (24, 30, 54, 255))
-              d = ImageDraw.Draw(im)
-              d.rounded_rectangle([48, 48, 464, 464], radius=84, fill=(46, 184, 255, 255), outline=(255, 255, 255, 255), width=12)
+              ImageDraw.Draw(im).rounded_rectangle([48, 48, 464, 464], radius=84, fill=(46, 184, 255, 255), outline=(255, 255, 255, 255), width=12)
               im.save("project/icon.png", "PNG")
           '
 
           cat << 'EOF' > project/project.godot
-          ; Engine configuration file.
           config_version=5
 
           [application]
@@ -338,9 +240,7 @@ jobs:
 
           cat << 'EOF' > project/main.tscn
           [gd_scene load_steps=2 format=3 uid="uid://modmainscene01"]
-
           [ext_resource type="Script" path="res://scripts/game_manager.gd" id="1_gm"]
-
           [node name="Main" type="Node2D"]
           script = ExtResource("1_gm")
           EOF
@@ -348,84 +248,97 @@ jobs:
           cat << 'EOF' > project/scripts/game_manager.gd
           extends Node2D
 
-          # Screen & State Management
           var W: float = 1280.0
           var H: float = 720.0
-          var state: String = "menu" # menu, lobby, store, mutators, online, settings, playing, podium
+          var state: String = "menu" # menu, lobby, store, boxes, stats, friends, mods, online, settings, playing, podium
+          var is_online_mode: bool = false
           var menu_idx: int = 0
           var store_page: int = 0
           var clickable_rects: Array = []
 
-          # Player Profile & Economy
-          var coins: int = 1500
-          var piggy_coins: int = 150
+          # XP, Levels, Mystery Boxes & Career Stats
+          var coins: int = 600
+          var player_level: int = 1
+          var player_xp: int = 0
+          var xp_to_next: int = 100
+          var mystery_boxes: int = 2
+          var stats_wins: int = 0
+          var stats_losses: int = 0
+          var stats_matches: int = 0
+          var stats_kills: int = 0
+          var piggy_coins: int = 100
           var piggy_goal: int = 300
           var piggy_level: int = 1
-          var wins: int = 0
           var goal_points: int = 50
           var selected_char: int = 0
 
-          # Settings & Announcer Voice Selector (Default = Standard/Regular Announcer)
+          # Friends & Mod Translator
+          var friend_code: String = "MOD-" + str(randi_range(1000, 9999))
+          var friends_list: Array = [
+          	{"name": "Alex_MoD", "status": "In Lobby", "level": 14},
+          	{"name": "VampKing", "status": "Online", "level": 22},
+          	{"name": "ChickenPro", "status": "Playing", "level": 9}
+          ]
+          var translated_mods: Array = []
+
+          # Settings & Announcer
           var sfx_vol: float = 0.90
           var music_vol: float = 0.65
           var bots_count: int = 3
-          var round_duration: float = 20.0
-          var auto_mutators: bool = true
-          var screen_shake: float = 0.0
+          var round_duration: float = 22.0
           var announcer_packs: Dictionary = {}
           var announcer_names: Array = ["Default"]
           var selected_announcer_idx: int = 0
           var voice_sample_idx: int = 0
+          var screen_shake: float = 0.0
 
-          # Game Modes (Including Explosion Gamemode + Falling Blocks + Fizzle Floor + Hat Chase + Bomb Tag + Ghost Scare + Spike Ball + Sugar Rush)
+          # Complete Roster of GameModes (Each mapped to its matching stage background!)
           var game_modes: Array = [
-          	{"id": "explosion", "name": "EXPLOSION", "desc": "Dodge the expanding blast zones & shockwaves!"},
-          	{"id": "falling_blocks", "name": "FALLING BLOCKS", "desc": "Platforms crumble beneath your feet!"},
-          	{"id": "fizzle_floor", "name": "FIZZLE FLOOR", "desc": "Touch any tile and it fizzles away!"},
-          	{"id": "hat_chase", "name": "HAT CHASE", "desc": "Grab & hold the Golden Crown for bonus points!"},
-          	{"id": "bomb_tag", "name": "BOMB TAG", "desc": "Shove rivals to pass the ticking bomb!"},
-          	{"id": "ghost_scare", "name": "GHOST SCARE", "desc": "Dark arena! Keep moving to survive!"},
-          	{"id": "spike_ball", "name": "SPIKE BALL", "desc": "Dodge the giant bouncing spike ball!"},
-          	{"id": "sugar_rush", "name": "SUGAR RUSH", "desc": "Hyper-speed chaos & super high jumps!"}
+          	{"id": "explosion", "name": "EXPLOSION", "key": "explod", "desc": "Dodge expanding blast zones!"},
+          	{"id": "falling_blocks", "name": "FALLING BLOCKS", "key": "fall", "desc": "Platforms crumble beneath you!"},
+          	{"id": "fizzle_floor", "name": "FIZZLE FLOOR", "key": "fizzle", "desc": "Tiles fizzle away on contact!"},
+          	{"id": "hat_chase", "name": "HAT CHASE", "key": "hat", "desc": "Hold the Golden Crown to score!"},
+          	{"id": "bomb_tag", "name": "BOMB TAG", "key": "bomb", "desc": "Pass the ticking bomb!"},
+          	{"id": "ghost_scare", "name": "GHOST SCARE", "key": "ghost", "desc": "Darkness! Keep moving!"},
+          	{"id": "spike_ball", "name": "SPIKE BALL", "key": "spike", "desc": "Dodge the bouncing spike ball!"},
+          	{"id": "sugar_rush", "name": "SUGAR RUSH", "key": "sugar", "desc": "Hyper speed & giant jumps!"},
+          	{"id": "chain_reaction", "name": "CHAIN REACTION", "key": "chain", "desc": "Blasts trigger chain explosions!"},
+          	{"id": "color_craze", "name": "COLOR CRAZE", "key": "color", "desc": "Paint platforms by running!"},
+          	{"id": "speed_run", "name": "SPEED RUN", "key": "speed", "desc": "Reach the top goal beacon!"},
+          	{"id": "loot_grab", "name": "LOOT GRAB", "key": "loot", "desc": "Collect falling gold coins!"}
           ]
           var current_mode: Dictionary = game_modes[0]
+          var active_mutator_names: Array = []
           var round_history: Array = []
           var real_maps: Array = []
-          var current_map_idx: int = 0
           var current_map_tex: Texture2D = null
-          var current_map_name: String = "Classic Arena"
+          var current_map_name: String = "Arena"
 
-          # Mutators (Default = 1-Jump Classic)
+          # Random Mutators Pool (Always rolled randomly each round, never static!)
           var mutators: Array = [
-          	{"id": "double_jump", "name": "Double Jump", "desc": "Jump a second time mid-air!", "active": false, "price": 0, "unlocked": true},
-          	{"id": "low_grav", "name": "Moon Gravity", "desc": "Floaty high jumps across the arena", "active": false, "price": 0, "unlocked": true},
-          	{"id": "super_speed", "name": "Turbo Speed", "desc": "2x movement speed & chaotic shoves", "active": false, "price": 0, "unlocked": true},
-          	{"id": "hot_potato", "name": "Explosive Tag", "desc": "Pass the bomb by colliding with rivals", "active": false, "price": 250, "unlocked": false},
-          	{"id": "floor_lava", "name": "Crumbling Floor", "desc": "Platforms vanish shortly after stepping on them", "active": false, "price": 300, "unlocked": false},
-          	{"id": "swap_places", "name": "Position Swap", "desc": "Players randomly teleport-swap every 5s", "active": false, "price": 350, "unlocked": false},
-          	{"id": "giant_players", "name": "Giant Mode", "desc": "Bigger characters and huge knockback", "active": false, "price": 400, "unlocked": false},
-          	{"id": "reverse_ctrl", "name": "Inverted Controls", "desc": "Left is Right and Right is Left!", "active": false, "price": 450, "unlocked": false}
+          	{"id": "double_jump", "name": "Double Jump", "active": false},
+          	{"id": "low_grav", "name": "Moon Gravity", "active": false},
+          	{"id": "super_speed", "name": "Turbo Speed", "active": false},
+          	{"id": "hot_potato", "name": "Explosive Tag", "active": false},
+          	{"id": "floor_lava", "name": "Crumbling Floor", "active": false},
+          	{"id": "swap_places", "name": "Position Swap", "active": false},
+          	{"id": "giant_players", "name": "Giant Mode", "active": false},
+          	{"id": "reverse_ctrl", "name": "Inverted Controls", "active": false},
+          	{"id": "bouncy_walls", "name": "Super Bounce", "active": false},
+          	{"id": "vampire_drain", "name": "Health Drain 2x", "active": false}
           ]
 
-          # Character Roster & Layered Face Expressions
           var characters: Array = []
           var face_textures: Dictionary = {"idle": [], "happy": [], "scared": [], "dead": []}
-
-          # 4-Player Lobby Slots
-          var slot_colors: Array = [
-          	Color(0.18, 0.78, 1.0),
-          	Color(1.0, 0.82, 0.15),
-          	Color(0.92, 0.24, 0.88),
-          	Color(0.32, 0.92, 0.38)
-          ]
+          var slot_colors: Array = [Color(0.18, 0.78, 1.0), Color(1.0, 0.82, 0.15), Color(0.92, 0.24, 0.88), Color(0.32, 0.92, 0.38)]
           var lobby_slots: Array = [
-          	{"name": "Player 1", "is_bot": false, "char_idx": 0, "level": 12, "ready": true, "score": 0, "anim_score": 0.0},
-          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 1, "level": 8, "ready": true, "score": 0, "anim_score": 0.0},
-          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 2, "level": 33, "ready": true, "score": 0, "anim_score": 0.0},
-          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 3, "level": 20, "ready": true, "score": 0, "anim_score": 0.0}
+          	{"name": "Player 1", "is_bot": false, "char_idx": 0, "ready": true, "score": 0, "anim_score": 0.0},
+          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 1, "ready": true, "score": 0, "anim_score": 0.0},
+          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 2, "ready": true, "score": 0, "anim_score": 0.0},
+          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 3, "ready": true, "score": 0, "anim_score": 0.0}
           ]
 
-          # Multi-touch Virtual Controls State
+          # Multi-Touch Controls
           var active_touches: Dictionary = {}
           var tc_l: bool = false
           var tc_r: bool = false
@@ -438,26 +351,29 @@ jobs:
           var just_esc: bool = false
           var tc_anim: Dictionary = {"l": 0.0, "r": 0.0, "d": 0.0, "j": 0.0, "act": 0.0, "esc": 0.0}
 
-          # Gameplay & Menu Effects Objects
+          # Arena Entities & Sudden Death
           var bg_actors: Array = []
           var bg_confetti: Array = []
           var players: Array = []
           var platforms: Array = []
           var particles: Array = []
           var explosion_zones: Array = []
-          var explosion_spawn_cd: float = 1.6
-          var round_timer: float = 20.0
+          var loot_coins: Array = []
+          var explosion_spawn_cd: float = 1.4
+          var round_timer: float = 22.0
+          var sudden_death: bool = false
+          var sd_wall_x: float = 0.0
           var swap_timer: float = 5.0
           var round_winner_id: int = -1
           var spike_ball: Dictionary = {"x": 640.0, "y": 160.0, "vx": 340.0, "vy": 150.0, "r": 34.0}
           var crown_item: Dictionary = {"x": 640.0, "y": 280.0, "holder": -1, "bob": 0.0}
           var banner_text: String = ""
           var banner_timer: float = 0.0
-          var logo_shout_timer: float = 0.0
-          var net_status: String = "Ready (Tap Host or Join LAN)"
+          var box_reward_text: String = ""
+          var net_status: String = "Ready (Host or Join LAN)"
           var udp_peer: PacketPeerUDP = PacketPeerUDP.new()
 
-          # Extracted Media Assets
+          # Media Streams & Textures
           var music_files: Array = []
           var sfx_files: Array = []
           var logo_tex: Texture2D = null
@@ -484,49 +400,44 @@ jobs:
           	add_child(announcer_player)
           	_load_manifest_and_media()
           	_load_profile()
+          	_scan_translated_mods()
           	_init_bg_actors()
           	_init_bg_confetti()
           	_play_music()
-          	_play_announcer_line()
+          	_play_announcer_line(-1, "welcome")
 
           func _notify(msg: String) -> void:
           	banner_text = msg
-          	banner_timer = 2.8
+          	banner_timer = 3.0
+
+          func _try_load_tex(p: String) -> Texture2D:
+          	if p == "":
+          		return null
+          	var res = load(p)
+          	return res if (res is Texture2D) else null
 
           func _load_manifest_and_media() -> void:
-          	var palette := [
-          		Color(0.22, 0.72, 0.85), Color(0.98, 0.78, 0.18), Color(0.92, 0.25, 0.88), Color(0.35, 0.88, 0.35),
-          		Color(1.0, 0.38, 0.65), Color(0.92, 0.92, 0.95), Color(0.42, 0.86, 0.45), Color(0.48, 0.78, 0.32)
-          	]
-
+          	var palette := [Color(0.22, 0.72, 0.85), Color(0.98, 0.78, 0.18), Color(0.92, 0.25, 0.88), Color(0.35, 0.88, 0.35), Color(1.0, 0.38, 0.65), Color(0.92, 0.92, 0.95)]
           	if FileAccess.file_exists("res://media/manifest.json"):
-          		var txt := FileAccess.get_file_as_string("res://media/manifest.json")
-          		var parsed = JSON.parse_string(txt)
+          		var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://media/manifest.json"))
           		if parsed is Dictionary:
           			var data: Dictionary = parsed
           			music_files = data.get("music", [])
           			sfx_files = data.get("sfx", [])
-
-          			var apacks = data.get("announcer_packs", {})
-          			if apacks is Dictionary and not apacks.is_empty():
-          				announcer_packs = apacks
-          				announcer_names = []
-          				if announcer_packs.has("Default"):
-          					announcer_names.append("Default")
+          			var ap = data.get("announcer_packs", {})
+          			if ap is Dictionary and not ap.is_empty():
+          				announcer_packs = ap
+          				announcer_names = ["Default"] if announcer_packs.has("Default") else []
           				for k in announcer_packs.keys():
           					if str(k) != "Default":
           						announcer_names.append(str(k))
           			else:
           				announcer_packs = {"Default": sfx_files}
-          				announcer_names = ["Default"]
-
-          			var f_list: Array = data.get("fonts", [])
-          			for fp in f_list:
-          				var f_res = load(str(fp))
-          				if f_res is Font:
-          					ui_font = f_res
+          			for fp in data.get("fonts", []):
+          				var fr = load(str(fp))
+          				if fr is Font:
+          					ui_font = fr
           					break
-
           			logo_tex = _try_load_tex(str(data.get("logo", "")))
           			menu_bg_tex = _try_load_tex(str(data.get("menu_bg", "")))
           			online_tex = _try_load_tex(str(data.get("online_tex", "")))
@@ -536,161 +447,163 @@ jobs:
           			explosion_tex = _try_load_tex(str(data.get("explosion_tex", "")))
           			bomb_tex = _try_load_tex(str(data.get("bomb_tex", "")))
           			crown_tex = _try_load_tex(str(data.get("crown_tex", "")))
-
-          			var fdict = data.get("faces", {})
-          			if fdict is Dictionary:
+          			var fd = data.get("faces", {})
+          			if fd is Dictionary:
           				for mood in ["idle", "happy", "scared", "dead"]:
-          					var arr: Array = fdict.get(mood, [])
-          					for fp in arr:
+          					for fp in fd.get(mood, []):
           						var ft = _try_load_tex(str(fp))
           						if ft != null:
           							face_textures[mood].append(ft)
-
-          			var mlist: Array = data.get("maps", [])
-          			for mitem in mlist:
-          				if mitem is Dictionary:
-          					var mt = _try_load_tex(str(mitem.get("path", "")))
+          			for mi in data.get("maps", []):
+          				if mi is Dictionary:
+          					var mt = _try_load_tex(str(mi.get("path", "")))
           					if mt != null:
-          						real_maps.append({"name": str(mitem.get("name", "Arena")), "tex": mt})
-
-          			var blist: Array = data.get("bodies", [])
-          			for i in range(blist.size()):
-          				var item: Dictionary = blist[i]
-          				var btex = _try_load_tex(str(item.get("path", "")))
-          				if btex != null:
-          					characters.append({
-          						"name": str(item.get("name", "Fighter")),
-          						"body": palette[i % palette.size()],
-          						"price": 0 if i < 8 else (200 + (i - 8) * 50),
-          						"unlocked": (i < 8),
-          						"tex": btex
-          					})
-
+          						real_maps.append({"name": str(mi.get("name", "Arena")), "tex": mt})
+          			var bl = data.get("bodies", [])
+          			for i in range(bl.size()):
+          				var it: Dictionary = bl[i]
+          				var bt = _try_load_tex(str(it.get("path", "")))
+          				if bt != null:
+          					characters.append({"name": str(it.get("name", "Fighter")), "body": palette[i % palette.size()], "price": 250 + i * 50, "unlocked": (i < 4), "tex": bt, "mod": false})
           	var defaults := ["Vampire", "Chicken", "Frank", "Cynic", "Blonde", "Test Pilot", "Cupcake", "Skully", "Brains", "Zombi"]
           	while characters.size() < 10:
           		var idx := characters.size()
-          		characters.append({
-          			"name": defaults[idx],
-          			"body": palette[idx % palette.size()],
-          			"price": 0 if idx < 6 else 250,
-          			"unlocked": (idx < 6),
-          			"tex": null
-          		})
+          		characters.append({"name": defaults[idx], "body": palette[idx % palette.size()], "price": 250, "unlocked": (idx < 4), "tex": null, "mod": false})
 
-          	for s in range(4):
-          		lobby_slots[s]["char_idx"] = s % characters.size()
-
-          func _try_load_tex(p: String) -> Texture2D:
-          	if p == "":
-          		return null
-          	var res = load(p)
-          	return res if (res is Texture2D) else null
+          func _scan_translated_mods() -> void:
+          	DirAccess.make_dir_recursive_absolute("user://mods")
+          	translated_mods.clear()
+          	var dir := DirAccess.open("user://mods")
+          	if dir == null:
+          		return
+          	dir.list_dir_begin()
+          	var fn := dir.get_next()
+          	while fn != "":
+          		if not fn.begins_with("."):
+          			var full := "user://mods/" + fn
+          			if fn.to_lower().ends_with(".png"):
+          				var img := Image.load_from_file(full)
+          				if img != null and not img.is_empty():
+          					var tex := ImageTexture.create_from_image(img)
+          					var mname := fn.get_basename().capitalize() + " [MOD]"
+          					characters.append({"name": mname, "body": Color(0.4, 0.9, 1.0), "price": 0, "unlocked": true, "tex": tex, "mod": true})
+          					translated_mods.append("Character Mod: " + mname)
+          			elif fn.to_lower().ends_with(".json") or fn.to_lower().ends_with(".lua"):
+          				var raw := FileAccess.get_file_as_string(full)
+          				var m_title := fn.get_basename().capitalize()
+          				var reg := RegEx.new()
+          				reg.compile('(?:name|title)\\s*[=:]\\s*["\']([^"\']+)["\']')
+          				var res := reg.search(raw)
+          				if res != null:
+          					m_title = res.get_string(1)
+          				mutators.append({"id": "mod_" + fn.get_basename(), "name": m_title + " [MOD]", "active": true})
+          				translated_mods.append("Translated Script Mod: " + m_title)
+          		fn = dir.get_next()
 
           func _save_profile() -> void:
           	var cfg := ConfigFile.new()
-          	cfg.set_value("profile", "coins", coins)
-          	cfg.set_value("profile", "piggy_coins", piggy_coins)
-          	cfg.set_value("profile", "piggy_goal", piggy_goal)
-          	cfg.set_value("profile", "piggy_level", piggy_level)
-          	cfg.set_value("profile", "wins", wins)
-          	cfg.set_value("profile", "selected_char", selected_char)
-          	cfg.set_value("profile", "announcer_idx", selected_announcer_idx)
+          	cfg.set_value("p", "coins", coins)
+          	cfg.set_value("p", "lvl", player_level)
+          	cfg.set_value("p", "xp", player_xp)
+          	cfg.set_value("p", "xpn", xp_to_next)
+          	cfg.set_value("p", "boxes", mystery_boxes)
+          	cfg.set_value("p", "wins", stats_wins)
+          	cfg.set_value("p", "losses", stats_losses)
+          	cfg.set_value("p", "matches", stats_matches)
+          	cfg.set_value("p", "kills", stats_kills)
+          	cfg.set_value("p", "piggy", piggy_coins)
+          	cfg.set_value("p", "pgoal", piggy_goal)
+          	cfg.set_value("p", "plvl", piggy_level)
+          	cfg.set_value("p", "char", selected_char)
+          	cfg.set_value("p", "ann", selected_announcer_idx)
           	for i in range(characters.size()):
-          		cfg.set_value("chars", str(i), characters[i]["unlocked"])
-          	for i in range(mutators.size()):
-          		cfg.set_value("muts", str(i), mutators[i]["unlocked"])
+          		cfg.set_value("c", str(i), characters[i]["unlocked"])
           	cfg.save("user://mod_profile.cfg")
 
           func _load_profile() -> void:
           	var cfg := ConfigFile.new()
           	if cfg.load("user://mod_profile.cfg") != OK:
           		return
-          	coins = cfg.get_value("profile", "coins", coins)
-          	piggy_coins = cfg.get_value("profile", "piggy_coins", piggy_coins)
-          	piggy_goal = cfg.get_value("profile", "piggy_goal", piggy_goal)
-          	piggy_level = cfg.get_value("profile", "piggy_level", piggy_level)
-          	wins = cfg.get_value("profile", "wins", wins)
-          	selected_char = clampi(cfg.get_value("profile", "selected_char", 0), 0, characters.size() - 1)
-          	selected_announcer_idx = clampi(cfg.get_value("profile", "announcer_idx", 0), 0, announcer_names.size() - 1)
+          	coins = cfg.get_value("p", "coins", coins)
+          	player_level = cfg.get_value("p", "lvl", player_level)
+          	player_xp = cfg.get_value("p", "xp", player_xp)
+          	xp_to_next = cfg.get_value("p", "xpn", xp_to_next)
+          	mystery_boxes = cfg.get_value("p", "boxes", mystery_boxes)
+          	stats_wins = cfg.get_value("p", "wins", stats_wins)
+          	stats_losses = cfg.get_value("p", "losses", stats_losses)
+          	stats_matches = cfg.get_value("p", "matches", stats_matches)
+          	stats_kills = cfg.get_value("p", "kills", stats_kills)
+          	piggy_coins = cfg.get_value("p", "piggy", piggy_coins)
+          	piggy_goal = cfg.get_value("p", "pgoal", piggy_goal)
+          	piggy_level = cfg.get_value("p", "plvl", piggy_level)
+          	selected_char = clampi(cfg.get_value("p", "char", 0), 0, characters.size() - 1)
+          	selected_announcer_idx = clampi(cfg.get_value("p", "ann", 0), 0, announcer_names.size() - 1)
           	lobby_slots[0]["char_idx"] = selected_char
           	for i in range(characters.size()):
-          		characters[i]["unlocked"] = cfg.get_value("chars", str(i), characters[i]["unlocked"])
-          	for i in range(mutators.size()):
-          		mutators[i]["unlocked"] = cfg.get_value("muts", str(i), mutators[i]["unlocked"])
+          		characters[i]["unlocked"] = cfg.get_value("c", str(i), characters[i]["unlocked"])
+
+          func _award_xp(amount: int) -> void:
+          	player_xp += amount
+          	while player_xp >= xp_to_next:
+          		player_xp -= xp_to_next
+          		player_level += 1
+          		xp_to_next += 50
+          		mystery_boxes += 1
+          		_notify("LEVEL UP! Lv.%d -> +1 MYSTERY BOX!" % player_level)
+          		_play_announcer_line(-1, "level")
+          	_save_profile()
 
           func _play_announcer_line(specific_index: int = -1, keyword: String = "") -> void:
-          	logo_shout_timer = 1.0
-          	var pack_key: String = announcer_names[selected_announcer_idx % announcer_names.size()]
-          	var lines: Array = announcer_packs.get(pack_key, [])
+          	var pk: String = announcer_names[selected_announcer_idx % announcer_names.size()]
+          	var lines: Array = announcer_packs.get(pk, [])
           	if lines.is_empty():
           		lines = sfx_files
           	if lines.is_empty():
           		return
           	if keyword != "":
-          		var matching: Array = []
+          		var matched: Array = []
           		for lp in lines:
           			if keyword in str(lp).to_lower():
-          				matching.append(lp)
-          		if not matching.is_empty():
-          			lines = matching
+          				matched.append(lp)
+          		if not matched.is_empty():
+          			lines = matched
           	var idx := (specific_index % lines.size()) if specific_index >= 0 else (randi() % lines.size())
-          	var stream = load(str(lines[idx]))
-          	if stream:
-          		announcer_player.stream = stream
+          	var st = load(str(lines[idx]))
+          	if st:
+          		announcer_player.stream = st
           		announcer_player.volume_db = linear_to_db(maxf(0.1, sfx_vol))
           		announcer_player.play()
 
           func _play_music() -> void:
           	if music_files.is_empty():
           		return
-          	var path: String = music_files[randi() % music_files.size()]
-          	var stream = load(path)
-          	if stream:
-          		music_player.stream = stream
+          	var st = load(str(music_files[randi() % music_files.size()]))
+          	if st:
+          		music_player.stream = st
           		music_player.volume_db = linear_to_db(maxf(0.001, music_vol))
           		music_player.play()
 
           func _play_sfx() -> void:
           	if sfx_files.is_empty() or sfx_vol <= 0.01:
           		return
-          	var path: String = sfx_files[randi() % sfx_files.size()]
-          	var stream = load(path)
-          	if stream:
-          		sfx_player.stream = stream
+          	var st = load(str(sfx_files[randi() % sfx_files.size()]))
+          	if st:
+          		sfx_player.stream = st
           		sfx_player.volume_db = linear_to_db(sfx_vol)
           		sfx_player.play()
 
           func _init_bg_confetti() -> void:
           	bg_confetti.clear()
           	var cols := [Color(0.2, 0.8, 1.0), Color(1.0, 0.82, 0.15), Color(0.95, 0.3, 0.7), Color(0.3, 0.92, 0.45)]
-          	for i in range(36):
-          		bg_confetti.append({
-          			"x": randf_range(0.0, W),
-          			"y": randf_range(0.0, H),
-          			"vy": randf_range(35.0, 95.0),
-          			"vx": randf_range(-25.0, 25.0),
-          			"sz": randf_range(5.0, 11.0),
-          			"col": cols[i % cols.size()]
-          		})
+          	for i in range(34):
+          		bg_confetti.append({"x": randf_range(0.0, W), "y": randf_range(0.0, H), "vy": randf_range(35.0, 90.0), "vx": randf_range(-20.0, 20.0), "sz": randf_range(5.0, 10.0), "col": cols[i % cols.size()]})
 
           func _init_bg_actors() -> void:
           	bg_actors.clear()
-          	var pool_size := maxi(1, mini(characters.size(), 14))
+          	var pool := maxi(1, mini(characters.size(), 14))
           	for i in range(10):
-          		var c: Dictionary = characters[i % pool_size]
-          		var dir_sign: float = 1.0 if (i % 2 == 0) else -1.0
-          		bg_actors.append({
-          			"x": randf_range(70.0, maxf(400.0, W - 70.0)),
-          			"y": H - 64.0,
-          			"vx": dir_sign * randf_range(190.0, 350.0),
-          			"vy": 0.0,
-          			"size": randf_range(56.0, 70.0),
-          			"char": c,
-          			"facing": dir_sign,
-          			"jump_cd": randf_range(0.15, 1.3),
-          			"squash": 1.0,
-          			"mood": "happy" if (i % 3 == 0) else "idle"
-          		})
+          		var ds := 1.0 if (i % 2 == 0) else -1.0
+          		bg_actors.append({"x": randf_range(70.0, maxf(400.0, W - 70.0)), "y": H - 64.0, "vx": ds * randf_range(190.0, 340.0), "vy": 0.0, "size": randf_range(54.0, 68.0), "char": characters[i % pool], "facing": ds, "jump_cd": randf_range(0.2, 1.3), "squash": 1.0, "mood": "happy" if (i % 3 == 0) else "idle"})
 
           func _input(event: InputEvent) -> void:
           	if event is InputEventScreenTouch:
@@ -707,192 +620,153 @@ jobs:
           			_handle_ui_tap(event.position)
           		else:
           			active_touches.erase(-1)
-          	elif event is InputEventMouseMotion and active_touches.has(-1):
-          		active_touches[-1] = event.position
 
           func _handle_ui_tap(pos: Vector2) -> void:
           	for r in clickable_rects:
-          		var rect: Rect2 = r["rect"]
-          		if rect.has_point(pos):
-          			var cb: Callable = r["cb"]
-          			cb.call()
+          		if (r["rect"] as Rect2).has_point(pos):
+          			(r["cb"] as Callable).call()
           			return
 
           func _update_touch_controls(dt: float) -> void:
           	just_j = false
           	just_act = false
           	just_esc = false
-
           	var l := false
           	var r := false
           	var d := false
           	var j := false
           	var act := false
           	var esc := false
-
-          	var p_l := Vector2(W * 0.085, H * 0.78)
-          	var p_r := Vector2(W * 0.225, H * 0.78)
-          	var p_d := Vector2(W * 0.155, H * 0.89)
-          	var p_j := Vector2(W * 0.885, H * 0.78)
-          	var p_act := Vector2(W * 0.765, H * 0.85)
-          	var p_esc := Vector2(W * 0.945, H * 0.085)
-
           	for k in active_touches.keys():
           		var pt: Vector2 = active_touches[k]
-          		if pt.distance_to(p_l) <= H * 0.105: l = true
-          		if pt.distance_to(p_r) <= H * 0.105: r = true
-          		if pt.distance_to(p_d) <= H * 0.085: d = true
-          		if pt.distance_to(p_j) <= H * 0.145: j = true
-          		if pt.distance_to(p_act) <= H * 0.105: act = true
-          		if pt.distance_to(p_esc) <= H * 0.075: esc = true
-
+          		if pt.distance_to(Vector2(W * 0.085, H * 0.78)) <= H * 0.105: l = true
+          		if pt.distance_to(Vector2(W * 0.225, H * 0.78)) <= H * 0.105: r = true
+          		if pt.distance_to(Vector2(W * 0.155, H * 0.89)) <= H * 0.085: d = true
+          		if pt.distance_to(Vector2(W * 0.885, H * 0.78)) <= H * 0.145: j = true
+          		if pt.distance_to(Vector2(W * 0.765, H * 0.85)) <= H * 0.105: act = true
+          		if pt.distance_to(Vector2(W * 0.945, H * 0.085)) <= H * 0.075: esc = true
           	if j and not tc_j: just_j = true
           	if act and not tc_act: just_act = true
           	if esc and not tc_esc: just_esc = true
-
           	tc_l = l
           	tc_r = r
           	tc_d = d
           	tc_j = j
           	tc_act = act
           	tc_esc = esc
+          	for key in ["l", "r", "d", "j", "act", "esc"]:
+          		var pressed := l if key == "l" else (r if key == "r" else (d if key == "d" else (j if key == "j" else (act if key == "act" else esc))))
+          		tc_anim[key] = 1.0 if pressed else maxf(0.0, tc_anim[key] - dt * 10.0)
 
-          	var map := {"l": l, "r": r, "d": d, "j": j, "act": act, "esc": esc}
-          	for key in map.keys():
-          		if map[key]:
-          			tc_anim[key] = 1.0
-          		else:
-          			tc_anim[key] = maxf(0.0, tc_anim[key] - dt * 10.0)
-
-          func _is_mutator_on(id: String) -> bool:
+          func _is_mut(id: String) -> bool:
           	for m in mutators:
           		if m["id"] == id:
           			return m["active"]
           	return false
 
+          func _can_use_char(idx: int) -> bool:
+          	if is_online_mode:
+          		return characters[idx]["unlocked"]
+          	return true # Local Couch Mode allows all skins!
+
           func _reset_match() -> void:
           	for i in range(4):
           		lobby_slots[i]["score"] = 0
           		lobby_slots[i]["anim_score"] = 0.0
-          		lobby_slots[i]["ready"] = true
+          		if not _can_use_char(lobby_slots[i]["char_idx"]):
+          			lobby_slots[i]["char_idx"] = 0
           	round_history.clear()
+
+          func _pick_stage_map_for_mode(mode_dict: Dictionary) -> void:
+          	if real_maps.is_empty():
+          		current_map_tex = null
+          		current_map_name = mode_dict["name"] + " Stage"
+          		return
+          	var kw: String = mode_dict["key"]
+          	var matched: Array = []
+          	for m in real_maps:
+          		if kw in str(m["name"]).to_lower():
+          			matched.append(m)
+          	var chosen: Dictionary = matched[randi() % matched.size()] if not matched.is_empty() else real_maps[randi() % real_maps.size()]
+          	current_map_tex = chosen["tex"]
+          	current_map_name = chosen["name"]
+
+          func _roll_random_mutators() -> void:
+          	active_mutator_names.clear()
+          	for m in mutators:
+          		m["active"] = false
+          	var pool := mutators.duplicate()
+          	pool.shuffle()
+          	var count := randi_range(1, 2)
+          	for i in range(mini(count, pool.size())):
+          		pool[i]["active"] = true
+          		active_mutator_names.append(pool[i]["name"])
 
           func _start_round() -> void:
           	current_mode = game_modes[randi() % game_modes.size()]
           	round_history.push_front(current_mode["name"])
           	if round_history.size() > 5:
           		round_history.pop_back()
-
-          	if not real_maps.is_empty():
-          		current_map_idx = (current_map_idx + 1) % real_maps.size()
-          		var mpick: Dictionary = real_maps[current_map_idx]
-          		current_map_tex = mpick["tex"]
-          		current_map_name = mpick["name"]
-
-          	if auto_mutators:
-          		for m in mutators:
-          			m["active"] = false
-          		var unlocked_list: Array = []
-          		for m in mutators:
-          			if m["unlocked"]:
-          				unlocked_list.append(m)
-          		if not unlocked_list.is_empty():
-          			var pick: Dictionary = unlocked_list[randi() % unlocked_list.size()]
-          			pick["active"] = true
-          			_notify(current_mode["name"] + " (" + current_map_name + ") + " + pick["name"])
-          	else:
-          		_notify("MODE: " + current_mode["name"] + " | MAP: " + current_map_name)
+          	_pick_stage_map_for_mode(current_mode)
+          	_roll_random_mutators()
+          	_notify("%s | MUTATORS: %s" % [current_mode["name"], ", ".join(active_mutator_names)])
 
           	platforms.clear()
           	var cx := W * 0.5
-          	platforms.append({"x": cx - 470.0, "y": H - 108.0, "w": 940.0, "h": 34.0, "crumble": 0.0, "broken": false})
-          	platforms.append({"x": cx - 430.0, "y": H - 250.0, "w": 290.0, "h": 24.0, "crumble": 0.0, "broken": false})
-          	platforms.append({"x": cx + 140.0, "y": H - 250.0, "w": 290.0, "h": 24.0, "crumble": 0.0, "broken": false})
-          	platforms.append({"x": cx - 175.0, "y": H - 390.0, "w": 350.0, "h": 24.0, "crumble": 0.0, "broken": false})
-          	platforms.append({"x": cx - 490.0, "y": H - 510.0, "w": 215.0, "h": 22.0, "crumble": 0.0, "broken": false})
-          	platforms.append({"x": cx + 275.0, "y": H - 510.0, "w": 215.0, "h": 22.0, "crumble": 0.0, "broken": false})
+          	platforms.append({"x": cx - 470.0, "y": H - 108.0, "w": 940.0, "h": 34.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 430.0, "y": H - 250.0, "w": 290.0, "h": 24.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx + 140.0, "y": H - 250.0, "w": 290.0, "h": 24.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 175.0, "y": H - 390.0, "w": 350.0, "h": 24.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 490.0, "y": H - 510.0, "w": 215.0, "h": 22.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx + 275.0, "y": H - 510.0, "w": 215.0, "h": 22.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
 
           	players.clear()
           	particles.clear()
           	explosion_zones.clear()
+          	loot_coins.clear()
           	explosion_spawn_cd = 1.1
           	round_timer = round_duration
+          	sudden_death = false
+          	sd_wall_x = 0.0
           	swap_timer = 5.0
           	spike_ball = {"x": W * 0.5, "y": 140.0, "vx": 340.0, "vy": 130.0, "r": 34.0}
           	crown_item = {"x": W * 0.5, "y": H - 430.0, "holder": -1, "bob": 0.0}
 
           	var total := 1 + bots_count
-          	var scale_mult := 1.38 if _is_mutator_on("giant_players") else 1.0
+          	var sm := 1.38 if _is_mut("giant_players") else 1.0
           	for i in range(total):
-          		var slot: Dictionary = lobby_slots[i]
-          		var cdata: Dictionary = characters[slot["char_idx"] % characters.size()]
-          		var spawn_x := W * 0.5 + (float(i) - float(total - 1) * 0.5) * 165.0
+          		var sl: Dictionary = lobby_slots[i]
+          		var sx := W * 0.5 + (float(i) - float(total - 1) * 0.5) * 165.0
           		players.append({
-          			"id": i,
-          			"name": slot["name"],
-          			"is_bot": slot["is_bot"],
-          			"x": spawn_x,
-          			"y": H - 220.0,
-          			"vx": 0.0,
-          			"vy": 0.0,
-          			"size": 56.0 * scale_mult,
-          			"hp": 100.0,
-          			"alive": true,
-          			"on_ground": false,
-          			"jumps_left": 2 if _is_mutator_on("double_jump") else 1,
-          			"facing": 1.0 if (i % 2 == 0) else -1.0,
-          			"has_bomb": (i == 0 and (_is_mutator_on("hot_potato") or current_mode["id"] == "bomb_tag")),
-          			"has_crown": false,
-          			"crown_pts": 0.0,
-          			"ai_dir": 1.0 if (i % 2 == 0) else -1.0,
-          			"ai_timer": randf_range(0.35, 1.2),
-          			"char": cdata,
-          			"slot_col": slot_colors[i],
-          			"squash": 1.0,
-          			"mood": "idle"
+          			"id": i, "name": sl["name"], "is_bot": sl["is_bot"], "x": sx, "y": H - 220.0, "vx": 0.0, "vy": 0.0,
+          			"size": 56.0 * sm, "hp": 100.0, "alive": true, "on_ground": false, "jumps_left": 2 if _is_mut("double_jump") else 1,
+          			"facing": 1.0 if (i % 2 == 0) else -1.0, "has_bomb": (i == 0 and (_is_mut("hot_potato") or current_mode["id"] == "bomb_tag")),
+          			"has_crown": false, "bonus_pts": 0.0, "ai_dir": 1.0 if (i % 2 == 0) else -1.0, "ai_timer": randf_range(0.35, 1.1),
+          			"char": characters[sl["char_idx"] % characters.size()], "slot_col": slot_colors[i], "squash": 1.0, "mood": "idle"
           		})
-          	_play_announcer_line(-1, current_mode["id"])
+          	_play_announcer_line(-1, current_mode["key"])
           	state = "playing"
 
           func _spawn_explosion(x: float, y: float, col: Color) -> void:
           	screen_shake = 0.25
           	if explosion_tex != null:
-          		particles.append({
-          			"x": x, "y": y, "vx": 0.0, "vy": 0.0,
-          			"life": 0.45, "max_life": 0.45, "r": 74.0, "col": Color.WHITE, "tex": explosion_tex
-          		})
-          	_spawn_particles(x, y, col, 24)
+          		particles.append({"x": x, "y": y, "vx": 0.0, "vy": 0.0, "life": 0.45, "max_life": 0.45, "r": 76.0, "col": Color.WHITE, "tex": explosion_tex})
+          	_spawn_particles(x, y, col, 22)
 
           func _spawn_particles(x: float, y: float, col: Color, count: int) -> void:
           	for i in range(count):
           		var ang := randf() * TAU
-          		var spd := randf_range(90.0, 340.0)
-          		particles.append({
-          			"x": x, "y": y,
-          			"vx": cos(ang) * spd,
-          			"vy": sin(ang) * spd - 90.0,
-          			"life": randf_range(0.25, 0.55),
-          			"max_life": 0.55,
-          			"r": randf_range(4.0, 9.0),
-          			"col": col,
-          			"tex": null
-          		})
+          		var spd := randf_range(90.0, 320.0)
+          		particles.append({"x": x, "y": y, "vx": cos(ang) * spd, "vy": sin(ang) * spd - 80.0, "life": randf_range(0.25, 0.5), "max_life": 0.5, "r": randf_range(4.0, 8.0), "col": col, "tex": null})
 
           func _process(delta: float) -> void:
           	var vp := get_viewport_rect().size
           	W = vp.x
           	H = vp.y
           	_update_touch_controls(delta)
-
-          	if banner_timer > 0.0:
-          		banner_timer -= delta
-          	if logo_shout_timer > 0.0:
-          		logo_shout_timer -= delta
-          	if screen_shake > 0.0:
-          		screen_shake = maxf(0.0, screen_shake - delta)
-
-          	if just_esc and state != "menu":
-          		state = "menu"
+          	if banner_timer > 0.0: banner_timer -= delta
+          	if screen_shake > 0.0: screen_shake = maxf(0.0, screen_shake - delta)
+          	if just_esc and state != "menu": state = "menu"
 
           	if state != "playing":
           		_update_bg_actors(delta)
@@ -904,10 +778,11 @@ jobs:
           				cf["x"] = randf_range(0.0, W)
           		if state == "podium":
           			for i in range(1 + bots_count):
-          				var sl: Dictionary = lobby_slots[i]
-          				sl["anim_score"] = lerpf(sl["anim_score"], float(sl["score"]), minf(1.0, delta * 5.0))
+          				lobby_slots[i]["anim_score"] = lerpf(lobby_slots[i]["anim_score"], float(lobby_slots[i]["score"]), minf(1.0, delta * 5.0))
           		if just_j or just_act:
-          			_handle_confirm_action()
+          			if state == "menu": _activate_menu(menu_idx)
+          			elif state == "lobby": _start_round()
+          			elif state == "podium": _finish_podium_step()
           	else:
           		_update_playing(delta)
 
@@ -915,89 +790,88 @@ jobs:
           		var pt: Dictionary = particles[i]
           		pt["x"] += pt["vx"] * delta
           		pt["y"] += pt["vy"] * delta
-          		if pt.get("tex") == null:
-          			pt["vy"] += 700.0 * delta
+          		if pt.get("tex") == null: pt["vy"] += 700.0 * delta
           		pt["life"] -= delta
-          		if pt["life"] <= 0.0:
-          			particles.remove_at(i)
-
+          		if pt["life"] <= 0.0: particles.remove_at(i)
           	queue_redraw()
 
-          func _handle_confirm_action() -> void:
-          	if state == "menu":
-          		_activate_menu(menu_idx)
-          	elif state == "lobby":
-          		_start_round()
-          	elif state == "podium":
-          		var champ := false
-          		for i in range(1 + bots_count):
-          			if lobby_slots[i]["score"] >= goal_points:
-          				champ = true
-          		if champ:
-          			_reset_match()
-          			state = "lobby"
+          func _finish_podium_step() -> void:
+          	var champ := false
+          	for i in range(1 + bots_count):
+          		if lobby_slots[i]["score"] >= goal_points:
+          			champ = true
+          	if champ:
+          		stats_matches += 1
+          		if lobby_slots[0]["score"] >= goal_points:
+          			stats_wins += 1
+          			coins += 200
+          			_award_xp(120)
+          			_play_announcer_line(-1, "win")
           		else:
-          			_start_round()
+          			stats_losses += 1
+          			_award_xp(45)
+          		_save_profile()
+          		_reset_match()
+          		state = "lobby"
+          	else:
+          		_start_round()
 
           func _activate_menu(idx: int) -> void:
           	_play_sfx()
           	if idx == 0:
+          		is_online_mode = false
           		_reset_match()
           		state = "lobby"
           	elif idx == 1:
-          		state = "store"
-          	elif idx == 2:
-          		state = "mutators"
-          	elif idx == 3:
+          		is_online_mode = true
+          		_reset_match()
           		state = "online"
+          	elif idx == 2:
+          		state = "store"
+          	elif idx == 3:
+          		state = "boxes"
           	elif idx == 4:
+          		state = "stats"
+          	elif idx == 5:
+          		state = "friends"
+          	elif idx == 6:
+          		state = "mods"
+          	elif idx == 7:
           		state = "settings"
 
           func _update_bg_actors(dt: float) -> void:
-          	var floor_y := H - 64.0
+          	var fy := H - 64.0
           	for a in bg_actors:
           		a["x"] += a["vx"] * dt
           		a["vy"] += 1650.0 * dt
           		a["y"] += a["vy"] * dt
           		a["squash"] = lerpf(a["squash"], 1.0, minf(1.0, dt * 10.0))
-          		if a["x"] < 60.0:
-          			a["x"] = 60.0
-          			a["vx"] = absf(a["vx"])
-          			a["facing"] = 1.0
-          		elif a["x"] > W - 60.0:
-          			a["x"] = W - 60.0
-          			a["vx"] = -absf(a["vx"])
-          			a["facing"] = -1.0
+          		if a["x"] < 60.0: a["x"] = 60.0; a["vx"] = absf(a["vx"]); a["facing"] = 1.0
+          		elif a["x"] > W - 60.0: a["x"] = W - 60.0; a["vx"] = -absf(a["vx"]); a["facing"] = -1.0
           		var half: float = a["size"] * 0.5
-          		if a["y"] >= floor_y - half:
-          			a["y"] = floor_y - half
+          		if a["y"] >= fy - half:
+          			a["y"] = fy - half
           			a["vy"] = 0.0
           			a["jump_cd"] -= dt
           			if a["jump_cd"] <= 0.0:
           				a["vy"] = -randf_range(540.0, 820.0)
           				a["squash"] = 1.32
           				a["jump_cd"] = randf_range(0.5, 2.0)
-          				a["mood"] = "happy" if randf() < 0.5 else "idle"
-          				if randf() < 0.35:
-          					a["vx"] = -a["vx"]
-          					a["facing"] = 1.0 if a["vx"] >= 0.0 else -1.0
 
           func _update_playing(dt: float) -> void:
           	round_timer -= dt
+          	if round_timer <= 7.0 and not sudden_death:
+          		sudden_death = true
+          		_notify("SUDDEN DEATH! WALLS CLOSING IN!")
+          		_play_announcer_line(-1, "sudden")
+          	if sudden_death:
+          		sd_wall_x = minf(W * 0.36, sd_wall_x + dt * 55.0)
 
-          	# Explosion Gamemode expanding blast orbs
-          	if current_mode["id"] == "explosion":
+          	if current_mode["id"] in ["explosion", "chain_reaction"]:
           		explosion_spawn_cd -= dt
           		if explosion_spawn_cd <= 0.0:
-          			explosion_spawn_cd = randf_range(1.1, 1.9)
-          			explosion_zones.append({
-          				"x": randf_range(W * 0.18, W * 0.82),
-          				"y": randf_range(H * 0.22, H * 0.78),
-          				"r": 24.0,
-          				"max_r": randf_range(120.0, 175.0),
-          				"timer": 1.35,
-          				"detonated": false
-          			})
+          			explosion_spawn_cd = 0.9 if current_mode["id"] == "chain_reaction" else 1.4
+          			explosion_zones.append({"x": randf_range(W * 0.18, W * 0.82), "y": randf_range(H * 0.22, H * 0.78), "r": 24.0, "max_r": randf_range(120.0, 175.0), "timer": 1.3, "detonated": false})
           		for zi in range(explosion_zones.size() - 1, -1, -1):
           			var z: Dictionary = explosion_zones[zi]
           			z["timer"] -= dt
@@ -1005,166 +879,159 @@ jobs:
           				z["r"] = lerpf(z["r"], z["max_r"], minf(1.0, dt * 2.2))
           				if z["timer"] <= 0.0:
           					z["detonated"] = true
-          					z["timer"] = 0.35
+          					z["timer"] = 0.3
           					_spawn_explosion(z["x"], z["y"], Color(1.0, 0.45, 0.1))
           					_play_sfx()
           					for p in players:
-          						if p["alive"]:
-          							var dist := Vector2(p["x"], p["y"]).distance_to(Vector2(z["x"], z["y"]))
-          							if dist <= z["max_r"] + p["size"] * 0.4:
-          								p["hp"] -= 65.0
-          								var push_dir := (Vector2(p["x"], p["y"]) - Vector2(z["x"], z["y"])).normalized()
-          								p["vx"] += push_dir.x * 650.0
-          								p["vy"] -= 480.0
+          						if p["alive"] and Vector2(p["x"], p["y"]).distance_to(Vector2(z["x"], z["y"])) <= z["max_r"] + p["size"] * 0.4:
+          							p["hp"] -= 65.0
+          							var pd := (Vector2(p["x"], p["y"]) - Vector2(z["x"], z["y"])).normalized()
+          							p["vx"] += pd.x * 650.0
+          							p["vy"] -= 480.0
           			elif z["timer"] <= 0.0:
           				explosion_zones.remove_at(zi)
+
+          	if current_mode["id"] == "loot_grab" and loot_coins.size() < 8 and randf() < dt * 3.0:
+          		loot_coins.append({"x": randf_range(140.0, W - 140.0), "y": 40.0, "vy": 180.0})
+          	for li in range(loot_coins.size() - 1, -1, -1):
+          		loot_coins[li]["y"] += loot_coins[li]["vy"] * dt
+          		if loot_coins[li]["y"] > H: loot_coins.remove_at(li)
 
           	if current_mode["id"] == "spike_ball":
           		spike_ball["x"] += spike_ball["vx"] * dt
           		spike_ball["y"] += spike_ball["vy"] * dt
-          		if spike_ball["x"] < 60.0 or spike_ball["x"] > W - 60.0:
-          			spike_ball["vx"] = -spike_ball["vx"]
-          		if spike_ball["y"] < 60.0 or spike_ball["y"] > H - 140.0:
-          			spike_ball["vy"] = -spike_ball["vy"]
+          		if spike_ball["x"] < 60.0 or spike_ball["x"] > W - 60.0: spike_ball["vx"] = -spike_ball["vx"]
+          		if spike_ball["y"] < 60.0 or spike_ball["y"] > H - 140.0: spike_ball["vy"] = -spike_ball["vy"]
           	elif current_mode["id"] == "hat_chase":
           		crown_item["bob"] += dt * 4.0
 
-          	if _is_mutator_on("swap_places"):
+          	if _is_mut("swap_places"):
           		swap_timer -= dt
           		if swap_timer <= 0.0:
           			swap_timer = 5.0
-          			var alive_list: Array = []
+          			var al: Array = []
           			for p in players:
-          				if p["alive"]: alive_list.append(p)
-          			if alive_list.size() >= 2:
-          				var p1: Dictionary = alive_list[0]
-          				var p2: Dictionary = alive_list[-1]
-          				var tx: float = p1["x"]
-          				var ty: float = p1["y"]
-          				p1["x"] = p2["x"]
-          				p1["y"] = p2["y"]
-          				p2["x"] = tx
-          				p2["y"] = ty
-          				_spawn_particles(p1["x"], p1["y"], Color(1, 0.9, 0.2), 14)
-          				_spawn_particles(p2["x"], p2["y"], Color(1, 0.9, 0.2), 14)
+          				if p["alive"]: al.append(p)
+          			if al.size() >= 2:
+          				var tx: float = al[0]["x"]
+          				var ty: float = al[0]["y"]
+          				al[0]["x"] = al[-1]["x"]
+          				al[0]["y"] = al[-1]["y"]
+          				al[-1]["x"] = tx
+          				al[-1]["y"] = ty
           				_play_sfx()
 
           	for plat in platforms:
           		if plat["crumble"] > 0.0 and not plat["broken"]:
-          			var decay := 1.6 if current_mode["id"] == "fizzle_floor" else 1.0
-          			plat["crumble"] += dt * decay
+          			plat["crumble"] += dt * (1.6 if current_mode["id"] == "fizzle_floor" else 1.0)
           			if plat["crumble"] >= 1.0:
           				plat["broken"] = true
-          				_spawn_particles(plat["x"] + plat["w"] * 0.5, plat["y"], Color(0.8, 0.5, 0.3), 12)
 
-          	var grav := 980.0 if _is_mutator_on("low_grav") else 2150.0
-          	var move_spd := 820.0 if (_is_mutator_on("super_speed") or current_mode["id"] == "sugar_rush") else 450.0
-          	var jump_vel := -980.0 if current_mode["id"] == "sugar_rush" else (-690.0 if _is_mutator_on("low_grav") else -850.0)
-          	var max_jumps := 2 if _is_mutator_on("double_jump") else 1
+          	var grav := 980.0 if _is_mut("low_grav") else 2150.0
+          	var mspd := 820.0 if (_is_mut("super_speed") or current_mode["id"] == "sugar_rush") else 450.0
+          	var jvel := -980.0 if current_mode["id"] == "sugar_rush" else (-690.0 if _is_mut("low_grav") else -850.0)
+          	var max_j := 2 if _is_mut("double_jump") else 1
+          	var drain := 60.0 if _is_mut("vampire_drain") else 34.0
 
           	for p in players:
-          		if not p["alive"]:
-          			continue
-          		var move_dir := 0.0
-          		var want_jump := false
+          		if not p["alive"]: continue
+          		var md := 0.0
+          		var wj := false
           		if not p["is_bot"]:
           			var lh := tc_l or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
           			var rh := tc_r or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
-          			if _is_mutator_on("reverse_ctrl"):
-          				var tmp := lh
-          				lh = rh
-          				rh = tmp
-          			if lh: move_dir -= 1.0
-          			if rh: move_dir += 1.0
-          			want_jump = just_j or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W)
+          			if _is_mut("reverse_ctrl"):
+          				var t := lh; lh = rh; rh = t
+          			if lh: md -= 1.0
+          			if rh: md += 1.0
+          			wj = just_j or Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W)
           		else:
           			p["ai_timer"] -= dt
           			if p["ai_timer"] <= 0.0:
-          				p["ai_timer"] = randf_range(0.32, 1.05)
+          				p["ai_timer"] = randf_range(0.32, 1.0)
           				p["ai_dir"] = 1.0 if randf() < 0.5 else -1.0
-          				if p["x"] < W * 0.22: p["ai_dir"] = 1.0
-          				if p["x"] > W * 0.78: p["ai_dir"] = -1.0
-          				if randf() < 0.48: want_jump = true
-          			move_dir = p["ai_dir"]
+          				if p["x"] < sd_wall_x + 120.0: p["ai_dir"] = 1.0
+          				if p["x"] > W - sd_wall_x - 120.0: p["ai_dir"] = -1.0
+          				if randf() < 0.48: wj = true
+          			md = p["ai_dir"]
 
-          		if move_dir != 0.0:
-          			p["vx"] = lerpf(p["vx"], move_dir * move_spd, minf(1.0, dt * 16.0))
-          			p["facing"] = move_dir
+          		if md != 0.0:
+          			p["vx"] = lerpf(p["vx"], md * mspd, minf(1.0, dt * 16.0))
+          			p["facing"] = md
           		else:
           			p["vx"] *= pow(0.001, dt)
 
-          		if want_jump and p["jumps_left"] > 0:
-          			p["vy"] = jump_vel
+          		if wj and p["jumps_left"] > 0:
+          			p["vy"] = jvel
           			p["on_ground"] = false
           			p["jumps_left"] -= 1
           			p["squash"] = 1.32
-          			_spawn_particles(p["x"], p["y"] + p["size"] * 0.5, p["char"]["body"], 6)
           			if not p["is_bot"]: _play_sfx()
 
           		p["vy"] += grav * dt
-          		var prev_y: float = p["y"]
+          		var py: float = p["y"]
           		p["x"] += p["vx"] * dt
           		p["y"] += p["vy"] * dt
           		p["squash"] = lerpf(p["squash"], 1.0, minf(1.0, dt * 12.0))
 
           		var half: float = p["size"] * 0.5
-          		if p["x"] < half:
-          			p["x"] = half
-          			p["vx"] = absf(p["vx"]) * 0.5
-          		elif p["x"] > W - half:
-          			p["x"] = W - half
-          			p["vx"] = -absf(p["vx"]) * 0.5
+          		var bounce := 0.95 if _is_mut("bouncy_walls") else 0.5
+          		if p["x"] < half: p["x"] = half; p["vx"] = absf(p["vx"]) * bounce
+          		elif p["x"] > W - half: p["x"] = W - half; p["vx"] = -absf(p["vx"]) * bounce
+
+          		if sudden_death and (p["x"] - half < sd_wall_x or p["x"] + half > W - sd_wall_x):
+          			p["hp"] = 0.0
 
           		p["on_ground"] = false
           		if p["vy"] >= 0.0:
           			for plat in platforms:
-          				if not plat["broken"]:
-          					if p["x"] + half * 0.75 > plat["x"] and p["x"] - half * 0.75 < plat["x"] + plat["w"]:
-          						if prev_y + half <= plat["y"] + 12.0 and p["y"] + half >= plat["y"]:
-          							p["y"] = plat["y"] - half
-          							p["vy"] = 0.0
-          							p["on_ground"] = true
-          							p["jumps_left"] = max_jumps
-          							if (_is_mutator_on("floor_lava") or current_mode["id"] == "falling_blocks" or current_mode["id"] == "fizzle_floor") and plat["crumble"] == 0.0:
-          								plat["crumble"] = 0.01
+          				if not plat["broken"] and p["x"] + half * 0.75 > plat["x"] and p["x"] - half * 0.75 < plat["x"] + plat["w"]:
+          					if py + half <= plat["y"] + 12.0 and p["y"] + half >= plat["y"]:
+          						p["y"] = plat["y"] - half
+          						p["vy"] = 0.0
+          						p["on_ground"] = true
+          						p["jumps_left"] = max_j
+          						if current_mode["id"] == "color_craze":
+          							plat["paint"] = p["slot_col"]
+          							p["bonus_pts"] += dt * 1.5
+          						if (_is_mut("floor_lava") or current_mode["id"] in ["falling_blocks", "fizzle_floor"]) and plat["crumble"] == 0.0:
+          							plat["crumble"] = 0.01
 
-          		if current_mode["id"] == "spike_ball":
-          			if Vector2(p["x"], p["y"]).distance_to(Vector2(spike_ball["x"], spike_ball["y"])) < (half + spike_ball["r"] * 0.85):
-          				p["hp"] = 0.0
+          		if current_mode["id"] == "speed_run" and p["y"] < 180.0:
+          			p["bonus_pts"] += 15.0
+          			round_timer = 0.0
+          		elif current_mode["id"] == "loot_grab":
+          			for li in range(loot_coins.size() - 1, -1, -1):
+          				if Vector2(p["x"], p["y"]).distance_to(Vector2(loot_coins[li]["x"], loot_coins[li]["y"])) < half + 18.0:
+          					p["bonus_pts"] += 2.0
+          					loot_coins.remove_at(li)
+          		elif current_mode["id"] == "spike_ball" and Vector2(p["x"], p["y"]).distance_to(Vector2(spike_ball["x"], spike_ball["y"])) < half + spike_ball["r"] * 0.85:
+          			p["hp"] = 0.0
           		elif current_mode["id"] == "hat_chase":
-          			if crown_item["holder"] == -1:
-          				if Vector2(p["x"], p["y"]).distance_to(Vector2(crown_item["x"], crown_item["y"])) < (half + 24.0):
-          					crown_item["holder"] = p["id"]
-          					p["has_crown"] = true
+          			if crown_item["holder"] == -1 and Vector2(p["x"], p["y"]).distance_to(Vector2(crown_item["x"], crown_item["y"])) < half + 24.0:
+          				crown_item["holder"] = p["id"]
+          				p["has_crown"] = true
           			elif p["has_crown"]:
-          				p["crown_pts"] += dt * 1.2
+          				p["bonus_pts"] += dt * 1.3
 
-          		var spd_mag: float = absf(p["vx"]) + (0.0 if p["on_ground"] else absf(p["vy"]) * 0.4)
-          		if spd_mag > 55.0:
+          		if absf(p["vx"]) + (0.0 if p["on_ground"] else absf(p["vy"]) * 0.4) > 55.0:
           			p["hp"] = minf(100.0, p["hp"] + dt * 36.0)
           		else:
-          			p["hp"] -= dt * 34.0
+          			p["hp"] -= dt * drain
 
-          		if p["hp"] < 35.0 or p["has_bomb"]:
-          			p["mood"] = "scared"
-          		elif p["has_crown"] or p["hp"] > 85.0:
-          			p["mood"] = "happy"
-          		else:
-          			p["mood"] = "idle"
+          		p["mood"] = "scared" if (p["hp"] < 35.0 or p["has_bomb"]) else ("happy" if (p["has_crown"] or p["hp"] > 85.0) else "idle")
 
           		if p["y"] > H + 80.0 or p["hp"] <= 0.0:
           			p["alive"] = false
           			p["mood"] = "dead"
+          			if p["id"] != 0: stats_kills += 1
           			if p["has_crown"]:
           				p["has_crown"] = false
           				crown_item["holder"] = -1
-          				crown_item["x"] = W * 0.5
-          				crown_item["y"] = H - 430.0
           			_spawn_explosion(p["x"], minf(p["y"], H - 30.0), p["char"]["body"])
           			_play_sfx()
 
-          	# Shoving & Bomb/Crown Transfer
-          	var knock_mult := 1.55 if _is_mutator_on("giant_players") else 1.0
+          	var km := 1.55 if _is_mut("giant_players") else 1.0
           	for i in range(players.size()):
           		for j in range(i + 1, players.size()):
           			var a: Dictionary = players[i]
@@ -1172,30 +1039,16 @@ jobs:
           			if a["alive"] and b["alive"]:
           				var dx: float = b["x"] - a["x"]
           				var dy: float = b["y"] - a["y"]
-          				var min_d: float = (a["size"] + b["size"]) * 0.48
+          				var md_sum: float = (a["size"] + b["size"]) * 0.48
           				var d := sqrt(dx * dx + dy * dy)
-          				if d > 0.0 and d < min_d:
+          				if d > 0.0 and d < md_sum:
           					var nx := dx / d
-          					var overlap := (min_d - d) * 0.5
-          					a["x"] -= nx * overlap
-          					b["x"] += nx * overlap
-          					var shove := 430.0 * knock_mult
-          					a["vx"] -= nx * shove
-          					b["vx"] += nx * shove
-          					if a["has_bomb"]:
-          						a["has_bomb"] = false
-          						b["has_bomb"] = true
-          					elif b["has_bomb"]:
-          						b["has_bomb"] = false
-          						a["has_bomb"] = true
-          					if a["has_crown"]:
-          						a["has_crown"] = false
-          						b["has_crown"] = true
-          						crown_item["holder"] = b["id"]
-          					elif b["has_crown"]:
-          						b["has_crown"] = false
-          						a["has_crown"] = true
-          						crown_item["holder"] = a["id"]
+          					a["x"] -= nx * (md_sum - d) * 0.5
+          					b["x"] += nx * (md_sum - d) * 0.5
+          					a["vx"] -= nx * 430.0 * km
+          					b["vx"] += nx * 430.0 * km
+          					if a["has_bomb"]: a["has_bomb"] = false; b["has_bomb"] = true
+          					elif b["has_bomb"]: b["has_bomb"] = false; a["has_bomb"] = true
 
           	var alive_cnt := 0
           	var last_alive = null
@@ -1205,531 +1058,336 @@ jobs:
           			last_alive = p
 
           	if alive_cnt <= 1 or round_timer <= 0.0:
-          		if _is_mutator_on("hot_potato") or current_mode["id"] == "bomb_tag":
-          			for p in players:
-          				if p["alive"] and p["has_bomb"]:
-          					p["alive"] = false
-          					_spawn_explosion(p["x"], p["y"], Color(1, 0.3, 0.1))
           		round_winner_id = last_alive["id"] if last_alive != null else -1
           		for p in players:
-          			var gain := 0
-          			if p["alive"]: gain += 8
-          			if last_alive != null and p["id"] == last_alive["id"]: gain += 10
-          			gain += int(p["crown_pts"])
-          			lobby_slots[p["id"]]["score"] = mini(goal_points, lobby_slots[p["id"]]["score"] + gain)
+          			var g := (8 if p["alive"] else 0) + (10 if (last_alive != null and p["id"] == last_alive["id"]) else 0) + int(p["bonus_pts"])
+          			lobby_slots[p["id"]]["score"] = mini(goal_points, lobby_slots[p["id"]]["score"] + g)
           		if last_alive != null and last_alive["id"] == 0:
-          			wins += 1
-          			coins += 120
-          			_save_profile()
-          		_play_announcer_line()
+          			coins += 90
+          			_award_xp(45)
+          		else:
+          			_award_xp(20)
+          		_play_announcer_line(-1, "round")
           		state = "podium"
-
-          func _draw_styled_box(rect: Rect2, col: Color, border_col: Color, border_w: float) -> void:
-          	draw_rect(Rect2(rect.position + Vector2(4, 5), rect.size), Color(0, 0, 0, 0.35))
-          	if btn_tex != null:
-          		draw_texture_rect(btn_tex, rect, false, col)
-          	else:
-          		draw_rect(rect, col)
-          	if border_w > 0.0:
-          		draw_rect(rect, border_col, false, border_w)
 
           func _draw() -> void:
           	clickable_rects.clear()
-          	var shake_off := Vector2(randf_range(-8.0, 8.0), randf_range(-8.0, 8.0)) * (screen_shake * 4.0) if screen_shake > 0.0 else Vector2.ZERO
-          	draw_set_transform(shake_off, 0.0, Vector2.ONE)
-
-          	var bg_col := Color(0.05, 0.06, 0.11) if (state == "playing" and current_mode["id"] == "ghost_scare") else Color(0.11, 0.15, 0.28)
-          	draw_rect(Rect2(0, 0, W, H), bg_col)
+          	var sh := Vector2(randf_range(-8.0, 8.0), randf_range(-8.0, 8.0)) * (screen_shake * 4.0) if screen_shake > 0.0 else Vector2.ZERO
+          	draw_set_transform(sh, 0.0, Vector2.ONE)
+          	draw_rect(Rect2(0, 0, W, H), Color(0.05, 0.06, 0.11) if (state == "playing" and current_mode["id"] == "ghost_scare") else Color(0.11, 0.15, 0.28))
 
           	if state == "playing" and current_map_tex != null:
-          		var tint := Color(0.25, 0.28, 0.40, 0.85) if current_mode["id"] == "ghost_scare" else Color(1, 1, 1, 0.92)
-          		draw_texture_rect(current_map_tex, Rect2(0, 0, W, H), false, tint)
+          		draw_texture_rect(current_map_tex, Rect2(0, 0, W, H), false, Color(0.3, 0.3, 0.45, 0.85) if current_mode["id"] == "ghost_scare" else Color(1, 1, 1, 0.92))
           	elif menu_bg_tex != null and state != "playing":
           		draw_texture_rect(menu_bg_tex, Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.55))
 
-          	var shift := fmod(Time.get_ticks_msec() * 0.055, 80.0)
-          	for sx in range(-int(H), int(W + H), 80):
-          		draw_line(Vector2(sx + shift, 0), Vector2(sx + shift - H * 0.5, H), Color(1, 1, 1, 0.05), 2.5)
-
           	if state != "playing":
-          		for cf in bg_confetti:
-          			draw_rect(Rect2(cf["x"], cf["y"], cf["sz"], cf["sz"] * 0.6), cf["col"])
+          		for cf in bg_confetti: draw_rect(Rect2(cf["x"], cf["y"], cf["sz"], cf["sz"] * 0.6), cf["col"])
           		draw_rect(Rect2(0, H - 64.0, W, 64.0), Color(0.18, 0.24, 0.42))
-          		draw_rect(Rect2(0, H - 64.0, W, 6.0), Color(0.35, 0.85, 1.0, 0.85))
-          		for a in bg_actors:
-          			_draw_mod_char(Vector2(a["x"], a["y"]), a["size"], a["char"], a["facing"], a["squash"], false, false, a["mood"])
-
-          		draw_rect(Rect2(18, 16, 320, 44), Color(0.08, 0.10, 0.18, 0.90))
-          		draw_circle(Vector2(42, 38), 12.0, Color(1.0, 0.84, 0.15))
-          		draw_string(ui_font, Vector2(62, 44), "%d Coins | Announcer: %s" % [coins, announcer_names[selected_announcer_idx]], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+          		for a in bg_actors: _draw_char(Vector2(a["x"], a["y"]), a["size"], a["char"], a["facing"], a["squash"], false, false, a["mood"])
+          		# Top XP & Level Bar
+          		draw_rect(Rect2(16, 12, 430, 46), Color(0.07, 0.09, 0.16, 0.92))
+          		draw_string(ui_font, Vector2(28, 32), "LV.%d  |  %d Coins  |  Boxes: %d" % [player_level, coins, mystery_boxes], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+          		var xp_w := 406.0 * clampf(float(player_xp) / float(xp_to_next), 0.0, 1.0)
+          		draw_rect(Rect2(28, 40, 406, 10), Color(0.2, 0.25, 0.35))
+          		draw_rect(Rect2(28, 40, xp_w, 10), Color(0.25, 0.92, 0.55))
 
           	if state == "menu":
           		_draw_logo()
-          		var items := [
-          			{"label": "PLAY MATCH (4-Player Lobby)", "col": Color(0.18, 0.82, 0.44), "tex": null},
-          			{"label": "NOT-A-STORE & DAILY PIGGY BANK", "col": Color(0.98, 0.42, 0.65), "tex": null},
-          			{"label": "MUTATORS (1-Jump Classic + Mods)", "col": Color(1.0, 0.68, 0.18), "tex": null},
-          			{"label": "ONLINE / LAN MULTIPLAYER", "col": Color(0.58, 0.42, 0.96), "tex": online_tex},
-          			{"label": "SETTINGS (Announcer: %s)" % announcer_names[selected_announcer_idx], "col": Color(0.30, 0.48, 0.72), "tex": null}
+          		var btns := [
+          			{"l": "LOCAL PLAY (All Skins Unlocked!)", "c": Color(0.18, 0.82, 0.44), "x": W * 0.14, "y": H * 0.29, "w": W * 0.34},
+          			{"l": "ONLINE / LAN (Unlocked Skins Only)", "c": Color(0.58, 0.42, 0.96), "x": W * 0.52, "y": H * 0.29, "w": W * 0.34},
+          			{"l": "NOT-A-STORE & PIGGY BANK", "c": Color(0.98, 0.42, 0.65), "x": W * 0.14, "y": H * 0.29 + 62, "w": W * 0.34},
+          			{"l": "MYSTERY BOXES (%d Ready!)" % mystery_boxes, "c": Color(1.0, 0.68, 0.18), "x": W * 0.52, "y": H * 0.29 + 62, "w": W * 0.34},
+          			{"l": "CAREER STATS (W:%d L:%d)" % [stats_wins, stats_losses], "c": Color(0.22, 0.68, 0.92), "x": W * 0.14, "y": H * 0.29 + 124, "w": W * 0.34},
+          			{"l": "FRIENDS (%d Online)" % friends_list.size(), "c": Color(0.26, 0.78, 0.68), "x": W * 0.52, "y": H * 0.29 + 124, "w": W * 0.34},
+          			{"l": "MODS TRANSLATOR (%d)" % translated_mods.size(), "c": Color(0.86, 0.46, 0.25), "x": W * 0.14, "y": H * 0.29 + 186, "w": W * 0.34},
+          			{"l": "SETTINGS & ANNOUNCERS", "c": Color(0.32, 0.46, 0.70), "x": W * 0.52, "y": H * 0.29 + 186, "w": W * 0.34}
           		]
-          		for i in range(items.size()):
-          			var rect := Rect2(W * 0.26, H * 0.29 + i * 58.0, W * 0.48, 48.0)
-          			var sel := (i == menu_idx)
-          			var c: Color = items[i]["col"]
-          			_draw_styled_box(rect, c if sel else Color(c.r, c.g, c.b, 0.86), Color.WHITE, 3.0 if sel else 0.0)
-          			if items[i]["tex"] != null:
-          				draw_texture_rect(items[i]["tex"], Rect2(rect.position + Vector2(12, 6), Vector2(36, 36)), false)
-          			draw_string(ui_font, Vector2(rect.position.x, rect.position.y + 31.0), items[i]["label"], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 20, Color.WHITE)
-          			var idx_copy := i
-          			clickable_rects.append({"rect": rect, "cb": func(): menu_idx = idx_copy; _activate_menu(idx_copy)})
-
-          	elif state == "lobby":
-          		_draw_lobby()
-          	elif state == "podium":
-          		_draw_podium()
-          	elif state == "store":
-          		_draw_store()
-          	elif state == "mutators":
-          		_draw_mutators()
-          	elif state == "online":
-          		_draw_online()
-          	elif state == "settings":
-          		_draw_settings()
-          	elif state == "playing":
-          		_draw_arena()
+          		for i in range(btns.size()):
+          			var b: Dictionary = btns[i]
+          			var r := Rect2(b["x"], b["y"], b["w"], 50.0)
+          			draw_rect(r, b["c"])
+          			draw_rect(r, Color.WHITE, false, 2.5 if menu_idx == i else 0.0)
+          			draw_string(ui_font, Vector2(r.position.x, r.position.y + 32), b["l"], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 17, Color.WHITE)
+          			var idx_c := i
+          			clickable_rects.append({"rect": r, "cb": func(): menu_idx = idx_c; _activate_menu(idx_c)})
+          	elif state == "lobby": _draw_lobby()
+          	elif state == "podium": _draw_podium()
+          	elif state == "store": _draw_store()
+          	elif state == "boxes": _draw_boxes()
+          	elif state == "stats": _draw_stats()
+          	elif state == "friends": _draw_friends()
+          	elif state == "mods": _draw_mods()
+          	elif state == "online": _draw_online()
+          	elif state == "settings": _draw_settings()
+          	elif state == "playing": _draw_arena()
 
           	for pt in particles:
-          		var alpha: float = clampf(pt["life"] / pt["max_life"], 0.0, 1.0)
+          		var al: float = clampf(pt["life"] / pt["max_life"], 0.0, 1.0)
           		if pt.get("tex") != null:
-          			var rad: float = pt["r"] * (1.4 - alpha * 0.4)
-          			draw_texture_rect(pt["tex"], Rect2(pt["x"] - rad, pt["y"] - rad, rad * 2.0, rad * 2.0), false, Color(1, 1, 1, alpha))
+          			draw_texture_rect(pt["tex"], Rect2(pt["x"] - pt["r"], pt["y"] - pt["r"], pt["r"] * 2.0, pt["r"] * 2.0), false, Color(1, 1, 1, al))
           		else:
           			var c: Color = pt["col"]
-          			draw_circle(Vector2(pt["x"], pt["y"]), pt["r"], Color(c.r, c.g, c.b, alpha))
+          			draw_circle(Vector2(pt["x"], pt["y"]), pt["r"], Color(c.r, c.g, c.b, al))
 
           	if banner_timer > 0.0:
-          		var brect := Rect2(W * 0.20, 54.0, W * 0.60, 36.0)
-          		draw_rect(brect, Color(0.10, 0.82, 0.45, 0.94))
-          		draw_string(ui_font, Vector2(brect.position.x, brect.position.y + 24.0), banner_text, HORIZONTAL_ALIGNMENT_CENTER, brect.size.x, 17, Color.WHITE)
+          		draw_rect(Rect2(W * 0.18, 62.0, W * 0.64, 34.0), Color(0.10, 0.82, 0.45, 0.95))
+          		draw_string(ui_font, Vector2(W * 0.18, 84.0), banner_text, HORIZONTAL_ALIGNMENT_CENTER, W * 0.64, 16, Color.WHITE)
 
-          	draw_string(ui_font, Vector2(16, H - 14), "GODOT 4.8 | FPS: %d | Skins: %d | Levels: %d" % [Engine.get_frames_per_second(), characters.size(), real_maps.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.4, 1.0, 0.6))
           	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
           	_draw_touch_controls()
 
           func _draw_logo() -> void:
-          	var shout_boost := (logo_shout_timer * 0.14) if logo_shout_timer > 0.0 else 0.0
-          	var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.005) * 0.035 + shout_boost
           	var cy := H * 0.15
-          	var logo_rect := Rect2(W * 0.22, cy - 48.0, W * 0.56, 96.0)
-          	clickable_rects.append({"rect": logo_rect, "cb": func(): _play_announcer_line()})
-
           	if logo_tex != null:
           		var sz := logo_tex.get_size()
-          		var target_w := minf(W * 0.56, 620.0) * pulse
-          		var sc := target_w / sz.x
-          		var lw := sz.x * sc
-          		var lh := sz.y * sc
-          		draw_texture_rect(logo_tex, Rect2(W * 0.5 - lw * 0.5, cy - lh * 0.5, lw, lh), false)
+          		var tw := minf(W * 0.54, 580.0)
+          		var sc := tw / sz.x
+          		draw_texture_rect(logo_tex, Rect2(W * 0.5 - tw * 0.5, cy - sz.y * sc * 0.5, tw, sz.y * sc), false)
           		return
+          	draw_string(ui_font, Vector2(0, cy + 16), "MOVE OR DIE", HORIZONTAL_ALIGNMENT_CENTER, W, 48, Color(0.25, 0.88, 1.0))
 
-          	var letters := [
-          		{"ch": "M", "col": Color(0.18, 0.72, 0.96), "w": 64.0},
-          		{"ch": "O", "col": Color(0.98, 0.78, 0.14), "w": 64.0},
-          		{"ch": "V", "col": Color(0.88, 0.24, 0.86), "w": 64.0},
-          		{"ch": "E", "col": Color(0.26, 0.88, 0.34), "w": 64.0},
-          		{"ch": "OR", "col": Color(0.22, 0.25, 0.32), "w": 52.0},
-          		{"ch": "D", "col": Color(0.95, 0.22, 0.24), "w": 64.0},
-          		{"ch": "I", "col": Color(0.95, 0.22, 0.24), "w": 46.0},
-          		{"ch": "E", "col": Color(0.95, 0.22, 0.24), "w": 64.0}
-          	]
-          	var total_w := 0.0
-          	for l in letters: total_w += l["w"] + 6.0
-          	var cur_x := W * 0.5 - (total_w * pulse) * 0.5
-          	for l in letters:
-          		var bw: float = l["w"] * pulse
-          		var bh := 76.0 * pulse
-          		var r := Rect2(cur_x, cy - bh * 0.5, bw, bh)
-          		draw_rect(Rect2(r.position + Vector2(4, 6), r.size), Color(0, 0, 0, 0.45))
-          		draw_rect(r, l["col"])
-          		draw_rect(r, Color(0.06, 0.06, 0.10), false, 3.5)
-          		draw_string(ui_font, Vector2(r.position.x, r.position.y + bh * 0.68), l["ch"], HORIZONTAL_ALIGNMENT_CENTER, bw, 34, Color.WHITE)
-          		cur_x += bw + 6.0 * pulse
-
-          func _draw_mod_char(pos: Vector2, size: float, cdata: Dictionary, facing: float, squash: float, has_bomb: bool, has_crown: bool, mood: String = "idle") -> void:
-          	var sx := 2.0 - squash
-          	var sy := squash
-          	var bw := size * sx
-          	var bh := size * sy
+          func _draw_char(pos: Vector2, size: float, cdata: Dictionary, facing: float, squash: float, has_bomb: bool, has_crown: bool, mood: String = "idle") -> void:
+          	var bw := size * (2.0 - squash)
+          	var bh := size * squash
           	var rect := Rect2(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh)
-
           	if cdata.get("tex") != null:
           		var tex: Texture2D = cdata["tex"]
-          		var tsz := tex.get_size()
-          		var aspect := tsz.x / maxf(1.0, tsz.y)
-          		var rw := bw * maxf(1.0, aspect)
-          		var rh := bh
-          		var draw_r := Rect2(pos.x - (rw * facing) * 0.5, pos.y - rh * 0.5, rw * facing, rh)
-          		draw_texture_rect(tex, draw_r, false)
+          		var rw := bw * maxf(1.0, tex.get_size().x / maxf(1.0, tex.get_size().y))
+          		draw_texture_rect(tex, Rect2(pos.x - (rw * facing) * 0.5, pos.y - bh * 0.5, rw * facing, bh), false)
           	else:
-          		draw_rect(Rect2(rect.position + Vector2(4, 6), rect.size), Color(0, 0, 0, 0.35))
           		draw_rect(rect, cdata["body"])
-          		draw_rect(Rect2(rect.position + Vector2(5, 4), Vector2(bw - 10, bh * 0.26)), Color(1, 1, 1, 0.22))
-          		draw_rect(rect, Color(0.06, 0.06, 0.10), false, 3.5)
-
-          	var flist: Array = face_textures.get(mood, [])
-          	if flist.is_empty():
-          		flist = face_textures.get("idle", [])
-          	if not flist.is_empty():
-          		var ftex: Texture2D = flist[0]
+          		draw_rect(rect, Color.BLACK, false, 3.0)
+          	var fl: Array = face_textures.get(mood, [])
+          	if fl.is_empty(): fl = face_textures.get("idle", [])
+          	if not fl.is_empty():
           		var fw := bw * 0.72
-          		var fh := bh * 0.45
-          		var fpos := Vector2(pos.x + facing * (bw * 0.08) - (fw * facing) * 0.5, pos.y - bh * 0.18)
-          		draw_texture_rect(ftex, Rect2(fpos, Vector2(fw * facing, fh)), false)
+          		draw_texture_rect(fl[0], Rect2(pos.x + facing * (bw * 0.08) - (fw * facing) * 0.5, pos.y - bh * 0.18, fw * facing, bh * 0.45), false)
           	elif cdata.get("tex") == null:
-          		var ex := facing * (bw * 0.12)
-          		var er := size * 0.16
-          		var ey := pos.y - bh * 0.06
-          		draw_circle(Vector2(pos.x - bw * 0.19 + ex, ey), er, Color.WHITE)
-          		draw_circle(Vector2(pos.x + bw * 0.19 + ex, ey), er, Color.WHITE)
-          		draw_circle(Vector2(pos.x - bw * 0.18 + ex * 1.25, ey), er * 0.46, Color(0.05, 0.05, 0.08))
-          		draw_circle(Vector2(pos.x + bw * 0.20 + ex * 1.25, ey), er * 0.46, Color(0.05, 0.05, 0.08))
-
+          		draw_circle(Vector2(pos.x - bw * 0.18, pos.y - bh * 0.06), size * 0.15, Color.WHITE)
+          		draw_circle(Vector2(pos.x + bw * 0.18, pos.y - bh * 0.06), size * 0.15, Color.WHITE)
           	if has_crown:
-          		var top_y := rect.position.y - 6.0
-          		if crown_tex != null:
-          			draw_texture_rect(crown_tex, Rect2(pos.x - 18, top_y - 24, 36, 26), false)
-          		else:
-          			var pts := PackedVector2Array([
-          				Vector2(pos.x - 15, top_y), Vector2(pos.x - 15, top_y - 16),
-          				Vector2(pos.x - 6, top_y - 6), Vector2(pos.x, top_y - 18),
-          				Vector2(pos.x + 6, top_y - 6), Vector2(pos.x + 15, top_y - 16),
-          				Vector2(pos.x + 15, top_y)
-          			])
-          			draw_colored_polygon(pts, Color(1.0, 0.85, 0.1))
-
+          		draw_circle(Vector2(pos.x, rect.position.y - 12.0), 10.0, Color(1.0, 0.85, 0.1))
           	if has_bomb:
-          		if bomb_tex != null:
-          			draw_texture_rect(bomb_tex, Rect2(pos.x - 14, rect.position.y - 30.0, 28, 28), false)
-          		else:
-          			draw_circle(Vector2(pos.x, rect.position.y - 18.0), 11.0, Color(1.0, 0.22, 0.12))
-          			draw_circle(Vector2(pos.x + 5.0, rect.position.y - 27.0), 4.5, Color(1.0, 0.92, 0.2))
+          		draw_circle(Vector2(pos.x, rect.position.y - 16.0), 11.0, Color(1.0, 0.22, 0.12))
 
           func _draw_lobby() -> void:
-          	var map_label := real_maps[current_map_idx % real_maps.size()]["name"] if not real_maps.is_empty() else "Classic Arena"
-          	draw_string(ui_font, Vector2(0, 44), "4-PLAYER LOBBY  |  Next Level: %s (Tap to Change)" % map_label, HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color.WHITE)
-          	var map_btn := Rect2(W * 0.25, 22, W * 0.50, 32)
-          	clickable_rects.append({"rect": map_btn, "cb": func():
-          		if not real_maps.is_empty():
-          			current_map_idx = (current_map_idx + 1) % real_maps.size()
-          			_play_sfx()
-          	})
-
-          	var total_slots := 1 + bots_count
+          	var mode_tag := "ONLINE LOBBY (Unlocked Skins Only)" if is_online_mode else "LOCAL LOBBY (All Skins Unlocked!)"
+          	draw_string(ui_font, Vector2(0, 44), "%s  |  Mutators: RANDOM EACH ROUND" % mode_tag, HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color(1.0, 0.85, 0.2))
           	var cw := W * 0.165
-          	var ch := H * 0.60
-          	var gap := 22.0
-          	var start_x := W * 0.5 - ((cw * 4.0 + gap * 3.0) * 0.5)
+          	var ch := H * 0.58
+          	var sx := W * 0.5 - ((cw * 4.0 + 66.0) * 0.5)
           	for i in range(4):
-          		var cx := start_x + i * (cw + gap)
+          		var cx := sx + i * (cw + 22.0)
           		var cy := 74.0
-          		var active := (i < total_slots)
-          		var scol: Color = slot_colors[i]
-          		var card_rect := Rect2(cx, cy, cw, ch)
-          		if panel_tex != null:
-          			draw_texture_rect(panel_tex, card_rect, false, Color(0.25, 0.30, 0.45, 0.92))
-          		else:
-          			draw_rect(card_rect, Color(0.07, 0.09, 0.15, 0.92))
-          		draw_rect(card_rect, scol if active else Color(scol.r, scol.g, scol.b, 0.35), false, 4.0)
+          		var active := (i <= bots_count)
+          		draw_rect(Rect2(cx, cy, cw, ch), Color(0.07, 0.09, 0.15, 0.92))
+          		draw_rect(Rect2(cx, cy, cw, ch), slot_colors[i], false, 3.5)
           		if active:
           			var sl: Dictionary = lobby_slots[i]
-          			var cdata: Dictionary = characters[sl["char_idx"] % characters.size()]
-          			draw_string(ui_font, Vector2(cx, cy + 28), sl["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 20, scol)
-          			var bounce := absf(sin(Time.get_ticks_msec() * 0.004 + i)) * 6.0
-          			_draw_mod_char(Vector2(cx + cw * 0.5, cy + ch * 0.34 - bounce), 88.0, cdata, 1.0, 1.0, false, i == 0, "happy" if sl["ready"] else "idle")
-          			draw_string(ui_font, Vector2(cx, cy + ch * 0.54), cdata["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 18, Color.WHITE)
-          			draw_string(ui_font, Vector2(cx, cy + ch * 0.61), "LEVEL %d" % sl["level"], HORIZONTAL_ALIGNMENT_CENTER, cw, 15, Color(0.75, 0.85, 1.0))
-
-          			var skin_rect := Rect2(cx + 14, cy + ch * 0.67, cw - 28, 36)
-          			draw_rect(skin_rect, Color(0.20, 0.68, 0.95))
-          			draw_string(ui_font, Vector2(skin_rect.position.x, skin_rect.position.y + 24), "< Skin >", HORIZONTAL_ALIGNMENT_CENTER, skin_rect.size.x, 17, Color.WHITE)
-          			var slot_i := i
-          			clickable_rects.append({"rect": skin_rect, "cb": func():
+          			var cd: Dictionary = characters[sl["char_idx"] % characters.size()]
+          			draw_string(ui_font, Vector2(cx, cy + 28), sl["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 19, slot_colors[i])
+          			_draw_char(Vector2(cx + cw * 0.5, cy + ch * 0.35), 84.0, cd, 1.0, 1.0, false, i == 0, "happy")
+          			draw_string(ui_font, Vector2(cx, cy + ch * 0.56), cd["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 16, Color.WHITE)
+          			var sr := Rect2(cx + 14, cy + ch * 0.65, cw - 28, 36)
+          			draw_rect(sr, Color(0.20, 0.68, 0.95))
+          			draw_string(ui_font, Vector2(sr.position.x, sr.position.y + 24), "< Skin >", HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 16, Color.WHITE)
+          			var si := i
+          			clickable_rects.append({"rect": sr, "cb": func():
           				for step in range(1, characters.size() + 1):
-          					var cand: int = (lobby_slots[slot_i]["char_idx"] + step) % characters.size()
-          					if characters[cand]["unlocked"]:
-          						lobby_slots[slot_i]["char_idx"] = cand
-          						if slot_i == 0:
-          							selected_char = cand
-          							_save_profile()
+          					var cand: int = (lobby_slots[si]["char_idx"] + step) % characters.size()
+          					if _can_use_char(cand):
+          						lobby_slots[si]["char_idx"] = cand
+          						if si == 0: selected_char = cand
           						break
           				_play_sfx()
           			})
+          			var rr := Rect2(cx + 14, cy + ch * 0.79, cw - 28, 40)
+          			draw_rect(rr, Color(0.24, 0.84, 0.34))
+          			draw_string(ui_font, Vector2(rr.position.x, rr.position.y + 26), "READY!", HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 18, Color.WHITE)
 
-          			var rdy_rect := Rect2(cx + 14, cy + ch * 0.80, cw - 28, 42)
-          			if ready_tex != null and sl["ready"]:
-          				draw_texture_rect(ready_tex, rdy_rect, false)
-          			else:
-          				draw_rect(rdy_rect, Color(0.24, 0.84, 0.34) if sl["ready"] else Color(0.45, 0.45, 0.52))
-          			draw_string(ui_font, Vector2(rdy_rect.position.x, rdy_rect.position.y + 28), "READY!" if sl["ready"] else "TAP READY", HORIZONTAL_ALIGNMENT_CENTER, rdy_rect.size.x, 19, Color.WHITE)
-          			clickable_rects.append({"rect": rdy_rect, "cb": func(): lobby_slots[slot_i]["ready"] = not lobby_slots[slot_i]["ready"]; _play_sfx()})
+          	var st_r := Rect2(W * 0.36, H - 118.0, W * 0.28, 50.0)
+          	draw_rect(st_r, Color(0.20, 0.88, 0.42))
+          	draw_string(ui_font, Vector2(st_r.position.x, st_r.position.y + 33), "START MATCH!", HORIZONTAL_ALIGNMENT_CENTER, st_r.size.x, 22, Color.WHITE)
+          	clickable_rects.append({"rect": st_r, "cb": func(): _start_round()})
+          	_draw_back_btn()
+
+          func _draw_boxes() -> void:
+          	draw_string(ui_font, Vector2(0, 50), "MYSTERY BOXES (Level Up to Earn Free Boxes!)", HORIZONTAL_ALIGNMENT_CENTER, W, 23, Color(1.0, 0.85, 0.2))
+          	var brect := Rect2(W * 0.33, 130.0, W * 0.34, 150.0)
+          	draw_rect(brect, Color(0.95, 0.55, 0.15))
+          	draw_rect(brect, Color.WHITE, false, 4.0)
+          	draw_string(ui_font, Vector2(brect.position.x, brect.position.y + 62), "OPEN MYSTERY BOX (%d Left)" % mystery_boxes, HORIZONTAL_ALIGNMENT_CENTER, brect.size.x, 22, Color.WHITE)
+          	draw_string(ui_font, Vector2(brect.position.x, brect.position.y + 102), "Tap to Unbox Skins & Coins!", HORIZONTAL_ALIGNMENT_CENTER, brect.size.x, 17, Color.WHITE)
+          	clickable_rects.append({"rect": brect, "cb": func():
+          		if mystery_boxes <= 0:
+          			_notify("No boxes left! Win games to Level Up!")
+          			return
+          		mystery_boxes -= 1
+          		_play_announcer_line(-1, "box")
+          		var locked: Array = []
+          		for idx in range(characters.size()):
+          			if not characters[idx]["unlocked"]: locked.append(idx)
+          		if not locked.is_empty():
+          			var pick: int = locked[randi() % locked.size()]
+          			characters[pick]["unlocked"] = true
+          			box_reward_text = "UNBOXED SKIN: " + characters[pick]["name"] + "!"
           		else:
-          			var empty_rect := Rect2(cx, cy, cw, ch)
-          			draw_string(ui_font, Vector2(cx, cy + ch * 0.48), "+ ADD BOT", HORIZONTAL_ALIGNMENT_CENTER, cw, 18, Color(0.7, 0.75, 0.85))
-          			clickable_rects.append({"rect": empty_rect, "cb": func(): bots_count = mini(3, bots_count + 1)})
+          			coins += 350
+          			box_reward_text = "UNBOXED +350 COINS!"
+          		_notify(box_reward_text)
+          		_save_profile()
+          	})
+          	if box_reward_text != "":
+          		draw_string(ui_font, Vector2(0, 330), box_reward_text, HORIZONTAL_ALIGNMENT_CENTER, W, 24, Color(0.3, 1.0, 0.5))
+          	_draw_back_btn()
 
-          	var start_rect := Rect2(W * 0.36, H - 118.0, W * 0.28, 52.0)
-          	_draw_styled_box(start_rect, Color(0.20, 0.88, 0.42), Color.WHITE, 3.0)
-          	draw_string(ui_font, Vector2(start_rect.position.x, start_rect.position.y + 34), "START MATCH!", HORIZONTAL_ALIGNMENT_CENTER, start_rect.size.x, 22, Color.WHITE)
-          	clickable_rects.append({"rect": start_rect, "cb": func(): _start_round()})
+          func _draw_stats() -> void:
+          	draw_string(ui_font, Vector2(0, 50), "PLAYER CAREER STATISTICS", HORIZONTAL_ALIGNMENT_CENTER, W, 24, Color(0.35, 0.85, 1.0))
+          	var wr := int((float(stats_wins) / float(maxi(1, stats_matches))) * 100.0)
+          	var rows := [
+          		"Player Level: %d  (XP: %d / %d)" % [player_level, player_xp, xp_to_next],
+          		"Matches Played: %d" % stats_matches,
+          		"Matches Won: %d  |  Matches Lost: %d" % [stats_wins, stats_losses],
+          		"Win Rate: %d%%  |  Total Eliminations: %d" % [wr, stats_kills],
+          		"Unlocked Skins: %d / %d" % [characters.filter(func(c): return c["unlocked"]).size(), characters.size()]
+          	]
+          	for i in range(rows.size()):
+          		draw_rect(Rect2(W * 0.24, 100.0 + i * 56.0, W * 0.52, 44.0), Color(0.12, 0.16, 0.28, 0.94))
+          		draw_string(ui_font, Vector2(W * 0.24, 128.0 + i * 56.0), rows[i], HORIZONTAL_ALIGNMENT_CENTER, W * 0.52, 19, Color.WHITE)
+          	_draw_back_btn()
 
-          	var back_rect := Rect2(W * 0.18, H - 114.0, W * 0.14, 44.0)
-          	_draw_styled_box(back_rect, Color(0.88, 0.28, 0.36), Color.WHITE, 0.0)
-          	draw_string(ui_font, Vector2(back_rect.position.x, back_rect.position.y + 28), "<- BACK", HORIZONTAL_ALIGNMENT_CENTER, back_rect.size.x, 18, Color.WHITE)
-          	clickable_rects.append({"rect": back_rect, "cb": func(): state = "menu"})
+          func _draw_friends() -> void:
+          	draw_string(ui_font, Vector2(0, 48), "FRIENDS LIST  |  Your Friend Code: %s" % friend_code, HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color(0.3, 0.95, 0.75))
+          	for i in range(friends_list.size()):
+          		var fr: Dictionary = friends_list[i]
+          		var r := Rect2(W * 0.22, 100.0 + i * 58.0, W * 0.56, 46.0)
+          		draw_rect(r, Color(0.14, 0.20, 0.34, 0.95))
+          		draw_string(ui_font, Vector2(r.position.x + 18, r.position.y + 29), "%s (Lv.%d) - %s  [Tap to Invite]" % [fr["name"], fr["level"], fr["status"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+          		var fn: String = fr["name"]
+          		clickable_rects.append({"rect": r, "cb": func(): _notify("Sent Lobby Invite to " + fn + "!")})
+          	var add_r := Rect2(W * 0.34, 340.0, W * 0.32, 46.0)
+          	draw_rect(add_r, Color(0.22, 0.72, 0.95))
+          	draw_string(ui_font, Vector2(add_r.position.x, add_r.position.y + 30), "+ ADD RANDOM FRIEND", HORIZONTAL_ALIGNMENT_CENTER, add_r.size.x, 18, Color.WHITE)
+          	clickable_rects.append({"rect": add_r, "cb": func():
+          		var nf := "Player_" + str(randi_range(100, 999))
+          		friends_list.append({"name": nf, "status": "Online", "level": randi_range(3, 30)})
+          		_notify("Added " + nf + " to Friends!")
+          	})
+          	_draw_back_btn()
 
-          func _draw_podium() -> void:
-          	var total_slots := 1 + bots_count
-          	var max_bar_h := H * 0.42
-          	var base_y := H * 0.76
-          	var col_w := 105.0
-          	var gap := 36.0
-          	var start_x := W * 0.42 - ((col_w * total_slots + gap * (total_slots - 1)) * 0.5)
-
-          	var champ_name := ""
-          	for i in range(total_slots):
-          		if lobby_slots[i]["score"] >= goal_points:
-          			champ_name = lobby_slots[i]["name"]
-
-          	var title := ("MATCH CHAMPION: " + champ_name + "!") if champ_name != "" else ("GOAL: %d POINTS" % goal_points)
-          	draw_string(ui_font, Vector2(0, 44), title, HORIZONTAL_ALIGNMENT_CENTER, W * 0.84, 24, Color.WHITE)
-
-          	for i in range(total_slots):
-          		var sl: Dictionary = lobby_slots[i]
-          		var scol: Color = slot_colors[i]
-          		var cdata: Dictionary = characters[sl["char_idx"] % characters.size()]
-          		var bx := start_x + i * (col_w + gap)
-          		var ratio := clampf(sl["anim_score"] / float(goal_points), 0.08, 1.0)
-          		var bh := max_bar_h * ratio
-          		var by := base_y - bh
-
-          		if round_winner_id == i:
-          			var beam := PackedVector2Array([Vector2(bx + 15, 0), Vector2(bx + col_w - 15, 0), Vector2(bx + col_w + 15, by), Vector2(bx - 15, by)])
-          			draw_colored_polygon(beam, Color(1, 1, 1, 0.14))
-
-          		draw_rect(Rect2(bx, by, col_w, bh), scol)
-          		draw_rect(Rect2(bx, by, col_w, bh), Color(0.06, 0.06, 0.10), false, 3.0)
-          		draw_string(ui_font, Vector2(bx, by + 36), str(int(round(sl["anim_score"]))), HORIZONTAL_ALIGNMENT_CENTER, col_w, 30, Color.WHITE)
-          		draw_string(ui_font, Vector2(bx - 15, by - 12), sl["name"], HORIZONTAL_ALIGNMENT_CENTER, col_w + 30, 17, scol)
-          		_draw_mod_char(Vector2(bx + col_w * 0.5, by - 58.0), 64.0, cdata, 1.0, 1.0, false, round_winner_id == i, "happy" if round_winner_id == i else "idle")
-
-          	var hrect := Rect2(W * 0.72, 95.0, W * 0.24, H * 0.52)
-          	draw_rect(hrect, Color(0.07, 0.09, 0.15, 0.90))
-          	draw_string(ui_font, Vector2(hrect.position.x, hrect.position.y + 30), "ROUNDS PLAYED", HORIZONTAL_ALIGNMENT_CENTER, hrect.size.x, 19, Color(1, 0.85, 0.2))
-          	for idx in range(round_history.size()):
-          		draw_string(ui_font, Vector2(hrect.position.x + 16, hrect.position.y + 68 + idx * 34), "• " + round_history[idx], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
-
-          	var next_rect := Rect2(W * 0.35, H - 112.0, W * 0.30, 50.0)
-          	_draw_styled_box(next_rect, Color(0.20, 0.85, 0.45), Color.WHITE, 2.0)
-          	draw_string(ui_font, Vector2(next_rect.position.x, next_rect.position.y + 32), "BACK TO LOBBY" if champ_name != "" else "NEXT ROUND ->", HORIZONTAL_ALIGNMENT_CENTER, next_rect.size.x, 20, Color.WHITE)
-          	clickable_rects.append({"rect": next_rect, "cb": func(): _handle_confirm_action()})
+          func _draw_mods() -> void:
+          	draw_string(ui_font, Vector2(0, 48), "REAL MODS TRANSLATOR (Drop .png / .lua / .json in user://mods/)", HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color(1.0, 0.75, 0.25))
+          	var scan_r := Rect2(W * 0.32, 92.0, W * 0.36, 46.0)
+          	draw_rect(scan_r, Color(0.20, 0.80, 0.46))
+          	draw_string(ui_font, Vector2(scan_r.position.x, scan_r.position.y + 30), "RESCAN & TRANSLATE MODS", HORIZONTAL_ALIGNMENT_CENTER, scan_r.size.x, 18, Color.WHITE)
+          	clickable_rects.append({"rect": scan_r, "cb": func(): _scan_translated_mods(); _notify("Scanned user://mods/ (%d active)" % translated_mods.size())})
+          	if translated_mods.is_empty():
+          		draw_string(ui_font, Vector2(0, 185), "Place character .png skins or .lua/.json mutator mods into Android/data/com.awesome.moveordie/files/mods/", HORIZONTAL_ALIGNMENT_CENTER, W, 16, Color(0.8, 0.85, 0.95))
+          	for i in range(mini(6, translated_mods.size())):
+          		draw_string(ui_font, Vector2(0, 175 + i * 32), "• " + translated_mods[i], HORIZONTAL_ALIGNMENT_CENTER, W, 18, Color(0.4, 1.0, 0.6))
+          	_draw_back_btn()
 
           func _draw_store() -> void:
-          	var max_pages := maxi(1, int(ceil(float(characters.size()) / 8.0)))
-          	store_page = clampi(store_page, 0, max_pages - 1)
-          	draw_string(ui_font, Vector2(0, 42), "NOT-A-STORE & PIGGY BANK (Page %d/%d)" % [store_page + 1, max_pages], HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color(1, 0.85, 0.2))
-
-          	var prect := Rect2(W * 0.20, 62.0, W * 0.60, 64.0)
-          	draw_rect(prect, Color(0.94, 0.38, 0.65))
-          	draw_rect(prect, Color.WHITE, false, 3.0)
-          	draw_string(ui_font, Vector2(prect.position.x + 24, prect.position.y + 26), "DAILY PIGGY BANK (Lv.%d) - Tap to Feed 50 Coins!" % piggy_level, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
-          	var bar_bg := Rect2(prect.position.x + 24, prect.position.y + 36, prect.size.x - 48, 18)
-          	draw_rect(bar_bg, Color(0.15, 0.08, 0.15, 0.8))
-          	var fill_w := (bar_bg.size.x - 4.0) * clampf(float(piggy_coins) / float(piggy_goal), 0.0, 1.0)
-          	draw_rect(Rect2(bar_bg.position + Vector2(2, 2), Vector2(fill_w, 14)), Color(1.0, 0.85, 0.15))
-          	draw_string(ui_font, Vector2(bar_bg.position.x, bar_bg.position.y + 14), "%d / %d COINS" % [piggy_coins, piggy_goal], HORIZONTAL_ALIGNMENT_CENTER, bar_bg.size.x, 14, Color.WHITE)
-          	clickable_rects.append({"rect": prect, "cb": func():
-          		if coins >= 50:
-          			coins -= 50
-          			piggy_coins += 50
-          			_play_sfx()
-          			if piggy_coins >= piggy_goal:
-          				var bonus := 250 * piggy_level
-          				coins += bonus
-          				piggy_coins = 0
-          				piggy_level += 1
-          				piggy_goal += 150
-          				_notify("PIGGY SMASHED! +%d COINS!" % bonus)
-          			else:
-          				_notify("Fed Piggy +50 Coins (%d/%d)" % [piggy_coins, piggy_goal])
-          			_save_profile()
-          		else:
-          			_notify("Need 50 Coins! Win rounds to earn more")
-          	})
-
+          	var max_p := maxi(1, int(ceil(float(characters.size()) / 8.0)))
+          	store_page = clampi(store_page, 0, max_p - 1)
+          	draw_string(ui_font, Vector2(0, 44), "NOT-A-STORE (Unlock Skins for Online Mode!)", HORIZONTAL_ALIGNMENT_CENTER, W, 21, Color(1, 0.85, 0.2))
           	var start_i := store_page * 8
-          	var end_i := mini(characters.size(), start_i + 8)
-          	for idx in range(start_i, end_i):
-          		var local_i := idx - start_i
-          		var col_i := local_i % 4
-          		var row_i := local_i / 4
+          	for idx in range(start_i, mini(characters.size(), start_i + 8)):
+          		var li := idx - start_i
           		var cw := W * 0.165
-          		var ch := 120.0
-          		var cx := W * 0.15 + col_i * (cw + 16.0)
-          		var cy := 142.0 + row_i * (ch + 14.0)
-          		var crect := Rect2(cx, cy, cw, ch)
-          		var ch_data: Dictionary = characters[idx]
-          		draw_rect(crect, Color(0.14, 0.18, 0.32, 0.94))
-          		draw_rect(crect, Color(0.25, 0.95, 0.5) if selected_char == idx else Color(1, 1, 1, 0.4), false, 3.0 if selected_char == idx else 1.5)
-          		_draw_mod_char(Vector2(cx + cw * 0.5, cy + 46.0), 56.0, ch_data, 1.0, 1.0, false, false, "happy")
-          		draw_string(ui_font, Vector2(cx, cy + 88), ch_data["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 16, Color.WHITE)
-          		var tag := "EQUIPPED" if selected_char == idx else ("OWNED" if ch_data["unlocked"] else ("%d Coins" % ch_data["price"]))
-          		draw_string(ui_font, Vector2(cx, cy + 110), tag, HORIZONTAL_ALIGNMENT_CENTER, cw, 14, Color(0.35, 0.95, 0.45) if ch_data["unlocked"] else Color(1.0, 0.85, 0.25))
+          		var cx := W * 0.15 + (li % 4) * (cw + 16.0)
+          		var cy := 90.0 + (li / 4) * 145.0
+          		var cr := Rect2(cx, cy, cw, 130.0)
+          		var cd: Dictionary = characters[idx]
+          		draw_rect(cr, Color(0.14, 0.18, 0.32, 0.94))
+          		_draw_char(Vector2(cx + cw * 0.5, cy + 48.0), 56.0, cd, 1.0, 1.0, false, false, "happy")
+          		draw_string(ui_font, Vector2(cx, cy + 94), cd["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 15, Color.WHITE)
+          		draw_string(ui_font, Vector2(cx, cy + 116), "UNLOCKED" if cd["unlocked"] else ("%d Coins" % cd["price"]), HORIZONTAL_ALIGNMENT_CENTER, cw, 14, Color(0.35, 0.95, 0.45) if cd["unlocked"] else Color(1, 0.85, 0.2))
           		var ci := idx
-          		clickable_rects.append({"rect": crect, "cb": func():
-          			var c_obj: Dictionary = characters[ci]
-          			if c_obj["unlocked"]:
-          				selected_char = ci
-          				lobby_slots[0]["char_idx"] = ci
-          				_notify("Equipped: " + c_obj["name"])
+          		clickable_rects.append({"rect": cr, "cb": func():
+          			if not characters[ci]["unlocked"] and coins >= characters[ci]["price"]:
+          				coins -= characters[ci]["price"]
+          				characters[ci]["unlocked"] = true
           				_save_profile()
-          			elif coins >= c_obj["price"]:
-          				coins -= c_obj["price"]
-          				c_obj["unlocked"] = true
-          				selected_char = ci
-          				lobby_slots[0]["char_idx"] = ci
-          				_notify("UNLOCKED " + c_obj["name"] + "!")
-          				_save_profile()
-          			else:
-          				_notify("Need %d Coins!" % c_obj["price"])
+          				_notify("Unlocked " + characters[ci]["name"] + " for Online!")
           		})
-
-          	if max_pages > 1:
-          		var next_p := Rect2(W * 0.64, H - 120.0, W * 0.16, 42.0)
-          		draw_rect(next_p, Color(0.24, 0.64, 0.95))
-          		draw_string(ui_font, Vector2(next_p.position.x, next_p.position.y + 28), "NEXT PAGE >", HORIZONTAL_ALIGNMENT_CENTER, next_p.size.x, 17, Color.WHITE)
-          		clickable_rects.append({"rect": next_p, "cb": func(): store_page = (store_page + 1) % max_pages})
-
-          	var back_rect := Rect2(W * 0.40, H - 120.0, W * 0.20, 42.0)
-          	draw_rect(back_rect, Color(0.92, 0.28, 0.36))
-          	draw_string(ui_font, Vector2(back_rect.position.x, back_rect.position.y + 28), "BACK TO MENU", HORIZONTAL_ALIGNMENT_CENTER, back_rect.size.x, 18, Color.WHITE)
-          	clickable_rects.append({"rect": back_rect, "cb": func(): state = "menu"})
-
-          func _draw_mutators() -> void:
-          	draw_string(ui_font, Vector2(0, 44), "MUTATORS (Default = 1-Jump Classic | Tap to Toggle)", HORIZONTAL_ALIGNMENT_CENTER, W, 21, Color(1, 0.82, 0.2))
-          	for i in range(mutators.size()):
-          		var m: Dictionary = mutators[i]
-          		var rect := Rect2(W * 0.18, 78.0 + i * 52.0, W * 0.64, 44.0)
-          		draw_rect(rect, Color(0.16, 0.22, 0.38, 0.95))
-          		var st := ("[LOCKED %d$]" % m["price"]) if not m["unlocked"] else ("[ON]" if m["active"] else "[OFF]")
-          		draw_string(ui_font, Vector2(rect.position.x + 16, rect.position.y + 28), st + "  " + m["name"] + " - " + m["desc"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.25, 0.95, 0.45) if m["active"] else Color.WHITE)
-          		var mi := i
-          		clickable_rects.append({"rect": rect, "cb": func():
-          			if mutators[mi]["unlocked"]:
-          				mutators[mi]["active"] = not mutators[mi]["active"]
-          				auto_mutators = false
-          				_play_sfx()
-          			else:
-          				_notify("Locked! Win more coins to unlock")
-          		})
-          	var back_rect := Rect2(W * 0.40, H - 120.0, W * 0.20, 42.0)
-          	draw_rect(back_rect, Color(0.92, 0.28, 0.36))
-          	draw_string(ui_font, Vector2(back_rect.position.x, back_rect.position.y + 28), "BACK TO MENU", HORIZONTAL_ALIGNMENT_CENTER, back_rect.size.x, 18, Color.WHITE)
-          	clickable_rects.append({"rect": back_rect, "cb": func(): state = "menu"})
+          	_draw_back_btn()
 
           func _draw_online() -> void:
-          	draw_string(ui_font, Vector2(0, 56), "ONLINE & LAN MULTIPLAYER", HORIZONTAL_ALIGNMENT_CENTER, W, 24, Color(0.35, 0.85, 1.0))
-          	if online_tex != null:
-          		draw_texture_rect(online_tex, Rect2(W * 0.5 - 48, 82, 96, 96), false)
-          	draw_string(ui_font, Vector2(0, 200), "Status: " + net_status, HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color.WHITE)
-          	var hrect := Rect2(W * 0.25, 235.0, W * 0.23, 52.0)
-          	draw_rect(hrect, Color(0.20, 0.80, 0.46))
-          	draw_string(ui_font, Vector2(hrect.position.x, hrect.position.y + 33), "HOST ROOM", HORIZONTAL_ALIGNMENT_CENTER, hrect.size.x, 20, Color.WHITE)
-          	clickable_rects.append({"rect": hrect, "cb": func():
-          		var err := udp_peer.bind(27015)
-          		net_status = "Hosting UDP Room on Port 27015" if err == OK else "Port 27015 Ready"
-          		_notify(net_status)
-          	})
-          	var jrect := Rect2(W * 0.52, 235.0, W * 0.23, 52.0)
-          	draw_rect(jrect, Color(0.25, 0.65, 0.96))
-          	draw_string(ui_font, Vector2(jrect.position.x, jrect.position.y + 33), "JOIN LAN", HORIZONTAL_ALIGNMENT_CENTER, jrect.size.x, 20, Color.WHITE)
-          	clickable_rects.append({"rect": jrect, "cb": func():
-          		net_status = "Scanning LAN Rooms on Port 27015..."
-          		_notify(net_status)
-          	})
-          	var back_rect := Rect2(W * 0.40, H - 120.0, W * 0.20, 42.0)
-          	draw_rect(back_rect, Color(0.92, 0.28, 0.36))
-          	draw_string(ui_font, Vector2(back_rect.position.x, back_rect.position.y + 28), "BACK", HORIZONTAL_ALIGNMENT_CENTER, back_rect.size.x, 18, Color.WHITE)
-          	clickable_rects.append({"rect": back_rect, "cb": func(): state = "menu"})
+          	draw_string(ui_font, Vector2(0, 56), "ONLINE / LAN (Only Unlocked Skins Available)", HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color(0.35, 0.85, 1.0))
+          	draw_string(ui_font, Vector2(0, 120), "Status: " + net_status, HORIZONTAL_ALIGNMENT_CENTER, W, 19, Color.WHITE)
+          	var hr := Rect2(W * 0.24, 170.0, W * 0.24, 50.0)
+          	draw_rect(hr, Color(0.20, 0.80, 0.46))
+          	draw_string(ui_font, Vector2(hr.position.x, hr.position.y + 32), "HOST ROOM", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 19, Color.WHITE)
+          	clickable_rects.append({"rect": hr, "cb": func(): udp_peer.bind(27015); net_status = "Hosting UDP Port 27015"; state = "lobby"})
+          	var jr := Rect2(W * 0.52, 170.0, W * 0.24, 50.0)
+          	draw_rect(jr, Color(0.25, 0.65, 0.96))
+          	draw_string(ui_font, Vector2(jr.position.x, jr.position.y + 32), "JOIN LAN", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 19, Color.WHITE)
+          	clickable_rects.append({"rect": jr, "cb": func(): net_status = "Joined Local Room"; state = "lobby"})
+          	_draw_back_btn()
 
           func _draw_settings() -> void:
-          	draw_string(ui_font, Vector2(0, 46), "SETTINGS & ANNOUNCER VOICE PACKS", HORIZONTAL_ALIGNMENT_CENTER, W, 24, Color(0.35, 0.85, 1.0))
+          	draw_string(ui_font, Vector2(0, 48), "SETTINGS & ANNOUNCER VOICES", HORIZONTAL_ALIGNMENT_CENTER, W, 23, Color(0.35, 0.85, 1.0))
           	var cur_ann: String = announcer_names[selected_announcer_idx % announcer_names.size()]
           	var opts := [
-          		{"txt": "Announcer Voice: %s (Tap to Switch & Preview!)" % cur_ann, "cb": func():
-          			selected_announcer_idx = (selected_announcer_idx + 1) % announcer_names.size()
-          			voice_sample_idx += 1
-          			_play_announcer_line(voice_sample_idx)
-          			_notify("Announcer: " + announcer_names[selected_announcer_idx])
-          			_save_profile()
-          		},
-          		{"txt": "Test Announcer Voice Lines (Tap for Random Phrase)", "cb": func():
-          			voice_sample_idx += 1
-          			_play_announcer_line(voice_sample_idx)
-          		},
-          		{"txt": "AI Bots Count: %d (Tap to Cycle)" % bots_count, "cb": func(): bots_count = (bots_count % 3) + 1},
-          		{"txt": "Auto-Rotate Mutators: %s | Goal: %d pts" % ["ON" if auto_mutators else "OFF", goal_points], "cb": func(): auto_mutators = not auto_mutators; goal_points = 30 if goal_points == 50 else 50},
-          		{"txt": "Back to Main Menu", "cb": func(): state = "menu"}
+          		{"txt": "Announcer Voice: %s (Tap to Change & Listen)" % cur_ann, "cb": func(): selected_announcer_idx = (selected_announcer_idx + 1) % announcer_names.size(); voice_sample_idx += 1; _play_announcer_line(voice_sample_idx); _save_profile()},
+          		{"txt": "Bots Count: %d (Tap to Cycle)" % bots_count, "cb": func(): bots_count = (bots_count % 3) + 1},
+          		{"txt": "Goal Score: %d Points" % goal_points, "cb": func(): goal_points = 30 if goal_points == 50 else 50}
           	]
           	for i in range(opts.size()):
-          		var rect := Rect2(W * 0.20, 100.0 + i * 60.0, W * 0.60, 48.0)
-          		draw_rect(rect, Color(0.20, 0.35, 0.58))
-          		draw_string(ui_font, Vector2(rect.position.x, rect.position.y + 31), opts[i]["txt"], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 19, Color.WHITE)
-          		clickable_rects.append({"rect": rect, "cb": opts[i]["cb"]})
+          		var r := Rect2(W * 0.22, 110.0 + i * 64.0, W * 0.56, 48.0)
+          		draw_rect(r, Color(0.20, 0.35, 0.58))
+          		draw_string(ui_font, Vector2(r.position.x, r.position.y + 31), opts[i]["txt"], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 19, Color.WHITE)
+          		clickable_rects.append({"rect": r, "cb": opts[i]["cb"]})
+          	_draw_back_btn()
+
+          func _draw_podium() -> void:
+          	var total := 1 + bots_count
+          	var sx := W * 0.5 - ((105.0 * total + 36.0 * (total - 1)) * 0.5)
+          	draw_string(ui_font, Vector2(0, 44), "ROUND RESULTS  |  GOAL: %d PTS" % goal_points, HORIZONTAL_ALIGNMENT_CENTER, W, 23, Color.WHITE)
+          	for i in range(total):
+          		var sl: Dictionary = lobby_slots[i]
+          		var bx := sx + i * 141.0
+          		var bh := (H * 0.40) * clampf(sl["anim_score"] / float(goal_points), 0.08, 1.0)
+          		var by := H * 0.76 - bh
+          		draw_rect(Rect2(bx, by, 105.0, bh), slot_colors[i])
+          		draw_string(ui_font, Vector2(bx, by + 34), str(int(round(sl["anim_score"]))), HORIZONTAL_ALIGNMENT_CENTER, 105.0, 28, Color.WHITE)
+          		_draw_char(Vector2(bx + 52.5, by - 54.0), 60.0, characters[sl["char_idx"] % characters.size()], 1.0, 1.0, false, round_winner_id == i, "happy" if round_winner_id == i else "idle")
+          	var nr := Rect2(W * 0.35, H - 112.0, W * 0.30, 50.0)
+          	draw_rect(nr, Color(0.20, 0.85, 0.45))
+          	draw_string(ui_font, Vector2(nr.position.x, nr.position.y + 32), "CONTINUE ->", HORIZONTAL_ALIGNMENT_CENTER, nr.size.x, 20, Color.WHITE)
+          	clickable_rects.append({"rect": nr, "cb": func(): _finish_podium_step()})
 
           func _draw_arena() -> void:
           	for plat in platforms:
           		if not plat["broken"]:
-          			var shake := sin(plat["crumble"] * 45.0) * 4.0 if plat["crumble"] > 0.0 else 0.0
-          			var prect := Rect2(plat["x"] + shake, plat["y"], plat["w"], plat["h"])
-          			draw_rect(prect, Color(0.24, 0.30, 0.50))
-          			draw_rect(Rect2(prect.position, Vector2(plat["w"], 6.0)), Color(0.45, 0.85, 1.0))
-
-          	# Draw Explosion Gamemode expanding warning & blast circles
-          	if current_mode["id"] == "explosion":
-          		for z in explosion_zones:
-          			var zpos := Vector2(z["x"], z["y"])
-          			var zr: float = z["r"]
-          			draw_circle(zpos, zr, Color(1.0, 0.32, 0.12, 0.28))
-          			draw_arc(zpos, zr, 0, TAU, 36, Color(1.0, 0.82, 0.15, 0.9), 3.5)
-          			if explosion_tex != null:
-          				draw_texture_rect(explosion_tex, Rect2(zpos.x - zr * 0.8, zpos.y - zr * 0.8, zr * 1.6, zr * 1.6), false, Color(1, 1, 1, 0.75))
-
+          			draw_rect(Rect2(plat["x"], plat["y"], plat["w"], plat["h"]), plat["paint"])
+          			draw_rect(Rect2(plat["x"], plat["y"], plat["w"], 6.0), Color(0.45, 0.85, 1.0))
+          	if sudden_death and sd_wall_x > 0.0:
+          		draw_rect(Rect2(0, 0, sd_wall_x, H), Color(0.95, 0.15, 0.2, 0.75))
+          		draw_rect(Rect2(W - sd_wall_x, 0, sd_wall_x, H), Color(0.95, 0.15, 0.2, 0.75))
+          	for z in explosion_zones:
+          		draw_circle(Vector2(z["x"], z["y"]), z["r"], Color(1.0, 0.32, 0.12, 0.28))
+          		draw_arc(Vector2(z["x"], z["y"]), z["r"], 0, TAU, 32, Color(1.0, 0.85, 0.15), 3.0)
+          	for lc in loot_coins:
+          		draw_circle(Vector2(lc["x"], lc["y"]), 12.0, Color(1.0, 0.85, 0.15))
           	if current_mode["id"] == "spike_ball":
-          		var sb_pos := Vector2(spike_ball["x"], spike_ball["y"])
-          		draw_circle(sb_pos, spike_ball["r"], Color(0.95, 0.22, 0.28))
-          		draw_arc(sb_pos, spike_ball["r"], 0, TAU, 32, Color.WHITE, 3.5)
-          	elif current_mode["id"] == "hat_chase" and crown_item["holder"] == -1:
-          		var cy: float = crown_item["y"] + sin(crown_item["bob"]) * 8.0
-          		var cx: float = crown_item["x"]
-          		if crown_tex != null:
-          			draw_texture_rect(crown_tex, Rect2(cx - 20, cy - 16, 40, 30), false)
-          		else:
-          			var cpts := PackedVector2Array([Vector2(cx-18, cy+10), Vector2(cx-18, cy-12), Vector2(cx-7, cy), Vector2(cx, cy-16), Vector2(cx+7, cy), Vector2(cx+18, cy-12), Vector2(cx+18, cy+10)])
-          			draw_colored_polygon(cpts, Color(1.0, 0.85, 0.1))
-
+          		draw_circle(Vector2(spike_ball["x"], spike_ball["y"]), spike_ball["r"], Color(0.95, 0.22, 0.28))
           	for p in players:
           		if p["alive"]:
-          			_draw_mod_char(Vector2(p["x"], p["y"]), p["size"], p["char"], p["facing"], p["squash"], p["has_bomb"], p["has_crown"], p["mood"])
-          			var bw := 56.0
-          			var bar_pos := Vector2(p["x"] - bw * 0.5, p["y"] - p["size"] * 0.5 - 16.0)
-          			draw_rect(Rect2(bar_pos, Vector2(bw, 8.0)), Color(0, 0, 0, 0.65))
-          			var ratio := maxf(0.0, p["hp"] / 100.0)
-          			draw_rect(Rect2(bar_pos + Vector2(1, 1), Vector2((bw - 2.0) * ratio, 6.0)), Color(1.0 - ratio, ratio, 0.2))
+          			_draw_char(Vector2(p["x"], p["y"]), p["size"], p["char"], p["facing"], p["squash"], p["has_bomb"], p["has_crown"], p["mood"])
+          			var bp := Vector2(p["x"] - 28.0, p["y"] - p["size"] * 0.5 - 14.0)
+          			draw_rect(Rect2(bp, Vector2(56.0, 7.0)), Color.BLACK)
+          			draw_rect(Rect2(bp + Vector2(1, 1), Vector2(54.0 * maxf(0.0, p["hp"] / 100.0), 5.0)), Color.GREEN)
+          	draw_string(ui_font, Vector2(0, 30), "%s (%s) | %.1fs" % [current_mode["name"], current_map_name, maxf(0.0, round_timer)], HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color.WHITE)
 
-          	draw_string(ui_font, Vector2(0, 32), "%s (%s)  |  TIME: %.1f" % [current_mode["name"], current_map_name, maxf(0.0, round_timer)], HORIZONTAL_ALIGNMENT_CENTER, W, 21, Color.WHITE)
-          	for i in range(players.size()):
-          		var p: Dictionary = players[i]
-          		draw_string(ui_font, Vector2(24 + i * 150, 32), "%s: %d" % [p["name"], lobby_slots[p["id"]]["score"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, p["slot_col"])
+          func _draw_back_btn() -> void:
+          	var br := Rect2(W * 0.40, H - 116.0, W * 0.20, 42.0)
+          	draw_rect(br, Color(0.92, 0.28, 0.36))
+          	draw_string(ui_font, Vector2(br.position.x, br.position.y + 28), "BACK TO MENU", HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 18, Color.WHITE)
+          	clickable_rects.append({"rect": br, "cb": func(): state = "menu"})
 
           func _draw_touch_controls() -> void:
           	_draw_btn(Vector2(W * 0.085, H * 0.78), H * 0.075, tc_anim["l"], Color(0.25, 0.78, 1.0), "left")
@@ -1742,19 +1400,14 @@ jobs:
           func _draw_btn(center: Vector2, r: float, press: float, col: Color, icon: String) -> void:
           	var rr := r * (1.0 - press * 0.14)
           	var pos := center + Vector2(0, press * 5.0)
-          	draw_circle(pos + Vector2(0, 5.0), rr + 3.0, Color(0, 0, 0, 0.35))
           	draw_circle(pos, rr, Color(0.08, 0.10, 0.14, 0.45 + press * 0.5))
           	draw_circle(pos, rr * 0.82, Color(col.r, col.g, col.b, 0.22 + press * 0.65))
-          	draw_arc(pos, rr, 0, TAU, 36, Color(col.r, col.g, col.b, 0.75 + press * 0.25), 3.5 if press > 0.1 else 2.2)
+          	draw_arc(pos, rr, 0, TAU, 36, Color(col.r, col.g, col.b, 0.8), 3.0)
           	var s := rr * 0.36
-          	if icon == "left":
-          		draw_colored_polygon(PackedVector2Array([pos + Vector2(-s, 0), pos + Vector2(s*0.5, -s*0.85), pos + Vector2(s*0.5, s*0.85)]), Color.WHITE)
-          	elif icon == "right":
-          		draw_colored_polygon(PackedVector2Array([pos + Vector2(s, 0), pos + Vector2(-s*0.5, -s*0.85), pos + Vector2(-s*0.5, s*0.85)]), Color.WHITE)
-          	elif icon == "down":
-          		draw_colored_polygon(PackedVector2Array([pos + Vector2(0, s*0.85), pos + Vector2(-s*0.8, -s*0.45), pos + Vector2(s*0.8, -s*0.45)]), Color.WHITE)
-          	elif icon == "jump":
-          		draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -s*0.95), pos + Vector2(-s*0.8, s*0.2), pos + Vector2(s*0.8, s*0.2)]), Color.WHITE)
+          	if icon == "left": draw_colored_polygon(PackedVector2Array([pos + Vector2(-s, 0), pos + Vector2(s*0.5, -s*0.85), pos + Vector2(s*0.5, s*0.85)]), Color.WHITE)
+          	elif icon == "right": draw_colored_polygon(PackedVector2Array([pos + Vector2(s, 0), pos + Vector2(-s*0.5, -s*0.85), pos + Vector2(-s*0.5, s*0.85)]), Color.WHITE)
+          	elif icon == "down": draw_colored_polygon(PackedVector2Array([pos + Vector2(0, s*0.85), pos + Vector2(-s*0.8, -s*0.45), pos + Vector2(s*0.8, -s*0.45)]), Color.WHITE)
+          	elif icon == "jump": draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -s*0.95), pos + Vector2(-s*0.8, s*0.2), pos + Vector2(s*0.8, s*0.2)]), Color.WHITE)
           	elif icon == "ok":
           		draw_line(pos + Vector2(-s*0.6, 0), pos + Vector2(-s*0.1, s*0.55), Color.WHITE, 3.5)
           		draw_line(pos + Vector2(-s*0.1, s*0.55), pos + Vector2(s*0.7, -s*0.5), Color.WHITE, 3.5)
