@@ -20,7 +20,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Build Tools, 32-bit LuaJIT 2.0 & Clone Repos
+      - name: Install Build Tools, 32-bit LuaJIT 2.1 & Clone Repos
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib
@@ -28,7 +28,7 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
-          git clone --depth 1 --branch v2.0 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
+          git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
 
           make -C luajit_src CC="gcc -m32" -j$(nproc)
           cp luajit_src/src/luajit ./luajit32
@@ -37,7 +37,7 @@ jobs:
           cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Decompile LuaJIT 2.0 Bytecode
+      - name: Download Release Fun Assets & Decompile LuaJIT 2.1 Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -350,6 +350,13 @@ jobs:
                           else:
                               val = comment if comment in ("nil", "true", "false") else "nil"
                           out.append(f"_cmp = (r[{int(args[0])}] {sym} {val})")
+                      elif op == "ISTYPE":
+                          tcode = int(args[1]) if len(args) > 1 else 0
+                          tmap = {1:"nil", 2:"boolean", 4:"number", 5:"string", 6:"table", 7:"function", 8:"userdata", 9:"thread"}
+                          tname = tmap.get(tcode, "table")
+                          out.append(f"_cmp = (type(r[{int(args[0])}]) == '{tname}')")
+                      elif op == "ISNUM":
+                          out.append(f"_cmp = (type(r[{int(args[0])}]) == 'number')")
                       elif op in ("IST", "ISF", "ISTC", "ISFC"):
                           neg = "not " if "F" in op else ""
                           reg = int(args[-1])
@@ -451,6 +458,7 @@ jobs:
                           clean_cnt += 1
 
           open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | Stubs={stub_cnt} | AST_ERR={first_ast_err[:60]} | LIFT_ERR={first_lift_err[:60]}")
+          assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
       - name: Inject Android Window Fix, Direct Engine Hook & Run Full Dry-Run
