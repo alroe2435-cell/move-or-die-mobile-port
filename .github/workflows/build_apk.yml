@@ -171,6 +171,15 @@ jobs:
                   m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
                   return m_fb.group(0) if m_fb else "0"
 
+              def uv_key(idx_arg, comment):
+                  if comment:
+                      c = comment.strip()
+                      if c.startswith('"') and c.endswith('"'):
+                          return c
+                      if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", c):
+                          return f'"{c}"'
+                  return str(int(idx_arg))
+
               def emit_proto(p_idx, is_root=False, depth=0):
                   if depth > 14:
                       return "return nil"
@@ -220,19 +229,19 @@ jobs:
                           out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table' or type(r[{int(args[1])}])=='string') and #r[{int(args[1])}] or 0")
                       elif op == "UGET":
                           dst = int(args[0])
-                          ukey = parse_const(comment) if comment else str(int(args[1]))
+                          ukey = uv_key(args[1], comment)
                           out.append(f"r[{dst}] = _uv[{ukey}]")
                       elif op == "USETV":
-                          ukey = parse_const(comment) if comment else str(int(args[0]))
+                          ukey = uv_key(args[0], comment)
                           out.append(f"_uv[{ukey}] = r[{int(args[1])}]")
                       elif op == "USETS":
-                          ukey = str(int(args[0]))
+                          ukey = uv_key(args[0], None)
                           out.append(f"_uv[{ukey}] = {parse_const(comment)}")
                       elif op == "USETN":
-                          ukey = str(int(args[0]))
+                          ukey = uv_key(args[0], None)
                           out.append(f"_uv[{ukey}] = {parse_num(comment, args[1] if len(args) > 1 else '0')}")
                       elif op == "USETP":
-                          ukey = str(int(args[0]))
+                          ukey = uv_key(args[0], None)
                           pcode = args[1] if len(args) > 1 else "0"
                           val = comment if comment in ("nil", "true", "false") else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
                           out.append(f"_uv[{ukey}] = {val}")
@@ -1351,20 +1360,17 @@ jobs:
           }
           _G.love = setmetatable({}, dummy_mt)
           require("main")
-          for i = 1, 2 do
+          for i = 1, 5 do
               if type(_G.love.update) == "function" then _G.love.update(0.016) end
               if type(_G.love.draw) == "function" then _G.love.draw() end
           end
-
-          print("================ ORIG_MAIN CODE LINES 110-190 ================")
-          local ln = 0
-          for l in io.open("game_bundle/orig_main.lua"):lines() do
-              ln = ln + 1
-              if (ln >= 110 and ln <= 190) or (ln >= 380 and ln <= 460) then
-                  print(string.format("%4d: %s", ln, l))
-              end
-          end
-          print("==============================================================")
+          local stats = io.open("conv_stats.txt"):read("*a")
+          print("================ SHORT SUMMARY (SCREENSHOT THIS) ================")
+          print("1. CONVERT : " .. stats)
+          print("2. COUNTS  : Exec=" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws=" .. tostring(_G.__MOD_DRAW_CALLS))
+          print("3. GS_TYPE : gamesetup=" .. type(_G.gamesetup) .. " | Render=" .. type(type(_G.gamesetup)=="table" and _G.gamesetup.Render or nil))
+          print("4. WARNS   : " .. tostring(_G.__MOD_WARN))
+          print("=================================================================")
           EOF
           LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run_full.lua || true
 
