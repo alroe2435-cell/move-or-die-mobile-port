@@ -196,14 +196,16 @@ jobs:
                   ins_list = p["ins"]
                   labels = set()
                   for pc, op, args, comment, jmp_tgt in ins_list:
-                      if jmp_tgt is not None:
+                      if jmp_tgt is not None and op != "UCLO":
                           labels.add(jmp_tgt)
                   fnew_seq = 0
                   empty_tbl = "{}"
                   for idx, (pc, op, args, comment, jmp_tgt) in enumerate(ins_list):
                       if pc in labels:
                           out.append(f"::L_{pc:04d}::")
-                      if op in ("KSTR", "KCDATA"):
+                      if op == "UCLO":
+                          continue
+                      elif op in ("KSTR", "KCDATA"):
                           dst = int(args[0])
                           out.append(f"r[{dst}] = {parse_const(comment)}")
                       elif op in ("KSHORT", "KNUM"):
