@@ -99,8 +99,6 @@ jobs:
               r = subprocess.run([lj32, "-bl", bc_path], capture_output=True, text=True, env=lj_env)
               if r.returncode != 0:
                   return False, "lj32_fail"
-              if bc_path.endswith("/main.lua"):
-                  open("orig_main_bc.txt", "w", encoding="utf-8").write(r.stdout)
               lines = r.stdout.splitlines()
               protos = []
               cur = None
@@ -1352,40 +1350,21 @@ jobs:
               __call = function(_, ...) return setmetatable({}, dummy_mt) end
           }
           _G.love = setmetatable({}, dummy_mt)
-
-          local trace_lines = {}
-          debug.sethook(function(event, line)
-              local info = debug.getinfo(2, "Sl")
-              if info and info.short_src and info.short_src:find("orig_main") then
-                  table.insert(trace_lines, string.format("%s:%d", info.short_src:gsub(".*/", ""), line or 0))
-              end
-          end, "l")
-
           require("main")
-          for i = 1, 5 do
+          for i = 1, 2 do
               if type(_G.love.update) == "function" then _G.love.update(0.016) end
               if type(_G.love.draw) == "function" then _G.love.draw() end
           end
-          debug.sethook()
 
-          local bc_headers = {}
-          local fbc = io.open("orig_main_bc.txt")
-          if fbc then
-              for l in fbc:lines() do
-                  if l:match("^%-%- BYTECODE") or l:match("FNEW") or l:match("TSETS") then
-                      table.insert(bc_headers, l:gsub("%s+", " "))
-                  end
+          print("================ ORIG_MAIN CODE LINES 110-190 ================")
+          local ln = 0
+          for l in io.open("game_bundle/orig_main.lua"):lines() do
+              ln = ln + 1
+              if (ln >= 110 and ln <= 190) or (ln >= 380 and ln <= 460) then
+                  print(string.format("%4d: %s", ln, l))
               end
           end
-
-          local stats = io.open("conv_stats.txt"):read("*a")
-          print("================ DETAILED TRACE LOGS (SCREENSHOT THIS) ================")
-          print("1. CONVERT : " .. stats)
-          print("2. COUNTS  : Exec=" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws=" .. tostring(_G.__MOD_DRAW_CALLS))
-          print("3. TRACE   : " .. table.concat(trace_lines, " -> "))
-          print("4. BC_MAP  : " .. table.concat(bc_headers, " | "))
-          print("5. WARNS   : " .. tostring(_G.__MOD_WARN))
-          print("=======================================================================")
+          print("==============================================================")
           EOF
           LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run_full.lua || true
 
@@ -1401,7 +1380,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt orig_main_bc.txt
+          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt
       - name: Build Fast-Loading Universal APK (Unlimited FPS)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
