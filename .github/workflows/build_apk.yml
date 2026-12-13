@@ -1360,28 +1360,23 @@ jobs:
           }
           _G.love = setmetatable({}, dummy_mt)
           require("main")
-          for i = 1, 2 do
+          for i = 1, 5 do
               if type(_G.love.update) == "function" then _G.love.update(0.016) end
               if type(_G.love.draw) == "function" then _G.love.draw() end
           end
-
-          print("================ ORIG_MAIN LINES 1-115 ================")
-          local ln = 0
-          for l in io.open("game_bundle/orig_main.lua"):lines() do
-              ln = ln + 1
-              if ln >= 1 and ln <= 115 then
-                  print(string.format("%4d: %s", ln, l))
-              end
+          local gs = package.loaded["Engine/GameSetup"]
+          local gs_keys = {}
+          if type(gs) == "table" then
+              for k, v in pairs(gs) do table.insert(gs_keys, tostring(k) .. ":" .. type(v)) end
+              table.sort(gs_keys)
           end
-          print("================ GAMESETUP FIRST 60 LINES ================")
-          local gln = 0
-          for l in io.open("game_bundle/Engine/GameSetup.lua"):lines() do
-              gln = gln + 1
-              if gln <= 60 then
-                  print(string.format("%4d: %s", gln, l))
-              end
-          end
-          print("==========================================================")
+          local stats = io.open("conv_stats.txt"):read("*a")
+          print("================ SHORT SUMMARY (SCREENSHOT THIS) ================")
+          print("1. CONVERT : " .. stats)
+          print("2. COUNTS  : Exec=" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws=" .. tostring(_G.__MOD_DRAW_CALLS))
+          print("3. GS_OBJ  : type=" .. type(gs) .. " | keys=[" .. table.concat(gs_keys, ",") .. "]")
+          print("4. WARNS   : " .. tostring(_G.__MOD_WARN))
+          print("=================================================================")
           EOF
           LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run_full.lua || true
 
