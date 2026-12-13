@@ -412,6 +412,7 @@ jobs:
           EOF
 
           cat << 'EOF' > game_bundle/love_compat.lua
+          _G._FPScap = 60
           _G.__MOD_STEP = "booting..."
           _G.__MOD_WARN = ""
           _G.__MOD_COUNT = 0
@@ -433,6 +434,19 @@ jobs:
                   end,
                   __newindex = function() end,
                   __call = function() return 0 end,
+                  __add = function(a, b) return (tonumber(a) or 0) + (tonumber(b) or 0) end,
+                  __sub = function(a, b) return (tonumber(a) or 0) - (tonumber(b) or 0) end,
+                  __mul = function(a, b) return (tonumber(a) or 0) * (tonumber(b) or 0) end,
+                  __div = function(a, b)
+                      local nb = tonumber(b)
+                      return (tonumber(a) or 0) / ((nb and nb ~= 0) and nb or 1)
+                  end,
+                  __mod = function(a, b)
+                      local nb = tonumber(b)
+                      return (tonumber(a) or 0) % ((nb and nb ~= 0) and nb or 1)
+                  end,
+                  __pow = function(a, b) return (tonumber(a) or 0) ^ (tonumber(b) or 1) end,
+                  __unm = function(a) return -(tonumber(a) or 0) end,
                   __concat = function(a, b)
                       return tostring(a or "") .. tostring(b or "")
                   end
