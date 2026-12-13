@@ -156,9 +156,8 @@ jobs:
                   p = protos[p_idx]
                   out = []
                   if is_root:
-                      # File-scoped upvalue table so files do not overwrite each other's local upvalues
                       out.append("local _uv_store = {}")
-                      out.append("local _uv = setmetatable({}, {__index=function(t,k) local v=rawget(_uv_store,k); if v~=nil then return v end; return _G[k] end, __newindex=function(t,k,v) rawset(_uv_store,k,v) end})")
+                      out.append("local _uv = setmetatable({}, {__index=function(t,k) local v=rawget(_uv_store,k); if v~=nil then return v end; if type(k)=='string' then return _G[k] end; return nil end, __newindex=function(t,k,v) rawset(_uv_store,k,v) end})")
                   out.append("local r = setmetatable({}, {__index=function() return nil end})")
                   out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
                   out.append("local _tmp, _cmp = nil, false")
