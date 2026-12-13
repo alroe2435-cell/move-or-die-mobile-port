@@ -154,9 +154,6 @@ jobs:
           var H: float = 720.0
           var state: String = "menu" # menu, lobby, store, mutators, online, settings, playing, podium
           var menu_idx: int = 0
-          var store_idx: int = 0
-          var mutator_idx: int = 0
-          var settings_idx: int = 0
           var clickable_rects: Array = []
 
           # Player Profile & Economy
@@ -169,7 +166,7 @@ jobs:
           var selected_char: int = 0
 
           # Settings
-          var sfx_vol: float = 0.85
+          var sfx_vol: float = 0.90
           var music_vol: float = 0.60
           var bots_count: int = 3
           var round_duration: float = 20.0
@@ -237,8 +234,9 @@ jobs:
           var just_esc: bool = false
           var tc_anim: Dictionary = {"l": 0.0, "r": 0.0, "d": 0.0, "j": 0.0, "act": 0.0, "esc": 0.0}
 
-          # Gameplay Objects
+          # Gameplay & Menu Effects Objects
           var bg_actors: Array = []
+          var bg_confetti: Array = []
           var players: Array = []
           var platforms: Array = []
           var particles: Array = []
@@ -249,6 +247,7 @@ jobs:
           var crown_item: Dictionary = {"x": 640.0, "y": 280.0, "holder": -1, "bob": 0.0}
           var banner_text: String = ""
           var banner_timer: float = 0.0
+          var logo_shout_timer: float = 0.0
           var net_status: String = "Ready (Tap Host or Join LAN)"
           var udp_peer: PacketPeerUDP = PacketPeerUDP.new()
 
@@ -256,6 +255,7 @@ jobs:
           var music_files: Array = []
           var sfx_files: Array = []
           var announcer_files: Array = []
+          var title_shout_files: Array = []
           var logo_tex: Texture2D = null
           var char_textures: Array = []
           var music_player: AudioStreamPlayer
@@ -274,7 +274,9 @@ jobs:
           	_load_profile()
           	_scan_media()
           	_init_bg_actors()
+          	_init_bg_confetti()
           	_play_music()
+          	_shout_move_or_die()
 
           func _notify(msg: String) -> void:
           	banner_text = msg
@@ -318,13 +320,13 @@ jobs:
           		var fn := fdir.get_next()
           		while fn != "":
           			if not fdir.current_is_dir() and not fn.ends_with(".import"):
-          				var f_res := load("res://media/fonts/" + fn)
+          				var f_res = load("res://media/fonts/" + fn)
           				if f_res is Font:
           					ui_font = f_res
           					break
           			fn = fdir.get_next()
 
-          	# 2. Load Audio (Music, Announcer, SFX) from assets.zip
+          	# 2. Load Audio (Music, Title Shout "Move or Die!", Announcer, SFX) from assets.zip
           	var adir := DirAccess.open("res://media/audio")
           	if adir != null:
           		adir.list_dir_begin()
@@ -333,10 +335,13 @@ jobs:
           			if not adir.current_is_dir() and not an.ends_with(".import"):
           				var low := an.to_lower()
           				var full := "res://media/audio/" + an
-          				if "music" in low or "song" in low or "theme" in low or "loop" in low or "menu" in low:
-          					music_files.append(full)
+          				if "moveordie" in low or "move_or_die" in low or "title" in low or "intro" in low or "welcome" in low:
+          					title_shout_files.append(full)
+          					announcer_files.append(full)
           				elif "announcer" in low or "voice" in low or "round" in low or "win" in low or "ready" in low:
           					announcer_files.append(full)
+          				elif "music" in low or "song" in low or "theme" in low or "loop" in low or "menu" in low:
+          					music_files.append(full)
           				else:
           					sfx_files.append(full)
           			an = adir.get_next()
@@ -352,17 +357,17 @@ jobs:
           				var low := iname.to_lower()
           				var full := "res://media/images/" + iname
           				if "logo" in low or "title" in low or "moveordie" in low:
-          					var tex := load(full)
+          					var tex = load(full)
           					if tex is Texture2D:
-          						var sz := tex.get_size()
+          						var sz: Vector2 = tex.get_size()
           						if sz.x > sz.y * 1.2 and (sz.x * sz.y) > best_logo_area and sz.x >= 180:
           							best_logo_area = int(sz.x * sz.y)
           							logo_tex = tex
           				elif ("char" in low or "player" in low or "frank" in low or "kiki" in low or "joe" in low or "skin" in low) and not ("sheet" in low):
           					if char_textures.size() < 12:
-          						var tex := load(full)
+          						var tex = load(full)
           						if tex is Texture2D:
-          							var sz := tex.get_size()
+          							var sz: Vector2 = tex.get_size()
           							if sz.x >= 32 and sz.x <= 512 and sz.y >= 32 and sz.y <= 512:
           								char_textures.append(tex)
           			iname = idir.get_next()
@@ -370,11 +375,25 @@ jobs:
           	for i in range(mini(characters.size(), char_textures.size())):
           		characters[i]["tex"] = char_textures[i]
 
+          func _shout_move_or_die() -> void:
+          	logo_shout_timer = 1.1
+          	_spawn_particles(W * 0.5, H * 0.16, Color(0.25, 0.85, 1.0), 22)
+          	_spawn_particles(W * 0.5, H * 0.16, Color(1.0, 0.82, 0.15), 22)
+          	if not title_shout_files.is_empty():
+          		var path: String = title_shout_files[randi() % title_shout_files.size()]
+          		var stream = load(path)
+          		if stream:
+          			announcer_player.stream = stream
+          			announcer_player.volume_db = linear_to_db(maxf(0.1, sfx_vol))
+          			announcer_player.play()
+          			return
+          	_play_announcer()
+
           func _play_music() -> void:
           	if music_files.is_empty():
           		return
           	var path: String = music_files[randi() % music_files.size()]
-          	var stream := load(path)
+          	var stream = load(path)
           	if stream:
           		music_player.stream = stream
           		music_player.volume_db = linear_to_db(maxf(0.001, music_vol))
@@ -384,7 +403,7 @@ jobs:
           	if sfx_files.is_empty() or sfx_vol <= 0.01:
           		return
           	var path: String = sfx_files[randi() % sfx_files.size()]
-          	var stream := load(path)
+          	var stream = load(path)
           	if stream:
           		sfx_player.stream = stream
           		sfx_player.volume_db = linear_to_db(sfx_vol)
@@ -395,26 +414,40 @@ jobs:
           		_play_sfx()
           		return
           	var path: String = announcer_files[randi() % announcer_files.size()]
-          	var stream := load(path)
+          	var stream = load(path)
           	if stream:
           		announcer_player.stream = stream
           		announcer_player.volume_db = linear_to_db(sfx_vol)
           		announcer_player.play()
 
+          func _init_bg_confetti() -> void:
+          	bg_confetti.clear()
+          	var cols := [Color(0.2, 0.8, 1.0), Color(1.0, 0.82, 0.15), Color(0.95, 0.3, 0.7), Color(0.3, 0.92, 0.45)]
+          	for i in range(38):
+          		bg_confetti.append({
+          			"x": randf_range(0.0, W),
+          			"y": randf_range(0.0, H),
+          			"vy": randf_range(35.0, 95.0),
+          			"vx": randf_range(-25.0, 25.0),
+          			"sz": randf_range(5.0, 11.0),
+          			"rot": randf() * TAU,
+          			"col": cols[i % cols.size()]
+          		})
+
           func _init_bg_actors() -> void:
           	bg_actors.clear()
-          	for i in range(8):
+          	for i in range(10):
           		var c: Dictionary = characters[i % characters.size()]
           		var dir_sign: float = 1.0 if (i % 2 == 0) else -1.0
           		bg_actors.append({
-          			"x": randf_range(80.0, maxf(400.0, W - 80.0)),
+          			"x": randf_range(70.0, maxf(400.0, W - 70.0)),
           			"y": H - 64.0,
-          			"vx": dir_sign * randf_range(170.0, 310.0),
+          			"vx": dir_sign * randf_range(190.0, 350.0),
           			"vy": 0.0,
-          			"size": randf_range(46.0, 58.0),
+          			"size": randf_range(46.0, 62.0),
           			"char": c,
           			"facing": dir_sign,
-          			"jump_cd": randf_range(0.2, 1.5),
+          			"jump_cd": randf_range(0.15, 1.3),
           			"squash": 1.0
           		})
 
@@ -592,12 +625,20 @@ jobs:
 
           	if banner_timer > 0.0:
           		banner_timer -= delta
+          	if logo_shout_timer > 0.0:
+          		logo_shout_timer -= delta
 
           	if just_esc and state != "menu":
           		state = "menu"
 
           	if state != "playing":
           		_update_bg_actors(delta)
+          		for cf in bg_confetti:
+          			cf["y"] += cf["vy"] * delta
+          			cf["x"] += cf["vx"] * delta
+          			if cf["y"] > H + 12.0:
+          				cf["y"] = -12.0
+          				cf["x"] = randf_range(0.0, W)
           		if state == "podium":
           			for i in range(1 + bots_count):
           				var sl: Dictionary = lobby_slots[i]
@@ -669,9 +710,10 @@ jobs:
           			a["vy"] = 0.0
           			a["jump_cd"] -= dt
           			if a["jump_cd"] <= 0.0:
-          				a["vy"] = -randf_range(520.0, 780.0)
-          				a["squash"] = 1.28
-          				a["jump_cd"] = randf_range(0.6, 2.2)
+          				a["vy"] = -randf_range(540.0, 820.0)
+          				a["squash"] = 1.32
+          				a["jump_cd"] = randf_range(0.5, 2.0)
+          				_spawn_particles(a["x"], floor_y, a["char"]["body"], 5)
           				if randf() < 0.35:
           					a["vx"] = -a["vx"]
           					a["facing"] = 1.0 if a["vx"] >= 0.0 else -1.0
@@ -877,19 +919,20 @@ jobs:
 
           func _draw() -> void:
           	clickable_rects.clear()
-          	var bg_col := Color(0.05, 0.06, 0.11) if (state == "playing" and current_mode["id"] == "ghost_scare") else Color(0.12, 0.16, 0.30)
+          	var bg_col := Color(0.05, 0.06, 0.11) if (state == "playing" and current_mode["id"] == "ghost_scare") else Color(0.11, 0.15, 0.28)
           	draw_rect(Rect2(0, 0, W, H), bg_col)
 
-          	var shift := fmod(Time.get_ticks_msec() * 0.045, 80.0)
+          	var shift := fmod(Time.get_ticks_msec() * 0.055, 80.0)
           	for sx in range(-int(H), int(W + H), 80):
-          		draw_line(Vector2(sx + shift, 0), Vector2(sx + shift - H * 0.5, H), Color(1, 1, 1, 0.045), 2.0)
+          		draw_line(Vector2(sx + shift, 0), Vector2(sx + shift - H * 0.5, H), Color(1, 1, 1, 0.055), 2.5)
 
           	if state != "playing":
+          		for cf in bg_confetti:
+          			draw_rect(Rect2(cf["x"], cf["y"], cf["sz"], cf["sz"] * 0.6), cf["col"])
           		draw_rect(Rect2(0, H - 64.0, W, 64.0), Color(0.18, 0.24, 0.42))
           		draw_rect(Rect2(0, H - 64.0, W, 6.0), Color(0.35, 0.85, 1.0, 0.85))
-          		if state == "menu":
-          			for a in bg_actors:
-          				_draw_mod_char(Vector2(a["x"], a["y"]), a["size"], a["char"], a["facing"], a["squash"], false, false)
+          		for a in bg_actors:
+          			_draw_mod_char(Vector2(a["x"], a["y"]), a["size"], a["char"], a["facing"], a["squash"], false, false)
 
           		draw_rect(Rect2(18, 16, 260, 44), Color(0.08, 0.10, 0.18, 0.90))
           		draw_circle(Vector2(42, 38), 12.0, Color(1.0, 0.84, 0.15))
@@ -909,7 +952,7 @@ jobs:
           			var sel := (i == menu_idx)
           			draw_rect(Rect2(rect.position + Vector2(4, 5), rect.size), Color(0, 0, 0, 0.35))
           			var c: Color = items[i]["col"]
-          			draw_rect(rect, c if sel else Color(c.r, c.g, c.b, 0.82))
+          			draw_rect(rect, c if sel else Color(c.r, c.g, c.b, 0.84))
           			if sel:
           				draw_rect(rect, Color.WHITE, false, 3.0)
           			draw_string(ui_font, Vector2(rect.position.x, rect.position.y + 31.0), items[i]["label"], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 20, Color.WHITE)
@@ -931,6 +974,10 @@ jobs:
           	elif state == "playing":
           		_draw_arena()
 
+          	for pt in particles:
+          		var c: Color = pt["col"]
+          		draw_circle(Vector2(pt["x"], pt["y"]), pt["r"], Color(c.r, c.g, c.b, pt["life"] / pt["max_life"]))
+
           	if banner_timer > 0.0:
           		var brect := Rect2(W * 0.24, 54.0, W * 0.52, 36.0)
           		draw_rect(brect, Color(0.10, 0.82, 0.45, 0.94))
@@ -940,8 +987,12 @@ jobs:
           	_draw_touch_controls()
 
           func _draw_logo() -> void:
-          	var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.0042) * 0.03
+          	var shout_boost := (logo_shout_timer * 0.14) if logo_shout_timer > 0.0 else 0.0
+          	var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.005) * 0.035 + shout_boost
           	var cy := H * 0.15
+          	var logo_rect := Rect2(W * 0.22, cy - 48.0, W * 0.56, 96.0)
+          	clickable_rects.append({"rect": logo_rect, "cb": func(): _shout_move_or_die()})
+
           	if logo_tex != null:
           		var sz := logo_tex.get_size()
           		var target_w := minf(W * 0.54, 600.0) * pulse
@@ -1272,10 +1323,6 @@ jobs:
           			var ratio := maxf(0.0, p["hp"] / 100.0)
           			draw_rect(Rect2(bar_pos + Vector2(1, 1), Vector2((bw - 2.0) * ratio, 6.0)), Color(1.0 - ratio, ratio, 0.2))
 
-          	for pt in particles:
-          		var c: Color = pt["col"]
-          		draw_circle(Vector2(pt["x"], pt["y"]), pt["r"], Color(c.r, c.g, c.b, pt["life"] / pt["max_life"]))
-
           	draw_string(ui_font, Vector2(0, 32), "%s  |  TIME: %.1f" % [current_mode["name"], maxf(0.0, round_timer)], HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color.WHITE)
           	for i in range(players.size()):
           		var p: Dictionary = players[i]
@@ -1362,6 +1409,7 @@ jobs:
           EOF
 
           ./godot --headless --path project --import --quit || true
+          ./godot --headless --path project --script res://scripts/game_manager.gd --check-only
           ./godot --headless --path project --export-debug "Android" ../MoveOrDie_raw.apk
 
           SIGNER=$(find /usr/local/lib/android/sdk/build-tools -name "apksigner" | tail -n 1)
