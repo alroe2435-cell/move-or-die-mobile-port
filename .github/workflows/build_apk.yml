@@ -160,7 +160,7 @@ jobs:
                       out.append("local _uv = setmetatable({}, {__index=function(t,k) local v=rawget(_uv_store,k); if v~=nil then return v end; if type(k)=='string' then return _G[k] end; return nil end, __newindex=function(t,k,v) rawset(_uv_store,k,v) end})")
                   out.append("local r = setmetatable({}, {__index=function() return nil end})")
                   out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
-                  out.append("local _tmp, _cmp = nil, false")
+                  out.append("local _tmp, _cmp, _mul_cnt = nil, false, 0")
                   out.append("local function _n(v) return tonumber(v) or 0 end")
                   out.append("local function _call(fn, ...) if _G.__MOD_EXEC_CNT then _G.__MOD_EXEC_CNT = _G.__MOD_EXEC_CNT + 1 end; if type(fn)=='function' then return fn(...) elseif type(fn)=='table' then local mt=getmetatable(fn); if mt and mt.__call then return fn(...) end; return setmetatable({}, {__index=fn}) end end")
                   ins_list = p["ins"]
@@ -235,13 +235,13 @@ jobs:
                           out.append(f"_G[{parse_const(comment)}] = r[{int(args[0])}]")
                       elif op in ("TNEW", "TDUP"):
                           out.append(f"r[{int(args[0])}] = {{}}")
-                      elif op == "TGETV":
+                      elif op in ("TGETV", "TGETR"):
                           out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][r[{int(args[2])}]] or nil")
                       elif op == "TGETS":
                           out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][{parse_const(comment)}] or nil")
                       elif op == "TGETB":
                           out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][{int(args[2])}] or nil")
-                      elif op == "TSETV":
+                      elif op in ("TSETV", "TSETR"):
                           out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][r[{int(args[2])}]] = r[{int(args[0])}] end")
                       elif op == "TSETS":
                           out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][{parse_const(comment)}] = r[{int(args[0])}] end")
@@ -249,20 +249,43 @@ jobs:
                           out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][{int(args[2])}] = r[{int(args[0])}] end")
                       elif op == "TSETM":
                           base = int(args[0])
-                          out.append(f"if type(r[{base-1}])=='table' then for _i=0,128 do if r[{base}+_i]==nil then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end end")
-                      elif op in ("CALL", "CALLM", "CALLT", "CALLMT"):
+                          out.append(f"if type(r[{base-1}])=='table' then local _lim = math.max(_mul_cnt, 64); for _i=0,_lim-1 do if r[{base}+_i]==nil and _i>=_mul_cnt then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end end")
+                      elif op == "VARG":
                           base = int(args[0])
-                          nret = (int(args[1]) - 1) if len(args) > 1 else 0
-                          narg = (int(args[2]) - 1) if len(args) > 2 else 0
-                          call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
-                          arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
+                          nret = int(args[1]) - 1
+                          fixed = int(args[2])
+                          if nret >= 0:
+                              for k in range(nret):
+                                  out.append(f"r[{base+k}] = a[{fixed+1+k}]")
+                          else:
+                              out.append(f"_mul_cnt = math.max(0, #a - {fixed}); for _k=0,_mul_cnt-1 do r[{base}+_k] = a[{fixed}+1+_k] end")
+                      elif op in ("CALL", "CALLM"):
+                          base = int(args[0])
+                          nret = int(args[1]) - 1
+                          narg = int(args[2]) - 1
+                          if op == "CALL":
+                              call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
+                              arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
+                          else:
+                              out.append(f"local _ca = {{}}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
+                              arg_list = f"r[{base}], unpack(_ca)"
                           if nret == 0:
                               out.append(f"_call({arg_list})")
                           elif nret > 0:
                               rets = ", ".join([f"r[{base+k}]" for k in range(nret)])
                               out.append(f"{rets} = _call({arg_list})")
                           else:
-                              out.append(f"local _res = {{_call({arg_list})}}; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
+                              out.append(f"local _res = {{_call({arg_list})}}; _mul_cnt = #_res; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
+                      elif op in ("CALLT", "CALLMT"):
+                          base = int(args[0])
+                          narg = int(args[1]) - 1
+                          if op == "CALLT":
+                              call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
+                              arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
+                          else:
+                              out.append(f"local _ca = {{}}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
+                              arg_list = f"r[{base}], unpack(_ca)"
+                          out.append(f"return _call({arg_list})")
                       elif op == "RET0":
                           out.append("return")
                       elif op == "RET1":
@@ -275,6 +298,10 @@ jobs:
                           else:
                               vals = ", ".join([f"r[{base+k}]" for k in range(cnt)])
                               out.append(f"return {vals}")
+                      elif op == "RETM":
+                          base = int(args[0])
+                          fixed = int(args[1])
+                          out.append(f"local _rt = {{}}; for _k=0,{fixed}+_mul_cnt-1 do _rt[#_rt+1]=r[{base}+_k] end; return unpack(_rt)")
                       elif op in ("ISLT", "ISGE", "ISLE", "ISGT"):
                           sym = {"ISLT":"<","ISGE":">=","ISLE":"<=","ISGT":">"}[op]
                           out.append(f"_cmp = (_n(r[{int(args[0])}]) {sym} _n(r[{int(args[1])}]))")
@@ -294,30 +321,31 @@ jobs:
                           neg = "not " if "F" in op else ""
                           reg = int(args[-1])
                           out.append(f"_cmp = ({neg}r[{reg}])")
-                      elif op == "JMP" and jmp_tgt is not None:
-                          prev_op = ins_list[idx - 1][1] if idx > 0 else ""
+                      elif op in ("JMP", "LOOP", "ILOOP", "JLOOP") and jmp_tgt is not None:
+                          prev_op = ins_list[idx - 1][1] if (op == "JMP" and idx > 0) else ""
                           if prev_op.startswith("IS"):
                               out.append(f"if _cmp then goto L_{jmp_tgt:04d} end")
                           else:
                               out.append(f"goto L_{jmp_tgt:04d}")
-                      elif op == "FORI" and jmp_tgt is not None:
+                      elif op in ("FORI", "JFORI") and jmp_tgt is not None:
                           base = int(args[0])
                           out.append(f"r[{base}], r[{base+1}], r[{base+2}] = _n(r[{base}]), _n(r[{base+1}]), _n(r[{base+2}])")
                           out.append(f"r[{base+3}] = r[{base}]")
                           out.append(f"if (r[{base+2}] > 0 and r[{base+3}] > r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] < r[{base+1}]) then goto L_{jmp_tgt:04d} end")
-                      elif op == "FORL" and jmp_tgt is not None:
+                      elif op in ("FORL", "IFORL", "JFORL") and jmp_tgt is not None:
                           base = int(args[0])
                           out.append(f"r[{base+3}] = _n(r[{base+3}]) + _n(r[{base+2}])")
                           out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{jmp_tgt:04d} end")
-                      elif op == "ITERC" and jmp_tgt is not None:
+                      elif op == "ITERC":
                           base = int(args[0])
                           out.append(f"r[{base}], r[{base+1}] = _call(r[{base-3}], r[{base-2}], r[{base-1}])")
-                          out.append(f"if r[{base}] ~= nil then r[{base-1}] = r[{base}]; goto L_{jmp_tgt:04d} end")
-                      elif op == "ITERN" and jmp_tgt is not None:
+                      elif op == "ITERN":
                           base = int(args[0])
                           out.append(f"local _k, _v = next(r[{base-2}], r[{base-1}])")
                           out.append(f"r[{base}], r[{base+1}] = _k, _v")
-                          out.append(f"if _k ~= nil then r[{base-1}] = _k; goto L_{jmp_tgt:04d} end")
+                      elif op in ("ITERL", "IITERL", "JITERL") and jmp_tgt is not None:
+                          base = int(args[0])
+                          out.append(f"if r[{base}] ~= nil then r[{base-1}] = r[{base}]; goto L_{jmp_tgt:04d} end")
                       elif op == "ISNEXT" and jmp_tgt is not None:
                           out.append(f"goto L_{jmp_tgt:04d}")
                       elif op == "FNEW":
