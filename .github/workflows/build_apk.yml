@@ -139,6 +139,10 @@ jobs:
               if not protos:
                   return False, "no_protos"
 
+              start_map = {}
+              for i, p in enumerate(protos):
+                  start_map.setdefault(p["start"], []).append(i)
+
               stack = []
               for i, p in enumerate(protos):
                   fnew_cnt = sum(1 for ins in p["ins"] if ins[1] == "FNEW")
@@ -369,10 +373,20 @@ jobs:
                           out.append(f"goto L_{jmp_tgt:04d}")
                       elif op == "FNEW":
                           dst = int(args[0])
-                          if fnew_seq < len(p["children"]):
-                              sub_idx = p["children"][fnew_seq]
-                          else:
-                              sub_idx = max(0, p_idx - 1 - fnew_seq)
+                          sub_idx = None
+                          if comment:
+                              sm = re.search(r":(\d+)", comment)
+                              if sm:
+                                  s_line = int(sm.group(1))
+                                  if s_line in start_map:
+                                      cands = [ci for ci in start_map[s_line] if ci != p_idx]
+                                      if cands:
+                                          sub_idx = cands[0]
+                          if sub_idx is None:
+                              if fnew_seq < len(p["children"]):
+                                  sub_idx = p["children"][fnew_seq]
+                              else:
+                                  sub_idx = max(0, p_idx - 1 - fnew_seq)
                           fnew_seq += 1
                           if sub_idx == p_idx:
                               sub_idx = max(0, p_idx - 1)
