@@ -35,62 +35,184 @@ jobs:
           unzip -q templates.tpz -d templates_tmp
           mv templates_tmp/templates/* "$TDIR/"
           rm -rf godot.zip templates.tpz godot_bin templates_tmp
-      - name: Download Release Fun Assets & Extract Validated Media to Godot 4.8
+      - name: Download Release Fun Assets & Extract All Validated Sprites, Skins & Sounds
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
         run: |
-          mkdir -p project/media/audio project/media/images project/media/fonts project/scripts download raw_assets
+          mkdir -p project/media/audio project/media/chars project/media/ui project/media/fonts project/scripts download raw_assets
           gh release download Fun -R "$REPO_NAME" -D download || true
           if [ -f download/assets.zip ]; then
             unzip -qn download/assets.zip -d raw_assets || true
-            python3 -c '
-          import os, shutil
+          fi
+
+          cat << 'EOF' > organize_assets.py
+          import os, re, json, shutil
           from PIL import Image
 
-          valid_img, valid_aud, valid_fnt, skipped = 0, 0, 0, 0
-          for root, dirs, files in os.walk("raw_assets"):
-              for f in files:
+          manifest = {
+              "logo": "",
+              "menu_bg": "",
+              "btn_tex": "",
+              "panel_tex": "",
+              "chars": [],
+              "music": [],
+              "announcer": [],
+              "title_shout": [],
+              "sfx": [],
+              "fonts": []
+          }
+
+          def clean_label(filename):
+              base = os.path.splitext(os.path.basename(filename))[0]
+              base = re.sub(r"^(char|character|skin|player|avatar)[_\-\s]*", "", base, flags=re.I)
+              base = re.sub(r"[_\-\s]*(idle|walk|run|sheet|sprite|preview|icon|full|1|01)$", "", base, flags=re.I)
+              base = base.replace("_", " ").replace("-", " ").strip()
+              return base.title() if base else "Fighter"
+
+          def extract_clean_char_frame(im):
+              im = im.convert("RGBA")
+              w, h = im.size
+              if w < 16 or h < 16:
+                  return None
+              # If spritesheet (horizontal strip or grid), slice first cell
+              cell_w, cell_h = w, h
+              if w >= h * 1.7:
+                  cols = max(2, round(w / float(h)))
+                  cell_w = max(16, w // cols)
+              elif w >= 256 and h >= 256 and abs(w - h) <= 16:
+                  # Likely 2x2 or 4x4 grid sheet
+                  cell_w = w // 2
+                  cell_h = h // 2
+              crop_box = (0, 0, min(w, cell_w), min(h, cell_h))
+              frame = im.crop(crop_box)
+              bbox = frame.getbbox()
+              if bbox is None:
+                  # Try full image bbox if first cell was empty
+                  bbox = im.getbbox()
+                  if bbox is None:
+                      return None
+                  frame = im.crop(bbox)
+              else:
+                  frame = frame.crop(bbox)
+              if frame.width < 12 or frame.height < 12:
+                  return None
+              return frame
+
+          char_idx = 0
+          ui_idx = 0
+          best_logo_score = 0
+          best_bg_score = 0
+          skipped = 0
+
+          for root, dirs, files in sorted(os.walk("raw_assets")):
+              for f in sorted(files):
                   src = os.path.join(root, f)
-                  low = f.lower()
-                  rel_tag = os.path.relpath(root, "raw_assets").replace("/", "_").replace("\\", "_")
-                  if "encr" in rel_tag.lower() or "encr" in low:
+                  rel = os.path.relpath(src, "raw_assets").replace("\\", "/")
+                  low = rel.lower()
+                  if "encr" in low:
                       skipped += 1
                       continue
-                  dst_name = (rel_tag + "_" + f) if rel_tag != "." else f
+
+                  safe_name = re.sub(r"[^A-Za-z0-9_.\-]", "_", rel)
+
+                  # 1. Audio
                   if low.endswith((".ogg", ".wav", ".mp3")):
                       try:
                           with open(src, "rb") as fp:
                               hdr = fp.read(4)
                           if hdr in (b"OggS", b"RIFF") or hdr.startswith(b"ID3") or (len(hdr) >= 2 and hdr[0] == 0xFF and (hdr[1] & 0xE0) == 0xE0):
-                              shutil.copy2(src, os.path.join("project/media/audio", dst_name))
-                              valid_aud += 1
+                              dst = os.path.join("project/media/audio", safe_name)
+                              shutil.copy2(src, dst)
+                              res_path = "res://media/audio/" + safe_name
+                              if any(k in low for k in ("moveordie", "move_or_die", "title", "intro", "welcome")):
+                                  manifest["title_shout"].append(res_path)
+                                  manifest["announcer"].append(res_path)
+                              elif any(k in low for k in ("announcer", "voice", "round", "win", "ready", "go", "countdown")):
+                                  manifest["announcer"].append(res_path)
+                              elif any(k in low for k in ("music", "song", "theme", "loop", "menu", "bgm", "track")):
+                                  manifest["music"].append(res_path)
+                              else:
+                                  manifest["sfx"].append(res_path)
                           else:
                               skipped += 1
                       except Exception:
                           skipped += 1
+
+                  # 2. Fonts
                   elif low.endswith((".ttf", ".otf")):
                       try:
                           with open(src, "rb") as fp:
                               hdr = fp.read(4)
                           if hdr in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
-                              shutil.copy2(src, os.path.join("project/media/fonts", dst_name))
-                              valid_fnt += 1
+                              dst = os.path.join("project/media/fonts", safe_name)
+                              shutil.copy2(src, dst)
+                              manifest["fonts"].append("res://media/fonts/" + safe_name)
                           else:
                               skipped += 1
                       except Exception:
                           skipped += 1
+
+                  # 3. Images (Characters, Logos, UI Sprites, Backgrounds)
                   elif low.endswith((".png", ".jpg", ".jpeg", ".webp")):
                       try:
-                          with Image.open(src) as im:
-                              im.verify()
-                          shutil.copy2(src, os.path.join("project/media/images", dst_name))
-                          valid_img += 1
+                          with Image.open(src) as test_im:
+                              test_im.verify()
+                          im = Image.open(src).convert("RGBA")
+                          w, h = im.size
+                          area = w * h
+
+                          # Skip utility masks/shadows/particles
+                          if any(k in low for k in ("mask", "shadow", "particle", "noise", "lut", "gradient")):
+                              continue
+
+                          # Logo detection
+                          if any(k in low for k in ("logo", "title", "moveordie")) and w >= 160 and w > h * 1.15:
+                              if area > best_logo_score:
+                                  best_logo_score = area
+                                  im.save("project/media/ui/game_logo.png", "PNG")
+                                  manifest["logo"] = "res://media/ui/game_logo.png"
+                              continue
+
+                          # Character / Skin detection
+                          char_keys = ("char", "skin", "avatar", "player", "fighter", "frank", "cynic", "blonde", "pilot", "cupcake", "skull", "brain", "zombi", "joe", "kiki", "dude", "blob", "monster", "alien", "robot", "ninja", "cat", "dog")
+                          if any(k in low for k in char_keys) and not any(k in low for k in ("ui", "hud", "menu", "bg", "background", "banner", "button")):
+                              frame = extract_clean_char_frame(im)
+                              if frame is not None and char_idx < 36:
+                                  out_fn = f"skin_{char_idx:02d}.png"
+                                  frame.save(os.path.join("project/media/chars", out_fn), "PNG")
+                                  manifest["chars"].append({
+                                      "name": clean_label(f),
+                                      "path": "res://media/chars/" + out_fn
+                                  })
+                                  char_idx += 1
+                              continue
+
+                          # Menu / UI / Background sprites
+                          if any(k in low for k in ("bg", "background", "wallpaper", "backdrop")) and w >= 640 and h >= 360:
+                              if area > best_bg_score:
+                                  best_bg_score = area
+                                  im.save("project/media/ui/menu_bg.png", "PNG")
+                                  manifest["menu_bg"] = "res://media/ui/menu_bg.png"
+                          elif any(k in low for k in ("button", "btn", "bar", "banner")) and w >= 80 and h >= 24 and w > h * 1.5 and not manifest["btn_tex"]:
+                              im.save("project/media/ui/btn_sprite.png", "PNG")
+                              manifest["btn_tex"] = "res://media/ui/btn_sprite.png"
+                          elif any(k in low for k in ("panel", "box", "frame", "card", "window", "popup")) and w >= 64 and h >= 64 and not manifest["panel_tex"]:
+                              im.save("project/media/ui/panel_sprite.png", "PNG")
+                              manifest["panel_tex"] = "res://media/ui/panel_sprite.png"
+                          elif ui_idx < 30 and w >= 32 and h >= 32:
+                              out_ui = f"ui_{ui_idx:02d}.png"
+                              im.save(os.path.join("project/media/ui", out_ui), "PNG")
+                              ui_idx += 1
                       except Exception:
                           skipped += 1
-          print(f"Validated Media -> Audio: {valid_aud}, Images: {valid_img}, Fonts: {valid_fnt}, Skipped Encrypted/Invalid: {skipped}")
-          '
-          fi
+
+          with open("project/media/manifest.json", "w", encoding="utf-8") as fp:
+              json.dump(manifest, fp, indent=2)
+
+          print(f"EXTRACTED ASSETS SUMMARY -> Chars/Skins: {len(manifest['chars'])}, Logo: {bool(manifest['logo'])}, MenuBG: {bool(manifest['menu_bg'])}, Music: {len(manifest['music'])}, Announcer: {len(manifest['announcer'])}, SFX: {len(manifest['sfx'])}, Fonts: {len(manifest['fonts'])}, Skipped: {skipped}")
+          EOF
+          python3 organize_assets.py
 
           python3 -c '
           import glob, os
@@ -98,15 +220,17 @@ jobs:
           imgs = glob.glob("download/*.jpeg") + glob.glob("download/*.jpg") + glob.glob("download/*.png")
           if imgs:
               Image.open(imgs[0]).convert("RGBA").resize((512, 512)).save("project/icon.png", "PNG")
+          elif os.path.exists("project/media/chars/skin_00.png"):
+              bg = Image.new("RGBA", (512, 512), (24, 30, 54, 255))
+              sp = Image.open("project/media/chars/skin_00.png").convert("RGBA").resize((360, 360))
+              bg.paste(sp, (76, 76), sp)
+              bg.save("project/icon.png", "PNG")
           else:
               im = Image.new("RGBA", (512, 512), (24, 30, 54, 255))
               d = ImageDraw.Draw(im)
               d.rounded_rectangle([48, 48, 464, 464], radius=84, fill=(46, 184, 255, 255), outline=(255, 255, 255, 255), width=12)
               d.ellipse([136, 168, 224, 256], fill=(255, 255, 255, 255), outline=(15, 20, 35, 255), width=6)
               d.ellipse([288, 168, 376, 256], fill=(255, 255, 255, 255), outline=(15, 20, 35, 255), width=6)
-              d.ellipse([168, 196, 204, 232], fill=(15, 20, 35, 255))
-              d.ellipse([320, 196, 356, 232], fill=(15, 20, 35, 255))
-              d.arc([195, 275, 317, 355], start=10, end=170, fill=(15, 20, 35, 255), width=10)
               im.save("project/icon.png", "PNG")
           '
 
@@ -154,10 +278,11 @@ jobs:
           var H: float = 720.0
           var state: String = "menu" # menu, lobby, store, mutators, online, settings, playing, podium
           var menu_idx: int = 0
+          var store_page: int = 0
           var clickable_rects: Array = []
 
           # Player Profile & Economy
-          var coins: int = 750
+          var coins: int = 900
           var piggy_coins: int = 150
           var piggy_goal: int = 300
           var piggy_level: int = 1
@@ -167,7 +292,7 @@ jobs:
 
           # Settings
           var sfx_vol: float = 0.90
-          var music_vol: float = 0.60
+          var music_vol: float = 0.65
           var bots_count: int = 3
           var round_duration: float = 20.0
           var auto_mutators: bool = true
@@ -195,17 +320,8 @@ jobs:
           	{"id": "reverse_ctrl", "name": "Inverted Controls", "desc": "Left is Right and Right is Left!", "active": false, "price": 450, "unlocked": false}
           ]
 
-          # Iconic Character Roster
-          var characters: Array = [
-          	{"name": "Frank", "body": Color(0.22, 0.72, 0.85), "style": "frank", "price": 0, "unlocked": true, "tex": null},
-          	{"name": "Cynic", "body": Color(0.98, 0.78, 0.18), "style": "cynic", "price": 0, "unlocked": true, "tex": null},
-          	{"name": "Blonde", "body": Color(0.92, 0.25, 0.88), "style": "blonde", "price": 0, "unlocked": true, "tex": null},
-          	{"name": "Test Pilot", "body": Color(0.35, 0.88, 0.35), "style": "pilot", "price": 0, "unlocked": true, "tex": null},
-          	{"name": "Cupcake", "body": Color(1.0, 0.38, 0.65), "style": "cupcake", "price": 250, "unlocked": false, "tex": null},
-          	{"name": "Skully", "body": Color(0.92, 0.92, 0.95), "style": "skull", "price": 350, "unlocked": false, "tex": null},
-          	{"name": "Brains", "body": Color(0.42, 0.86, 0.45), "style": "brains", "price": 500, "unlocked": false, "tex": null},
-          	{"name": "Zombi", "body": Color(0.48, 0.78, 0.32), "style": "zombi", "price": 750, "unlocked": false, "tex": null}
-          ]
+          # Character Roster (Populated dynamically from real extracted skins in assets.zip!)
+          var characters: Array = []
 
           # 4-Player Lobby Slots
           var slot_colors: Array = [
@@ -216,9 +332,9 @@ jobs:
           ]
           var lobby_slots: Array = [
           	{"name": "Player 1", "is_bot": false, "char_idx": 0, "level": 12, "score": 0, "anim_score": 0.0},
-          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 4, "level": 8, "score": 0, "anim_score": 0.0},
-          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 5, "level": 33, "score": 0, "anim_score": 0.0},
-          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 6, "level": 20, "score": 0, "anim_score": 0.0}
+          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 1, "level": 8, "score": 0, "anim_score": 0.0},
+          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 2, "level": 33, "score": 0, "anim_score": 0.0},
+          	{"name": "A.I. BOT", "is_bot": true, "char_idx": 3, "level": 20, "score": 0, "anim_score": 0.0}
           ]
 
           # Multi-touch Virtual Controls State
@@ -251,13 +367,16 @@ jobs:
           var net_status: String = "Ready (Tap Host or Join LAN)"
           var udp_peer: PacketPeerUDP = PacketPeerUDP.new()
 
-          # Extracted Media Assets from assets.zip
+          # Extracted Media Assets from manifest.json
           var music_files: Array = []
           var sfx_files: Array = []
           var announcer_files: Array = []
           var title_shout_files: Array = []
           var logo_tex: Texture2D = null
-          var char_textures: Array = []
+          var menu_bg_tex: Texture2D = null
+          var btn_tex: Texture2D = null
+          var panel_tex: Texture2D = null
+          var loaded_skins_count: int = 0
           var music_player: AudioStreamPlayer
           var sfx_player: AudioStreamPlayer
           var announcer_player: AudioStreamPlayer
@@ -271,8 +390,8 @@ jobs:
           	add_child(music_player)
           	add_child(sfx_player)
           	add_child(announcer_player)
+          	_load_manifest_and_media()
           	_load_profile()
-          	_scan_media()
           	_init_bg_actors()
           	_init_bg_confetti()
           	_play_music()
@@ -281,6 +400,82 @@ jobs:
           func _notify(msg: String) -> void:
           	banner_text = msg
           	banner_timer = 2.8
+
+          func _load_manifest_and_media() -> void:
+          	var palette := [
+          		Color(0.22, 0.72, 0.85), Color(0.98, 0.78, 0.18), Color(0.92, 0.25, 0.88), Color(0.35, 0.88, 0.35),
+          		Color(1.0, 0.38, 0.65), Color(0.92, 0.92, 0.95), Color(0.42, 0.86, 0.45), Color(0.48, 0.78, 0.32)
+          	]
+
+          	if FileAccess.file_exists("res://media/manifest.json"):
+          		var txt := FileAccess.get_file_as_string("res://media/manifest.json")
+          		var parsed = JSON.parse_string(txt)
+          		if parsed is Dictionary:
+          			var data: Dictionary = parsed
+          			music_files = data.get("music", [])
+          			sfx_files = data.get("sfx", [])
+          			announcer_files = data.get("announcer", [])
+          			title_shout_files = data.get("title_shout", [])
+
+          			var f_list: Array = data.get("fonts", [])
+          			for fp in f_list:
+          				var f_res = load(str(fp))
+          				if f_res is Font:
+          					ui_font = f_res
+          					break
+
+          			var lpath := str(data.get("logo", ""))
+          			if lpath != "":
+          				var lt = load(lpath)
+          				if lt is Texture2D:
+          					logo_tex = lt
+
+          			var bgpath := str(data.get("menu_bg", ""))
+          			if bgpath != "":
+          				var bt = load(bgpath)
+          				if bt is Texture2D:
+          					menu_bg_tex = bt
+
+          			var btnpath := str(data.get("btn_tex", ""))
+          			if btnpath != "":
+          				var bxt = load(btnpath)
+          				if bxt is Texture2D:
+          					btn_tex = bxt
+
+          			var pnlpath := str(data.get("panel_tex", ""))
+          			if pnlpath != "":
+          				var pxt = load(pnlpath)
+          				if pxt is Texture2D:
+          					panel_tex = pxt
+
+          			var clist: Array = data.get("chars", [])
+          			for i in range(clist.size()):
+          				var item: Dictionary = clist[i]
+          				var ctex = load(str(item.get("path", "")))
+          				if ctex is Texture2D:
+          					characters.append({
+          						"name": str(item.get("name", "Fighter")),
+          						"body": palette[i % palette.size()],
+          						"price": 0 if i < 6 else (200 + (i - 6) * 50),
+          						"unlocked": (i < 6),
+          						"tex": ctex
+          					})
+          					loaded_skins_count += 1
+
+          	# Only add fallback entries if assets.zip had fewer than 4 character textures
+          	var defaults := ["Frank", "Cynic", "Blonde", "Test Pilot", "Cupcake", "Skully", "Brains", "Zombi"]
+          	while characters.size() < 8:
+          		var idx := characters.size()
+          		characters.append({
+          			"name": defaults[idx],
+          			"body": palette[idx % palette.size()],
+          			"price": 0 if idx < 4 else 250,
+          			"unlocked": (idx < 4),
+          			"tex": null
+          		})
+
+          	for s in range(4):
+          		lobby_slots[s]["char_idx"] = s % characters.size()
 
           func _save_profile() -> void:
           	var cfg := ConfigFile.new()
@@ -311,69 +506,6 @@ jobs:
           		characters[i]["unlocked"] = cfg.get_value("chars", str(i), characters[i]["unlocked"])
           	for i in range(mutators.size()):
           		mutators[i]["unlocked"] = cfg.get_value("muts", str(i), mutators[i]["unlocked"])
-
-          func _scan_media() -> void:
-          	# 1. Load Fonts from assets.zip
-          	var fdir := DirAccess.open("res://media/fonts")
-          	if fdir != null:
-          		fdir.list_dir_begin()
-          		var fn := fdir.get_next()
-          		while fn != "":
-          			if not fdir.current_is_dir() and not fn.ends_with(".import"):
-          				var f_res = load("res://media/fonts/" + fn)
-          				if f_res is Font:
-          					ui_font = f_res
-          					break
-          			fn = fdir.get_next()
-
-          	# 2. Load Audio (Music, Title Shout "Move or Die!", Announcer, SFX) from assets.zip
-          	var adir := DirAccess.open("res://media/audio")
-          	if adir != null:
-          		adir.list_dir_begin()
-          		var an := adir.get_next()
-          		while an != "":
-          			if not adir.current_is_dir() and not an.ends_with(".import"):
-          				var low := an.to_lower()
-          				var full := "res://media/audio/" + an
-          				if "moveordie" in low or "move_or_die" in low or "title" in low or "intro" in low or "welcome" in low:
-          					title_shout_files.append(full)
-          					announcer_files.append(full)
-          				elif "announcer" in low or "voice" in low or "round" in low or "win" in low or "ready" in low:
-          					announcer_files.append(full)
-          				elif "music" in low or "song" in low or "theme" in low or "loop" in low or "menu" in low:
-          					music_files.append(full)
-          				else:
-          					sfx_files.append(full)
-          			an = adir.get_next()
-
-          	# 3. Load Logo & Character Sprites from assets.zip
-          	var idir := DirAccess.open("res://media/images")
-          	var best_logo_area := 0
-          	if idir != null:
-          		idir.list_dir_begin()
-          		var iname := idir.get_next()
-          		while iname != "":
-          			if not idir.current_is_dir() and not iname.ends_with(".import"):
-          				var low := iname.to_lower()
-          				var full := "res://media/images/" + iname
-          				if "logo" in low or "title" in low or "moveordie" in low:
-          					var tex = load(full)
-          					if tex is Texture2D:
-          						var sz: Vector2 = tex.get_size()
-          						if sz.x > sz.y * 1.2 and (sz.x * sz.y) > best_logo_area and sz.x >= 180:
-          							best_logo_area = int(sz.x * sz.y)
-          							logo_tex = tex
-          				elif ("char" in low or "player" in low or "frank" in low or "kiki" in low or "joe" in low or "skin" in low) and not ("sheet" in low):
-          					if char_textures.size() < 12:
-          						var tex = load(full)
-          						if tex is Texture2D:
-          							var sz: Vector2 = tex.get_size()
-          							if sz.x >= 32 and sz.x <= 512 and sz.y >= 32 and sz.y <= 512:
-          								char_textures.append(tex)
-          			iname = idir.get_next()
-
-          	for i in range(mini(characters.size(), char_textures.size())):
-          		characters[i]["tex"] = char_textures[i]
 
           func _shout_move_or_die() -> void:
           	logo_shout_timer = 1.1
@@ -430,21 +562,21 @@ jobs:
           			"vy": randf_range(35.0, 95.0),
           			"vx": randf_range(-25.0, 25.0),
           			"sz": randf_range(5.0, 11.0),
-          			"rot": randf() * TAU,
           			"col": cols[i % cols.size()]
           		})
 
           func _init_bg_actors() -> void:
           	bg_actors.clear()
+          	var pool_size := maxi(1, mini(characters.size(), 12))
           	for i in range(10):
-          		var c: Dictionary = characters[i % characters.size()]
+          		var c: Dictionary = characters[i % pool_size]
           		var dir_sign: float = 1.0 if (i % 2 == 0) else -1.0
           		bg_actors.append({
           			"x": randf_range(70.0, maxf(400.0, W - 70.0)),
           			"y": H - 64.0,
           			"vx": dir_sign * randf_range(190.0, 350.0),
           			"vy": 0.0,
-          			"size": randf_range(46.0, 62.0),
+          			"size": randf_range(54.0, 68.0),
           			"char": c,
           			"facing": dir_sign,
           			"jump_cd": randf_range(0.15, 1.3),
@@ -575,7 +707,7 @@ jobs:
           	var scale_mult := 1.38 if _is_mutator_on("giant_players") else 1.0
           	for i in range(total):
           		var slot: Dictionary = lobby_slots[i]
-          		var cdata: Dictionary = characters[slot["char_idx"]]
+          		var cdata: Dictionary = characters[slot["char_idx"] % characters.size()]
           		var spawn_x := W * 0.5 + (float(i) - float(total - 1) * 0.5) * 165.0
           		players.append({
           			"id": i,
@@ -585,7 +717,7 @@ jobs:
           			"y": H - 220.0,
           			"vx": 0.0,
           			"vy": 0.0,
-          			"size": 46.0 * scale_mult,
+          			"size": 52.0 * scale_mult,
           			"hp": 100.0,
           			"alive": true,
           			"on_ground": false,
@@ -917,10 +1049,22 @@ jobs:
           		_play_announcer()
           		state = "podium"
 
+          func _draw_styled_box(rect: Rect2, col: Color, border_col: Color, border_w: float) -> void:
+          	draw_rect(Rect2(rect.position + Vector2(4, 5), rect.size), Color(0, 0, 0, 0.35))
+          	if btn_tex != null:
+          		draw_texture_rect(btn_tex, rect, false, col)
+          	else:
+          		draw_rect(rect, col)
+          	if border_w > 0.0:
+          		draw_rect(rect, border_col, false, border_w)
+
           func _draw() -> void:
           	clickable_rects.clear()
           	var bg_col := Color(0.05, 0.06, 0.11) if (state == "playing" and current_mode["id"] == "ghost_scare") else Color(0.11, 0.15, 0.28)
           	draw_rect(Rect2(0, 0, W, H), bg_col)
+
+          	if menu_bg_tex != null and state != "playing":
+          		draw_texture_rect(menu_bg_tex, Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.45))
 
           	var shift := fmod(Time.get_ticks_msec() * 0.055, 80.0)
           	for sx in range(-int(H), int(W + H), 80):
@@ -934,9 +1078,9 @@ jobs:
           		for a in bg_actors:
           			_draw_mod_char(Vector2(a["x"], a["y"]), a["size"], a["char"], a["facing"], a["squash"], false, false)
 
-          		draw_rect(Rect2(18, 16, 260, 44), Color(0.08, 0.10, 0.18, 0.90))
+          		draw_rect(Rect2(18, 16, 280, 44), Color(0.08, 0.10, 0.18, 0.90))
           		draw_circle(Vector2(42, 38), 12.0, Color(1.0, 0.84, 0.15))
-          		draw_string(ui_font, Vector2(62, 44), "%d Not-Coins | %dW" % [coins, wins], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+          		draw_string(ui_font, Vector2(62, 44), "%d Coins | %d Skins" % [coins, loaded_skins_count], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
 
           	if state == "menu":
           		_draw_logo()
@@ -950,11 +1094,8 @@ jobs:
           		for i in range(items.size()):
           			var rect := Rect2(W * 0.26, H * 0.29 + i * 58.0, W * 0.48, 48.0)
           			var sel := (i == menu_idx)
-          			draw_rect(Rect2(rect.position + Vector2(4, 5), rect.size), Color(0, 0, 0, 0.35))
           			var c: Color = items[i]["col"]
-          			draw_rect(rect, c if sel else Color(c.r, c.g, c.b, 0.84))
-          			if sel:
-          				draw_rect(rect, Color.WHITE, false, 3.0)
+          			_draw_styled_box(rect, c if sel else Color(c.r, c.g, c.b, 0.86), Color.WHITE, 3.0 if sel else 0.0)
           			draw_string(ui_font, Vector2(rect.position.x, rect.position.y + 31.0), items[i]["label"], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 20, Color.WHITE)
           			var idx_copy := i
           			clickable_rects.append({"rect": rect, "cb": func(): menu_idx = idx_copy; _activate_menu(idx_copy)})
@@ -983,7 +1124,7 @@ jobs:
           		draw_rect(brect, Color(0.10, 0.82, 0.45, 0.94))
           		draw_string(ui_font, Vector2(brect.position.x, brect.position.y + 24.0), banner_text, HORIZONTAL_ALIGNMENT_CENTER, brect.size.x, 18, Color.WHITE)
 
-          	draw_string(ui_font, Vector2(16, H - 14), "GODOT 4.8 | FPS: %d" % Engine.get_frames_per_second(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.4, 1.0, 0.6))
+          	draw_string(ui_font, Vector2(16, H - 14), "GODOT 4.8 | FPS: %d | Skins: %d | Audio: %d" % [Engine.get_frames_per_second(), loaded_skins_count, music_files.size() + sfx_files.size() + announcer_files.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.4, 1.0, 0.6))
           	_draw_touch_controls()
 
           func _draw_logo() -> void:
@@ -995,7 +1136,7 @@ jobs:
 
           	if logo_tex != null:
           		var sz := logo_tex.get_size()
-          		var target_w := minf(W * 0.54, 600.0) * pulse
+          		var target_w := minf(W * 0.56, 620.0) * pulse
           		var sc := target_w / sz.x
           		var lw := sz.x * sc
           		var lh := sz.y * sc
@@ -1034,7 +1175,11 @@ jobs:
 
           	if cdata.get("tex") != null:
           		var tex: Texture2D = cdata["tex"]
-          		var draw_r := Rect2(pos.x - (bw * facing) * 0.5, pos.y - bh * 0.5, bw * facing, bh)
+          		var tsz := tex.get_size()
+          		var aspect := tsz.x / maxf(1.0, tsz.y)
+          		var rw := bw * maxf(1.0, aspect)
+          		var rh := bh
+          		var draw_r := Rect2(pos.x - (rw * facing) * 0.5, pos.y - rh * 0.5, rw * facing, rh)
           		draw_texture_rect(tex, draw_r, false)
           	else:
           		draw_rect(Rect2(rect.position + Vector2(4, 6), rect.size), Color(0, 0, 0, 0.35))
@@ -1076,18 +1221,22 @@ jobs:
           		var cy := 74.0
           		var active := (i < total_slots)
           		var scol: Color = slot_colors[i]
-          		draw_rect(Rect2(cx, cy, cw, ch), Color(0.07, 0.09, 0.15, 0.92))
-          		draw_rect(Rect2(cx, cy, cw, ch), scol if active else Color(scol.r, scol.g, scol.b, 0.35), false, 4.0)
+          		var card_rect := Rect2(cx, cy, cw, ch)
+          		if panel_tex != null:
+          			draw_texture_rect(panel_tex, card_rect, false, Color(0.25, 0.30, 0.45, 0.92))
+          		else:
+          			draw_rect(card_rect, Color(0.07, 0.09, 0.15, 0.92))
+          		draw_rect(card_rect, scol if active else Color(scol.r, scol.g, scol.b, 0.35), false, 4.0)
           		if active:
           			var sl: Dictionary = lobby_slots[i]
-          			var cdata: Dictionary = characters[sl["char_idx"]]
+          			var cdata: Dictionary = characters[sl["char_idx"] % characters.size()]
           			draw_string(ui_font, Vector2(cx, cy + 28), sl["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 20, scol)
           			var bounce := absf(sin(Time.get_ticks_msec() * 0.004 + i)) * 6.0
-          			_draw_mod_char(Vector2(cx + cw * 0.5, cy + ch * 0.34 - bounce), 74.0, cdata, 1.0, 1.0, false, i == 0)
-          			draw_string(ui_font, Vector2(cx, cy + ch * 0.53), cdata["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 19, Color.WHITE)
-          			draw_string(ui_font, Vector2(cx, cy + ch * 0.60), "LEVEL %d" % sl["level"], HORIZONTAL_ALIGNMENT_CENTER, cw, 16, Color(0.75, 0.85, 1.0))
+          			_draw_mod_char(Vector2(cx + cw * 0.5, cy + ch * 0.34 - bounce), 86.0, cdata, 1.0, 1.0, false, i == 0)
+          			draw_string(ui_font, Vector2(cx, cy + ch * 0.54), cdata["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 18, Color.WHITE)
+          			draw_string(ui_font, Vector2(cx, cy + ch * 0.61), "LEVEL %d" % sl["level"], HORIZONTAL_ALIGNMENT_CENTER, cw, 15, Color(0.75, 0.85, 1.0))
 
-          			var skin_rect := Rect2(cx + 14, cy + ch * 0.66, cw - 28, 36)
+          			var skin_rect := Rect2(cx + 14, cy + ch * 0.67, cw - 28, 36)
           			draw_rect(skin_rect, Color(0.20, 0.68, 0.95))
           			draw_string(ui_font, Vector2(skin_rect.position.x, skin_rect.position.y + 24), "< Skin >", HORIZONTAL_ALIGNMENT_CENTER, skin_rect.size.x, 17, Color.WHITE)
           			var slot_i := i
@@ -1103,7 +1252,7 @@ jobs:
           				_play_sfx()
           			})
 
-          			var rdy_rect := Rect2(cx + 14, cy + ch * 0.79, cw - 28, 42)
+          			var rdy_rect := Rect2(cx + 14, cy + ch * 0.80, cw - 28, 42)
           			draw_rect(rdy_rect, Color(0.24, 0.84, 0.34))
           			draw_string(ui_font, Vector2(rdy_rect.position.x, rdy_rect.position.y + 28), "READY!", HORIZONTAL_ALIGNMENT_CENTER, rdy_rect.size.x, 20, Color.WHITE)
           		else:
@@ -1112,13 +1261,12 @@ jobs:
           			clickable_rects.append({"rect": empty_rect, "cb": func(): bots_count = mini(3, bots_count + 1)})
 
           	var start_rect := Rect2(W * 0.36, H - 118.0, W * 0.28, 52.0)
-          	draw_rect(start_rect, Color(0.20, 0.88, 0.42))
-          	draw_rect(start_rect, Color.WHITE, false, 3.0)
+          	_draw_styled_box(start_rect, Color(0.20, 0.88, 0.42), Color.WHITE, 3.0)
           	draw_string(ui_font, Vector2(start_rect.position.x, start_rect.position.y + 34), "START MATCH!", HORIZONTAL_ALIGNMENT_CENTER, start_rect.size.x, 22, Color.WHITE)
           	clickable_rects.append({"rect": start_rect, "cb": func(): _start_round()})
 
           	var back_rect := Rect2(W * 0.18, H - 114.0, W * 0.14, 44.0)
-          	draw_rect(back_rect, Color(0.88, 0.28, 0.36))
+          	_draw_styled_box(back_rect, Color(0.88, 0.28, 0.36), Color.WHITE, 0.0)
           	draw_string(ui_font, Vector2(back_rect.position.x, back_rect.position.y + 28), "<- BACK", HORIZONTAL_ALIGNMENT_CENTER, back_rect.size.x, 18, Color.WHITE)
           	clickable_rects.append({"rect": back_rect, "cb": func(): state = "menu"})
 
@@ -1141,7 +1289,7 @@ jobs:
           	for i in range(total_slots):
           		var sl: Dictionary = lobby_slots[i]
           		var scol: Color = slot_colors[i]
-          		var cdata: Dictionary = characters[sl["char_idx"]]
+          		var cdata: Dictionary = characters[sl["char_idx"] % characters.size()]
           		var bx := start_x + i * (col_w + gap)
           		var ratio := clampf(sl["anim_score"] / float(goal_points), 0.08, 1.0)
           		var bh := max_bar_h * ratio
@@ -1155,7 +1303,7 @@ jobs:
           		draw_rect(Rect2(bx, by, col_w, bh), Color(0.06, 0.06, 0.10), false, 3.0)
           		draw_string(ui_font, Vector2(bx, by + 36), str(int(round(sl["anim_score"]))), HORIZONTAL_ALIGNMENT_CENTER, col_w, 30, Color.WHITE)
           		draw_string(ui_font, Vector2(bx - 15, by - 12), sl["name"], HORIZONTAL_ALIGNMENT_CENTER, col_w + 30, 17, scol)
-          		_draw_mod_char(Vector2(bx + col_w * 0.5, by - 58.0), 56.0, cdata, 1.0, 1.0, false, round_winner_id == i)
+          		_draw_mod_char(Vector2(bx + col_w * 0.5, by - 58.0), 64.0, cdata, 1.0, 1.0, false, round_winner_id == i)
 
           	var hrect := Rect2(W * 0.72, 95.0, W * 0.24, H * 0.52)
           	draw_rect(hrect, Color(0.07, 0.09, 0.15, 0.90))
@@ -1164,16 +1312,19 @@ jobs:
           		draw_string(ui_font, Vector2(hrect.position.x + 16, hrect.position.y + 68 + idx * 34), "• " + round_history[idx], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
 
           	var next_rect := Rect2(W * 0.35, H - 112.0, W * 0.30, 50.0)
-          	draw_rect(next_rect, Color(0.20, 0.85, 0.45))
+          	_draw_styled_box(next_rect, Color(0.20, 0.85, 0.45), Color.WHITE, 2.0)
           	draw_string(ui_font, Vector2(next_rect.position.x, next_rect.position.y + 32), "BACK TO LOBBY" if champ_name != "" else "NEXT ROUND ->", HORIZONTAL_ALIGNMENT_CENTER, next_rect.size.x, 20, Color.WHITE)
           	clickable_rects.append({"rect": next_rect, "cb": func(): _handle_confirm_action()})
 
           func _draw_store() -> void:
-          	draw_string(ui_font, Vector2(0, 42), "NOT-A-STORE & DAILY PIGGY BANK (Tap any card!)", HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color(1, 0.85, 0.2))
+          	var max_pages := maxi(1, int(ceil(float(characters.size()) / 8.0)))
+          	store_page = clampi(store_page, 0, max_pages - 1)
+          	draw_string(ui_font, Vector2(0, 42), "NOT-A-STORE & PIGGY BANK (Page %d/%d)" % [store_page + 1, max_pages], HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color(1, 0.85, 0.2))
+
           	var prect := Rect2(W * 0.20, 62.0, W * 0.60, 64.0)
           	draw_rect(prect, Color(0.94, 0.38, 0.65))
           	draw_rect(prect, Color.WHITE, false, 3.0)
-          	draw_string(ui_font, Vector2(prect.position.x + 24, prect.position.y + 26), "DAILY PIGGY BANK (Lv.%d) - Tap to Feed 50 Not-Coins!" % piggy_level, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+          	draw_string(ui_font, Vector2(prect.position.x + 24, prect.position.y + 26), "DAILY PIGGY BANK (Lv.%d) - Tap to Feed 50 Coins!" % piggy_level, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
           	var bar_bg := Rect2(prect.position.x + 24, prect.position.y + 36, prect.size.x - 48, 18)
           	draw_rect(bar_bg, Color(0.15, 0.08, 0.15, 0.8))
           	var fill_w := (bar_bg.size.x - 4.0) * clampf(float(piggy_coins) / float(piggy_goal), 0.0, 1.0)
@@ -1190,30 +1341,33 @@ jobs:
           				piggy_coins = 0
           				piggy_level += 1
           				piggy_goal += 150
-          				_notify("PIGGY SMASHED! +%d NOT-COINS!" % bonus)
+          				_notify("PIGGY SMASHED! +%d COINS!" % bonus)
           			else:
           				_notify("Fed Piggy +50 Coins (%d/%d)" % [piggy_coins, piggy_goal])
           			_save_profile()
           		else:
-          			_notify("Need 50 Not-Coins! Win rounds to earn more")
+          			_notify("Need 50 Coins! Win rounds to earn more")
           	})
 
-          	for i in range(characters.size()):
-          		var col_i := i % 4
-          		var row_i := i / 4
+          	var start_i := store_page * 8
+          	var end_i := mini(characters.size(), start_i + 8)
+          	for idx in range(start_i, end_i):
+          		var local_i := idx - start_i
+          		var col_i := local_i % 4
+          		var row_i := local_i / 4
           		var cw := W * 0.165
-          		var ch := 118.0
+          		var ch := 120.0
           		var cx := W * 0.15 + col_i * (cw + 16.0)
           		var cy := 142.0 + row_i * (ch + 14.0)
           		var crect := Rect2(cx, cy, cw, ch)
-          		var ch_data: Dictionary = characters[i]
+          		var ch_data: Dictionary = characters[idx]
           		draw_rect(crect, Color(0.14, 0.18, 0.32, 0.94))
-          		draw_rect(crect, Color(0.25, 0.95, 0.5) if selected_char == i else Color(1, 1, 1, 0.4), false, 3.0 if selected_char == i else 1.5)
-          		_draw_mod_char(Vector2(cx + cw * 0.5, cy + 44.0), 42.0, ch_data, 1.0, 1.0, false, false)
-          		draw_string(ui_font, Vector2(cx, cy + 84), ch_data["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 17, Color.WHITE)
-          		var tag := "EQUIPPED" if selected_char == i else ("OWNED" if ch_data["unlocked"] else ("%d Coins" % ch_data["price"]))
-          		draw_string(ui_font, Vector2(cx, cy + 106), tag, HORIZONTAL_ALIGNMENT_CENTER, cw, 15, Color(0.35, 0.95, 0.45) if ch_data["unlocked"] else Color(1.0, 0.85, 0.25))
-          		var ci := i
+          		draw_rect(crect, Color(0.25, 0.95, 0.5) if selected_char == idx else Color(1, 1, 1, 0.4), false, 3.0 if selected_char == idx else 1.5)
+          		_draw_mod_char(Vector2(cx + cw * 0.5, cy + 46.0), 54.0, ch_data, 1.0, 1.0, false, false)
+          		draw_string(ui_font, Vector2(cx, cy + 88), ch_data["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 16, Color.WHITE)
+          		var tag := "EQUIPPED" if selected_char == idx else ("OWNED" if ch_data["unlocked"] else ("%d Coins" % ch_data["price"]))
+          		draw_string(ui_font, Vector2(cx, cy + 110), tag, HORIZONTAL_ALIGNMENT_CENTER, cw, 14, Color(0.35, 0.95, 0.45) if ch_data["unlocked"] else Color(1.0, 0.85, 0.25))
+          		var ci := idx
           		clickable_rects.append({"rect": crect, "cb": func():
           			var c_obj: Dictionary = characters[ci]
           			if c_obj["unlocked"]:
@@ -1229,8 +1383,14 @@ jobs:
           				_notify("UNLOCKED " + c_obj["name"] + "!")
           				_save_profile()
           			else:
-          				_notify("Need %d Not-Coins!" % c_obj["price"])
+          				_notify("Need %d Coins!" % c_obj["price"])
           		})
+
+          	if max_pages > 1:
+          		var next_p := Rect2(W * 0.64, H - 120.0, W * 0.16, 42.0)
+          		draw_rect(next_p, Color(0.24, 0.64, 0.95))
+          		draw_string(ui_font, Vector2(next_p.position.x, next_p.position.y + 28), "NEXT PAGE >", HORIZONTAL_ALIGNMENT_CENTER, next_p.size.x, 17, Color.WHITE)
+          		clickable_rects.append({"rect": next_p, "cb": func(): store_page = (store_page + 1) % max_pages})
 
           	var back_rect := Rect2(W * 0.40, H - 120.0, W * 0.20, 42.0)
           	draw_rect(back_rect, Color(0.92, 0.28, 0.36))
