@@ -71,10 +71,16 @@ jobs:
                   new_lines = []
                   for line in lines:
                       m = re.match(r"^(\s*)last = instructions\[-1\]\s*$", line)
+                      m2 = re.match(r'^(\s*)setattr\(block\.warp,\s*"_addr",', line)
                       if m:
                           ind = m.group(1)
                           new_lines.append(f"{ind}if len(instructions) == 0:")
                           new_lines.append(f"{ind}    return None, 0")
+                          new_lines.append(line)
+                      elif m2:
+                          ind = m2.group(1)
+                          new_lines.append(f"{ind}if block.warp is None:")
+                          new_lines.append(f"{ind}    continue")
                           new_lines.append(line)
                       else:
                           new_lines.append(line)
