@@ -37,7 +37,7 @@ jobs:
           cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Convert Bytecode to Clean Lua 11.5 Source
+      - name: Download Release Fun Assets & Inspect Decoded orig_main.lua
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -403,6 +403,13 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
+
+          echo "=== DIAGNOSTIC: DECODED orig_main.lua (FIRST 160 LINES) ==="
+          nl -ba game_bundle/main.lua | head -n 160
+          echo "=== DIAGNOSTIC: DECODED orig_main.lua (LINES 161-360) ==="
+          nl -ba game_bundle/main.lua | sed -n '161,360p'
+          echo "=== DIAGNOSTIC: DECODED Engine/GameSetup.lua (FIRST 80 LINES) ==="
+          [ -f game_bundle/Engine/GameSetup.lua ] && nl -ba game_bundle/Engine/GameSetup.lua | head -n 80 || true
       - name: Inject Android Window Fix, Unlimited FPS & Diagnostic HUD
         run: |
           cat << 'EOF' > game_bundle/conf.lua
