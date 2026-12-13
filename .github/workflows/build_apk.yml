@@ -40,9 +40,10 @@ jobs:
       - name: Download Release Fun Assets, Decompile & Run Server Verification
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_NAME: ${{ github.repository }}
         run: |
           mkdir -p game_bundle download
-          gh release download Fun -R ${{ github.repository }} -D download
+          gh release download Fun -R "$REPO_NAME" -D download
 
           unzip -qn download/assets.zip -d game_bundle
           if [ ! -f game_bundle/main.lua ] && [ $(ls -1 game_bundle | wc -l) -eq 1 ]; then
@@ -186,6 +187,7 @@ jobs:
                       if jmp_tgt is not None:
                           labels.add(jmp_tgt)
                   fnew_seq = 0
+                  empty_tbl = "{}"
                   for idx, (pc, op, args, comment, jmp_tgt) in enumerate(ins_list):
                       if pc in labels:
                           out.append(f"::L_{pc:04d}::")
@@ -251,7 +253,7 @@ jobs:
                       elif op == "GSET":
                           out.append(f"_G[{parse_const(comment)}] = r[{int(args[0])}]")
                       elif op in ("TNEW", "TDUP"):
-                          out.append(f"r[{int(args[0])}] = {{}}")
+                          out.append(f"r[{int(args[0])}] = {empty_tbl}")
                       elif op in ("TGETV", "TGETR"):
                           out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][r[{int(args[2])}]] or nil")
                       elif op == "TGETS":
@@ -284,7 +286,7 @@ jobs:
                               call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
                               arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
                           else:
-                              out.append(f"local _ca = {{}}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
+                              out.append(f"local _ca = {empty_tbl}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
                               arg_list = f"r[{base}], unpack(_ca)"
                           if nret == 0:
                               out.append(f"_call({arg_list})")
@@ -292,7 +294,7 @@ jobs:
                               rets = ", ".join([f"r[{base+k}]" for k in range(nret)])
                               out.append(f"{rets} = _call({arg_list})")
                           else:
-                              out.append(f"local _res = {{_call({arg_list})}}; _mul_cnt = #_res; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
+                              out.append(f"local _res = {{ _call({arg_list}) }}; _mul_cnt = #_res; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
                       elif op in ("CALLT", "CALLMT"):
                           base = int(args[0])
                           narg = int(args[1]) - 1
@@ -300,7 +302,7 @@ jobs:
                               call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
                               arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
                           else:
-                              out.append(f"local _ca = {{}}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
+                              out.append(f"local _ca = {empty_tbl}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
                               arg_list = f"r[{base}], unpack(_ca)"
                           out.append(f"return _call({arg_list})")
                       elif op == "RET0":
@@ -318,7 +320,7 @@ jobs:
                       elif op == "RETM":
                           base = int(args[0])
                           fixed = int(args[1])
-                          out.append(f"local _rt = {{}}; for _k=0,{fixed}+_mul_cnt-1 do _rt[#_rt+1]=r[{base}+_k] end; return unpack(_rt)")
+                          out.append(f"local _rt = {empty_tbl}; for _k=0,{fixed}+_mul_cnt-1 do _rt[#_rt+1]=r[{base}+_k] end; return unpack(_rt)")
                       elif op in ("ISLT", "ISGE", "ISLE", "ISGT"):
                           sym = {"ISLT":"<","ISGE":">=","ISLE":"<=","ISGT":">"}[op]
                           out.append(f"_cmp = (_n(r[{int(args[0])}]) {sym} _n(r[{int(args[1])}]))")
@@ -1409,11 +1411,12 @@ jobs:
       - name: Sign & Upload MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_NAME: ${{ github.repository }}
         run: |
           APK=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
           SIGNER=$(find /usr/local/lib/android/sdk/build-tools -name "apksigner" | tail -n 1)
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android,O=Android,C=US"
           $SIGNER sign --ks debug.keystore --ks-pass pass:android --out MoveOrDie.apk $APK
-          gh release upload Fun MoveOrDie.apk -R ${{ github.repository }} --clobber
+          gh release upload Fun MoveOrDie.apk -R "$REPO_NAME" --clobber
 
 
