@@ -37,7 +37,7 @@ jobs:
           cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Decompile LuaJIT 2.1 Bytecode
+      - name: Download Release Fun Assets & Decompile Core LuaJIT 2.1 Bytecode Only
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -79,7 +79,7 @@ jobs:
                       else:
                           new_lines.append(line)
                   src = "\n".join(new_lines)
-              src = re.sub(r"(\w+)\.opcode\b", r"(getattr(\1, 'opcode', -1))", src)
+                  src = re.sub(r"\blast\.opcode\b(?!\s*=[^=])", "(getattr(last, 'opcode', -1))", src)
               if src != orig:
                   ast.parse(src)
                   open(bpath, "w", encoding="utf-8").write(src)
@@ -99,6 +99,15 @@ jobs:
           dec_root = os.path.dirname(main_py)
           dec_env = os.environ.copy()
           dec_env["PYTHONPATH"] = dec_root + ":" + os.path.dirname(dec_root)
+
+          def is_core_file(rel_path):
+              low = rel_path.replace("\\", "/").lower()
+              if "effect" in low or "shader" in low or "analytics" in low or "steam" in low or "discord" in low:
+                  return False
+              if "/" not in low:
+                  return True
+              core_prefixes = ("engine/", "src/modes/", "src/menus/", "src/ui/", "src/gui/", "src/states/", "src/entities/", "src/player/", "src/objects/", "src/managers/", "src/utils/", "src/libs/")
+              return any(low.startswith(pref) for pref in core_prefixes)
 
           def valid_lua64(path):
               r = subprocess.run([lj64, "-bl", path], capture_output=True, text=True, env=lj_env)
@@ -424,21 +433,35 @@ jobs:
               ok_v, err_v = valid_lua64(out_path)
               return ok_v, err_v
 
-          dec_ok, lift_ok, clean_cnt, stub_cnt = 0, 0, 0, 0
+          dec_ok, lift_ok, clean_cnt, stub_cnt, skip_cnt = 0, 0, 0, 0, 0
           first_ast_err, first_lift_err = "none", "none"
           full_ast_tb = "none"
-          for r, _, fs in os.walk("game_bundle"):
+          bundle_root = os.path.abspath("game_bundle")
+          for r, _, fs in os.walk(bundle_root):
               for f in fs:
                   if f.endswith(".lua"):
                       p = os.path.abspath(os.path.join(r, f))
+                      rel = os.path.relpath(p, bundle_root)
                       raw = open(p, "rb").read()
                       if raw.startswith(b"\x1bLJ"):
+                          if not is_core_file(rel):
+                              stub_code = (
+                                  f"-- optional module stub for {rel}\n"
+                                  "local mt; mt = {\n"
+                                  "  __index = function(_, k) return setmetatable({}, mt) end,\n"
+                                  "  __call = function(t, ...) return setmetatable({}, mt) end\n"
+                                  "}\n"
+                                  "return setmetatable({}, mt)\n"
+                              )
+                              open(p, "w", encoding="utf-8").write(stub_code)
+                              skip_cnt += 1
+                              continue
                           out_p = p + ".out.lua"
                           res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, text=True, env=dec_env, cwd=dec_root)
                           if full_ast_tb == "none" and res.returncode != 0:
-                              full_ast_tb = f"FILE: {f}\n" + (res.stderr or res.stdout).strip()
+                              full_ast_tb = f"FILE: {rel}\n" + (res.stderr or res.stdout).strip()
                           if first_ast_err == "none" and res.returncode != 0:
-                              first_ast_err = f"{f}: {(res.stderr or res.stdout).strip().splitlines()[-1] if (res.stderr or res.stdout).strip() else 'err'}"
+                              first_ast_err = f"{rel}: {(res.stderr or res.stdout).strip().splitlines()[-1] if (res.stderr or res.stdout).strip() else 'err'}"
                           ok_ast = os.path.exists(out_p) and os.path.getsize(out_p) > 0 and valid_lua64(out_p)[0]
                           if ok_ast:
                               os.replace(out_p, p)
@@ -452,12 +475,12 @@ jobs:
                                   lift_ok += 1
                               else:
                                   if first_lift_err == "none":
-                                      first_lift_err = f"{f}: {err_lift}"
+                                      first_lift_err = f"{rel}: {err_lift}"
                                   if os.path.exists(out_p):
                                       os.remove(out_p)
                                   stub_code = (
-                                      f"-- callable stub for {f}\n"
-                                      "if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN('Stub loaded: " + f + "') end\n"
+                                      f"-- callable stub for {rel}\n"
+                                      "if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN('Stub loaded: " + rel + "') end\n"
                                       "local mt; mt = {\n"
                                       "  __index = function(_, k) return setmetatable({}, mt) end,\n"
                                       "  __call = function(t, ...) return setmetatable({}, mt) end\n"
@@ -469,7 +492,7 @@ jobs:
                       else:
                           clean_cnt += 1
 
-          open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | Stubs={stub_cnt} | AST_ERR={first_ast_err[:60]} | LIFT_ERR={first_lift_err[:60]}")
+          open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | OptSkip={skip_cnt} | Stubs={stub_cnt} | AST_ERR={first_ast_err[:50]}")
           open("ast_tb.txt", "w").write(full_ast_tb)
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
