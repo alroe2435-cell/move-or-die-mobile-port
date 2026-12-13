@@ -417,6 +417,7 @@ jobs:
 
           dec_ok, lift_ok, clean_cnt, stub_cnt = 0, 0, 0, 0
           first_ast_err, first_lift_err = "none", "none"
+          full_ast_tb = "none"
           for r, _, fs in os.walk("game_bundle"):
               for f in fs:
                   if f.endswith(".lua"):
@@ -425,6 +426,8 @@ jobs:
                       if raw.startswith(b"\x1bLJ"):
                           out_p = p + ".out.lua"
                           res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, text=True, env=dec_env, cwd=dec_root)
+                          if full_ast_tb == "none" and res.returncode != 0:
+                              full_ast_tb = f"FILE: {f}\n" + (res.stderr or res.stdout).strip()
                           if first_ast_err == "none" and res.returncode != 0:
                               first_ast_err = f"{f}: {(res.stderr or res.stdout).strip().splitlines()[-1] if (res.stderr or res.stdout).strip() else 'err'}"
                           ok_ast = os.path.exists(out_p) and os.path.getsize(out_p) > 0 and valid_lua64(out_p)[0]
@@ -458,6 +461,7 @@ jobs:
                           clean_cnt += 1
 
           open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | Stubs={stub_cnt} | AST_ERR={first_ast_err[:60]} | LIFT_ERR={first_lift_err[:60]}")
+          open("ast_tb.txt", "w").write(full_ast_tb)
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
@@ -1380,11 +1384,14 @@ jobs:
               table.sort(gs_keys)
           end
           local stats = io.open("conv_stats.txt"):read("*a")
+          local ast_tb = io.open("ast_tb.txt"):read("*a")
           print("================ SHORT SUMMARY (SCREENSHOT THIS) ================")
           print("1. CONVERT : " .. stats)
           print("2. COUNTS  : Exec=" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws=" .. tostring(_G.__MOD_DRAW_CALLS))
           print("3. GS_OBJ  : type=" .. type(gs) .. " | keys=[" .. table.concat(gs_keys, ",") .. "]")
           print("4. WARNS   : " .. tostring(_G.__MOD_WARN))
+          print("================ FULL AST DECOMPILER TRACEBACK ================")
+          print(ast_tb)
           print("=================================================================")
           EOF
           LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run_full.lua || true
@@ -1401,7 +1408,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt
+          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt ast_tb.txt
       - name: Build Fast-Loading Universal APK (Unlimited FPS)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
