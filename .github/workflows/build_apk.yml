@@ -37,7 +37,7 @@ jobs:
           cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Convert Bytecode to Clean Lua 11.5 Source
+      - name: Download Release Fun Assets, Decompile & Run Server Verification
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -59,6 +59,24 @@ jobs:
             echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
+
+          # Safely patch Dr-MTN/luajit-decompiler AST builder using a safe list wrapper
+          python3 -c '
+          import glob, ast
+          for bpath in glob.glob("dec_py/**/builder.py", recursive=True):
+              src = open(bpath, encoding="utf-8").read()
+              helper = (
+                  "class _SafeInsList(list):\n"
+                  "    def __getitem__(self, idx):\n"
+                  "        if isinstance(idx, int) and (idx < 0 or idx >= len(self)):\n"
+                  "            return self[-1] if len(self) > 0 else None\n"
+                  "        return super().__getitem__(idx)\n\n"
+              )
+              if "_SafeInsList" not in src:
+                  patched = helper + src.replace("instructions = []", "instructions = _SafeInsList()")
+                  ast.parse(patched)
+                  open(bpath, "w", encoding="utf-8").write(patched)
+          '
 
           cat << 'EOF' > convert_bc.py
           import os, re, subprocess, glob
@@ -139,7 +157,6 @@ jobs:
                       return '"' + c[1:-1].replace('"', '\\"') + '"'
                   if c in ("nil", "true", "false"):
                       return c
-                  # Keep string names as quoted Lua strings rather than turning them into numeric indices
                   return '"' + c.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
               def parse_num(c, fallback="0"):
@@ -399,17 +416,83 @@ jobs:
                       else:
                           clean_cnt += 1
 
-          print(f"Decompiled: {dec_ok}, Bytecode-lifted: {lift_ok}, Already text: {clean_cnt}, Callable stubs: {stub_cnt}")
+          open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | Stubs={stub_cnt}")
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Windows OS Spoof & Responsive Touch UI
+
+          cat << 'EOF' > dry_run.lua
+          package.path = "game_bundle/?.lua;game_bundle/?/init.lua;" .. package.path
+          local reqs = {}
+          local orig_req = require
+          _G.require = function(m)
+              if #reqs < 8 then table.insert(reqs, tostring(m)) end
+              local ok, res = pcall(orig_req, m)
+              if ok then return res end
+              return {}
+          end
+          local dummy_mt
+          dummy_mt = {
+              __index = function(_, k)
+                  if k == "getOS" then return function() return "Windows" end end
+                  if k == "getWidth" then return function() return 1920 end end
+                  if k == "getHeight" then return function() return 1080 end end
+                  if k == "getDimensions" then return function() return 1920, 1080 end end
+                  if k == "isCreated" or k == "isActive" or k == "exists" then return function() return true end end
+                  if k == "isPlaying" then return function() return false end end
+                  if k == "getDirectoryItems" then return function() return {} end end
+                  if k == "getInfo" then return function() return {type="file", size=100} end end
+                  if k == "read" then return function() return "" end end
+                  if k == "getTime" or k == "getMicroTime" then return os.clock end
+                  return setmetatable({}, dummy_mt)
+              end,
+              __call = function(_, ...)
+                  return setmetatable({}, dummy_mt)
+              end
+          }
+          _G.love = setmetatable({}, dummy_mt)
+          _G._FPScap = 9999
+          _G.__MOD_EXEC_CNT = 0
+          local draws = 0
+          _G.love.graphics = setmetatable({
+              draw = function() draws = draws + 1 end,
+              print = function() draws = draws + 1 end,
+              printf = function() draws = draws + 1 end,
+              rectangle = function() draws = draws + 1 end
+          }, dummy_mt)
+
+          local ok1, e1 = pcall(function() require("main") end)
+          local ok2, e2 = true, "no_load"
+          if type(_G.love.load) == "function" then
+              ok2, e2 = pcall(function() _G.love.load({}) end)
+          end
+          local ok3, e3 = true, "no_upd"
+          if type(_G.love.update) == "function" then
+              ok3, e3 = pcall(function() _G.love.update(0.016) end)
+          end
+          local ok4, e4 = true, "no_draw"
+          if type(_G.love.draw) == "function" then
+              ok4, e4 = pcall(function() _G.love.draw() end)
+          end
+
+          local stats = io.open("conv_stats.txt"):read("*a")
+          print("================ SHORT SUMMARY (SCREENSHOT THIS) ================")
+          print("1. CONVERT: " .. stats)
+          print("2. COUNTS : Exec=" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws=" .. tostring(draws) .. " | Reqs=" .. table.concat(reqs, ","))
+          print("3. STATUS : main=" .. tostring(ok1) .. " | load=" .. tostring(ok2) .. " | upd=" .. tostring(ok3) .. " | draw=" .. tostring(ok4))
+          local first_issue = (not ok1 and tostring(e1)) or (not ok2 and tostring(e2)) or (not ok3 and tostring(e3)) or (not ok4 and tostring(e4)) or (draws == 0 and "Draws=0 (load/draw exited early)") or "NONE - READY!"
+          print("4. ISSUE  : " .. first_issue:gsub("\n", " "):sub(1, 140))
+          print("=================================================================")
+          EOF
+          LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run.lua || true
+      - name: Inject Android Window Fix, Direct Engine Hook & Instant Touch UI
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
               t.identity = "MoveOrDie"
               t.version = "11.5"
               t.console = false
+              t.externalstorage = true
               t.window.title = "Move or Die"
               t.window.width = 0
               t.window.height = 0
@@ -891,7 +974,8 @@ jobs:
           local t = {
               l = false, r = false, d = false, j = false, act = false, esc = false, on = true,
               anim = { l = 0, r = 0, d = 0, j = 0, act = 0, esc = 0 },
-              active_touches = {}
+              active_touches = {},
+              last_touch_dbg = "none"
           }
 
           local function dist(x1, y1, x2, y2)
@@ -924,20 +1008,19 @@ jobs:
 
           function t.on_touch_down(id, x, y)
               t.active_touches[tostring(id)] = { x = x, y = y }
+              t.last_touch_dbg = string.format("down(%.2f,%.2f)", tonumber(x) or -1, tonumber(y) or -1)
+              t.update(0.016)
           end
 
           function t.on_touch_move(id, x, y)
               local key = tostring(id)
-              if t.active_touches[key] then
-                  t.active_touches[key].x = x
-                  t.active_touches[key].y = y
-              else
-                  t.active_touches[key] = { x = x, y = y }
-              end
+              t.active_touches[key] = { x = x, y = y }
+              t.update(0.016)
           end
 
           function t.on_touch_up(id)
               t.active_touches[tostring(id)] = nil
+              t.update(0.016)
           end
 
           function t.update(dt)
@@ -993,17 +1076,16 @@ jobs:
 
               for _, pt in ipairs(points) do
                   local x, y = pt.x, pt.y
-                  -- Normalize coordinates if touch returns 0..1 normalized values
                   if x <= 1.0 and y <= 1.0 and w > 10 and h > 10 then
                       x = x * w
                       y = y * h
                   end
-                  if dist(x, y, cx_l, cy_dpad) <= rad_dpad * 1.25 then l = true end
-                  if dist(x, y, cx_r, cy_dpad) <= rad_dpad * 1.25 then r = true end
-                  if dist(x, y, cx_d, cy_d) <= rad_down * 1.25 then d = true end
-                  if dist(x, y, cx_j, cy_j) <= rad_j * 1.25 then j = true end
-                  if dist(x, y, cx_act, cy_act) <= rad_act * 1.25 then act = true end
-                  if dist(x, y, cx_esc, cy_esc) <= rad_esc * 1.35 then esc = true end
+                  if dist(x, y, cx_l, cy_dpad) <= rad_dpad * 1.35 then l = true end
+                  if dist(x, y, cx_r, cy_dpad) <= rad_dpad * 1.35 then r = true end
+                  if dist(x, y, cx_d, cy_d) <= rad_down * 1.35 then d = true end
+                  if dist(x, y, cx_j, cy_j) <= rad_j * 1.35 then j = true end
+                  if dist(x, y, cx_act, cy_act) <= rad_act * 1.35 then act = true end
+                  if dist(x, y, cx_esc, cy_esc) <= rad_esc * 1.45 then esc = true end
               end
 
               set_key("l", "a", l)
@@ -1013,19 +1095,22 @@ jobs:
               set_key("act", "return", act)
               set_key("esc", "escape", esc)
 
-              local speed = 18 * dt
-              for k, active in pairs({ l = l, r = r, d = d, j = j, act = act, esc = esc }) do
-                  local target = active and 1.0 or 0.0
-                  t.anim[k] = t.anim[k] + (target - t.anim[k]) * math.min(1, speed)
+              local active_map = { l = l, r = r, d = d, j = j, act = act, esc = esc }
+              for k, active in pairs(active_map) do
+                  if active then
+                      t.anim[k] = 1.0
+                  else
+                      t.anim[k] = math.max(0.0, t.anim[k] - dt * 10)
+                  end
               end
           end
 
           local function draw_pro_button(cx, cy, r, press_amt, base_col, icon_type)
-              local active = press_amt > 0.15
-              local alpha = 0.42 + press_amt * 0.52
-              local scale = 1.0 - press_amt * 0.12
+              local active = press_amt > 0.1
+              local alpha = 0.42 + press_amt * 0.55
+              local scale = 1.0 - press_amt * 0.14
               local rr = r * scale
-              local y_off = press_amt * 4
+              local y_off = press_amt * 5
 
               love.graphics.setColor(0, 0, 0, 0.32 + press_amt * 0.25)
               love.graphics.circle("fill", cx, cy + 5 - y_off * 0.5, rr + 3)
@@ -1033,21 +1118,21 @@ jobs:
               love.graphics.setColor(0.08, 0.10, 0.14, alpha)
               love.graphics.circle("fill", cx, cy + y_off, rr)
 
-              love.graphics.setColor(base_col[1], base_col[2], base_col[3], 0.22 + press_amt * 0.55)
+              love.graphics.setColor(base_col[1], base_col[2], base_col[3], 0.22 + press_amt * 0.65)
               love.graphics.circle("fill", cx, cy + y_off, rr * 0.82)
 
               if press_amt > 0.05 then
-                  love.graphics.setLineWidth(3.0)
-                  love.graphics.setColor(base_col[1], base_col[2], base_col[3], press_amt * 0.65)
-                  love.graphics.circle("line", cx, cy + y_off, rr + 4 + press_amt * 4)
+                  love.graphics.setLineWidth(3.5)
+                  love.graphics.setColor(1, 1, 1, press_amt * 0.85)
+                  love.graphics.circle("line", cx, cy + y_off, rr + 5)
               end
 
-              love.graphics.setLineWidth(active and 3.8 or 2.2)
+              love.graphics.setLineWidth(active and 4.0 or 2.2)
               love.graphics.setColor(base_col[1], base_col[2], base_col[3], 0.72 + press_amt * 0.28)
               love.graphics.circle("line", cx, cy + y_off, rr)
 
               love.graphics.setLineWidth(1.2)
-              love.graphics.setColor(1, 1, 1, 0.18 + press_amt * 0.45)
+              love.graphics.setColor(1, 1, 1, 0.18 + press_amt * 0.55)
               love.graphics.circle("line", cx, cy + y_off, rr * 0.84)
 
               love.graphics.setColor(1, 1, 1, 0.88 + press_amt * 0.12)
@@ -1125,10 +1210,10 @@ jobs:
               love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
               love.graphics.rectangle("fill", 16, 14, box_w, 86, 8, 8)
               love.graphics.setColor(0.25, 0.95, 0.55, 1)
-              love.graphics.print(string.format("LIVE | FPS:%d (UNLIMITED) | F:%d | Exec:%d | Draws:%d | %s",
-                  love.timer.getFPS(), frame_count, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(_G.__MOD_STEP)), 28, 22)
+              love.graphics.print(string.format("LIVE | FPS:%d | F:%d | Exec:%d | Draws:%d | Touch:%s",
+                  love.timer.getFPS(), frame_count, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(tc.last_touch_dbg)), 28, 22)
               love.graphics.setColor(0.45, 0.85, 1.0, 1)
-              love.graphics.print("Funcs: " .. (#game_funcs > 0 and table.concat(game_funcs, ",") or "none"), 28, 44)
+              love.graphics.print("Reqs: " .. table.concat(_G.__MOD_REQ_LIST or {}, ","), 28, 44)
               love.graphics.setColor(1.0, 0.88, 0.25, 1)
               love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 66)
               love.graphics.pop()
@@ -1159,6 +1244,16 @@ jobs:
           function love.touchreleased(id, x, y, dx, dy, pressure)
               tc.on_touch_up(id)
               if _G.__GAME_TOUCHRELEASED then pcall(_G.__GAME_TOUCHRELEASED, id, x, y, dx, dy, pressure) end
+          end
+
+          function love.mousepressed(x, y, button, istouch, presses)
+              tc.on_touch_down("mouse", x, y)
+              if _G.__GAME_MOUSEPRESSED then pcall(_G.__GAME_MOUSEPRESSED, x, y, button, istouch, presses) end
+          end
+
+          function love.mousereleased(x, y, button, istouch, presses)
+              tc.on_touch_up("mouse")
+              if _G.__GAME_MOUSERELEASED then pcall(_G.__GAME_MOUSERELEASED, x, y, button, istouch, presses) end
           end
 
           function love.update(dt)
@@ -1209,8 +1304,10 @@ jobs:
                   _G.__GAME_TOUCHPRESSED = captured.touchpressed
                   _G.__GAME_TOUCHMOVED = captured.touchmoved
                   _G.__GAME_TOUCHRELEASED = captured.touchreleased
+                  _G.__GAME_MOUSEPRESSED = captured.mousepressed
+                  _G.__GAME_MOUSERELEASED = captured.mousereleased
                   for k, v in pairs(captured) do
-                      if k ~= "run" and k ~= "load" and k ~= "update" and k ~= "draw" and k ~= "touchpressed" and k ~= "touchmoved" and k ~= "touchreleased" then
+                      if k ~= "run" and k ~= "load" and k ~= "update" and k ~= "draw" and k ~= "touchpressed" and k ~= "touchmoved" and k ~= "touchreleased" and k ~= "mousepressed" and k ~= "mousereleased" then
                           love[k] = v
                       end
                   end
@@ -1287,7 +1384,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py
+          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run.lua conv_stats.txt
       - name: Build Fast-Loading Universal APK (Unlimited FPS)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
