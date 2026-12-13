@@ -27,7 +27,7 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Extract Media
+      - name: Download Release Fun Assets & Extract All Media
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -43,7 +43,7 @@ jobs:
           find game_bundle -name "*.lua" -delete
 
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
-      - name: Build Standalone Move or Die Lua Engine, Mutators & Mod Bridge
+      - name: Build Full Move or Die Standalone Engine, 4-Player Lobby, Score Podium & Store
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -85,7 +85,8 @@ jobs:
               l = false, r = false, d = false, j = false, act = false, esc = false, on = true,
               anim = { l = 0, r = 0, d = 0, j = 0, act = 0, esc = 0 },
               active_touches = {},
-              just_pressed = { j = false, act = false, esc = false }
+              just_pressed = { j = false, act = false, esc = false },
+              tap_event = nil
           }
 
           local function dist(x1, y1, x2, y2)
@@ -105,13 +106,27 @@ jobs:
               return false
           end
 
+          local function norm_xy(x, y)
+              local w, h = love.graphics.getDimensions()
+              if type(x) == "number" and type(y) == "number" then
+                  if x <= 1.0 and y <= 1.0 and w > 10 and h > 10 then
+                      return x * w, y * h
+                  end
+                  return x, y
+              end
+              return 0, 0
+          end
+
           function t.on_touch_down(id, x, y)
-              t.active_touches[tostring(id)] = { x = x, y = y }
+              local nx, ny = norm_xy(x, y)
+              t.active_touches[tostring(id)] = { x = nx, y = ny }
+              t.tap_event = { x = nx, y = ny }
               t.update(0.016)
           end
 
           function t.on_touch_move(id, x, y)
-              t.active_touches[tostring(id)] = { x = x, y = y }
+              local nx, ny = norm_xy(x, y)
+              t.active_touches[tostring(id)] = { x = nx, y = ny }
               t.update(0.016)
           end
 
@@ -156,7 +171,8 @@ jobs:
                       for _, id in ipairs(touches) do
                           local okp, tx, ty = pcall(love.touch.getPosition, id)
                           if okp and type(tx) == "number" and type(ty) == "number" then
-                              table.insert(points, { x = tx, y = ty })
+                              local nx, ny = norm_xy(tx, ty)
+                              table.insert(points, { x = nx, y = ny })
                           end
                       end
                   end
@@ -164,16 +180,13 @@ jobs:
               if love.mouse and love.mouse.isDown and love.mouse.isDown(1) then
                   local mx, my = love.mouse.getPosition()
                   if type(mx) == "number" and type(my) == "number" then
-                      table.insert(points, { x = mx, y = my })
+                      local nx, ny = norm_xy(mx, my)
+                      table.insert(points, { x = nx, y = ny })
                   end
               end
 
               for _, pt in ipairs(points) do
                   local x, y = pt.x, pt.y
-                  if x <= 1.0 and y <= 1.0 and w > 10 and h > 10 then
-                      x = x * w
-                      y = y * h
-                  end
                   if dist(x, y, cx_l, cy_dpad) <= rad_dpad * 1.35 then l = true end
                   if dist(x, y, cx_r, cy_dpad) <= rad_dpad * 1.35 then r = true end
                   if dist(x, y, cx_d, cy_d) <= rad_down * 1.35 then d = true end
@@ -331,8 +344,6 @@ jobs:
                                       if txt then
                                           local parsed = parse_ini_or_txt(txt)
                                           if parsed.name then mod_obj.name = parsed.name end
-                                          if parsed.author then mod_obj.author = parsed.author end
-                                          if parsed.description then mod_obj.desc = parsed.description end
                                       end
                                   end
                               end
@@ -364,86 +375,220 @@ jobs:
           local socket_ok, socket = pcall(require, "socket")
 
           local W, H = 1280, 720
-          local state = "menu" -- menu, lobby, settings, mods, online, playing, round_over
+          local state = "menu" -- menu, lobby, store, mutators, mods, online, settings, playing, podium
           local menu_idx = 1
           local settings_idx = 1
           local mutator_idx = 1
+          local store_idx = 1
+          local clickable_rects = {}
+
+          local profile = {
+              coins = 750,
+              piggy_coins = 150,
+              piggy_goal = 300,
+              piggy_level = 1,
+              level = 12,
+              xp = 45,
+              wins = 0,
+              goal_points = 50
+          }
 
           local settings = {
               sfx_vol = 0.85,
-              music_vol = 0.55,
+              music_vol = 0.60,
               bots = 3,
-              round_time = 25,
+              round_time = 20,
               show_fps = true,
-              vibration = true,
               auto_mutators = true
           }
 
+          -- Authentic Move or Die Mini-Modes (from your screenshots!)
+          local game_modes = {
+              { id = "falling_blocks", name = "FALLING BLOCKS", desc = "Platforms crumble beneath your feet!" },
+              { id = "hat_chase", name = "HAT CHASE", desc = "Grab & hold the Golden Crown to gain points!" },
+              { id = "bomb_tag", name = "BOMB TAG", desc = "Shove rivals to pass the ticking bomb!" },
+              { id = "ghost_scare", name = "GHOST SCARE", desc = "Keep moving in the dark or get spooked!" },
+              { id = "spike_ball", name = "SPIKE BALL", desc = "Dodge the giant bouncing spike ball!" }
+          }
+          local current_mode = game_modes[1]
+          local round_history = {}
+
           local mutators = {
-              { id = "double_jump", name = "Double Jump", desc = "Allows jumping a second time mid-air!", active = false },
-              { id = "low_grav", name = "Moon Gravity", desc = "Floaty high jumps across the arena", active = false },
-              { id = "super_speed", name = "Turbo Speed", desc = "2x movement speed & chaotic shoves", active = false },
-              { id = "hot_potato", name = "Explosive Tag", desc = "One player holds a bomb! Shove to pass it", active = false },
-              { id = "floor_lava", name = "Crumbling Floor", desc = "Platforms vanish shortly after you step on them", active = false },
-              { id = "swap_places", name = "Position Swap", desc = "Players randomly teleport-swap every 5 seconds", active = false },
-              { id = "giant_players", name = "Giant Mode", desc = "Bigger characters and stronger knockback", active = false },
-              { id = "reverse_ctrl", name = "Inverted Controls", desc = "Left is Right and Right is Left!", active = false }
+              { id = "double_jump", name = "Double Jump", desc = "Jump a second time mid-air!", active = false, price = 0, unlocked = true },
+              { id = "low_grav", name = "Moon Gravity", desc = "Floaty high jumps across the arena", active = false, price = 0, unlocked = true },
+              { id = "super_speed", name = "Turbo Speed", desc = "2x movement speed & chaotic shoves", active = false, price = 0, unlocked = true },
+              { id = "hot_potato", name = "Explosive Tag", desc = "Pass the bomb by colliding with rivals", active = false, price = 250, unlocked = false },
+              { id = "floor_lava", name = "Crumbling Floor", desc = "Platforms vanish shortly after stepping on them", active = false, price = 300, unlocked = false },
+              { id = "swap_places", name = "Position Swap", desc = "Players randomly teleport-swap every 5s", active = false, price = 350, unlocked = false },
+              { id = "giant_players", name = "Giant Mode", desc = "Bigger characters and huge knockback", active = false, price = 400, unlocked = false },
+              { id = "reverse_ctrl", name = "Inverted Controls", desc = "Left is Right and Right is Left!", active = false, price = 450, unlocked = false }
           }
 
+          -- Iconic Move or Die Roster (Frank, Cynic, Blonde, Test Pilot, Cupcake, Skull, Brains, Joe)
           local characters = {
-              { name = "Joe", body = {0.22, 0.72, 1.0}, eye = {1, 1, 1} },
-              { name = "Kiki", body = {1.0, 0.32, 0.58}, eye = {1, 1, 1} },
-              { name = "Toxic", body = {0.30, 0.92, 0.42}, eye = {1, 1, 0.2} },
-              { name = "Sunny", body = {1.0, 0.82, 0.18}, eye = {0.1, 0.1, 0.1} },
-              { name = "Shadow", body = {0.58, 0.35, 0.95}, eye = {1, 0.3, 0.3} },
-              { name = "Blaze", body = {1.0, 0.45, 0.15}, eye = {1, 1, 1} }
+              { name = "Frank", body = {0.22, 0.72, 0.85}, eye = {1, 1, 1}, style = "frank", price = 0, unlocked = true },
+              { name = "Cynic", body = {0.98, 0.78, 0.18}, eye = {1, 1, 1}, style = "cynic", price = 0, unlocked = true },
+              { name = "Blonde", body = {0.92, 0.25, 0.88}, eye = {1, 1, 1}, style = "blonde", price = 0, unlocked = true },
+              { name = "Test Pilot", body = {0.35, 0.88, 0.35}, eye = {1, 1, 1}, style = "pilot", price = 0, unlocked = true },
+              { name = "Cupcake", body = {1.0, 0.38, 0.65}, eye = {1, 1, 1}, style = "cupcake", price = 250, unlocked = false },
+              { name = "Skully", body = {0.92, 0.92, 0.95}, eye = {0.1, 0.1, 0.15}, style = "skull", price = 350, unlocked = false },
+              { name = "Brains", body = {0.42, 0.86, 0.45}, eye = {1, 1, 0.2}, style = "brains", price = 500, unlocked = false },
+              { name = "Zombi", body = {0.48, 0.78, 0.32}, eye = {1, 0.95, 0.2}, style = "zombi", price = 750, unlocked = false }
           }
           local selected_char = 1
 
-          local audio_pool = { music = {}, sfx = {}, announcer = {} }
+          -- 4-Player Lobby Slots (matching your Steam Community / Character Selection screenshots!)
+          local slot_colors = {
+              { 0.18, 0.78, 1.0 },  -- Player 1 Cyan
+              { 1.0, 0.82, 0.15 },  -- Player 2 Yellow
+              { 0.92, 0.24, 0.88 }, -- Player 3 Magenta
+              { 0.32, 0.92, 0.38 }  -- Player 4 Lime Green
+          }
+          local lobby_slots = {
+              { name = "Player 1", is_bot = false, char_idx = 1, ready = true, level = 12, score = 0, anim_score = 0 },
+              { name = "A.I. BOT", is_bot = true, char_idx = 5, ready = true, level = 8, score = 0, anim_score = 0 },
+              { name = "A.I. BOT", is_bot = true, char_idx = 6, ready = true, level = 33, score = 0, anim_score = 0 },
+              { name = "A.I. BOT", is_bot = true, char_idx = 7, ready = true, level = 20, score = 0, anim_score = 0 }
+          }
+
+          local real_assets = {
+              logo = nil,
+              char_sprites = {},
+              fonts = {},
+              music = {},
+              sfx = {},
+              announcer = {}
+          }
           local current_music = nil
           local status_banner = ""
           local banner_timer = 0
+          local bg_actors = {}
+          local spike_ball = { x = 640, y = 200, vx = 320, vy = 180, r = 34, rot = 0 }
+          local crown_item = { x = 640, y = 260, holder_id = nil, bob = 0 }
+          local podium_timer = 0
 
           local net = {
-              mode = "offline", -- offline, host, client
-              ip = "127.0.0.1",
+              mode = "offline",
               port = 27015,
               udp = nil,
-              status = "Not Connected",
-              peers = 0
+              status = "Ready (Tap Host or Join LAN)"
           }
 
           local function notify(msg)
               status_banner = tostring(msg)
-              banner_timer = 3.0
+              banner_timer = 2.8
           end
 
-          local function index_assets()
-              local function scan(dir)
+          local function save_profile()
+              local lines = {
+                  "coins=" .. profile.coins,
+                  "piggy_coins=" .. profile.piggy_coins,
+                  "piggy_goal=" .. profile.piggy_goal,
+                  "piggy_level=" .. profile.piggy_level,
+                  "level=" .. profile.level,
+                  "wins=" .. profile.wins,
+                  "selected_char=" .. selected_char
+              }
+              for i, c in ipairs(characters) do
+                  if c.unlocked then table.insert(lines, "char_" .. i .. "=1") end
+              end
+              for i, m in ipairs(mutators) do
+                  if m.unlocked then table.insert(lines, "mut_" .. i .. "=1") end
+              end
+              pcall(love.filesystem.write, "save_profile.txt", table.concat(lines, "\n"))
+          end
+
+          local function load_profile()
+              if not love.filesystem.getInfo("save_profile.txt") then return end
+              local txt = love.filesystem.read("save_profile.txt")
+              if not txt then return end
+              for line in txt:gmatch("[^\r\n]+") do
+                  local k, v = line:match("^([^=]+)=(.+)$")
+                  local num = tonumber(v)
+                  if k == "coins" and num then profile.coins = num
+                  elseif k == "piggy_coins" and num then profile.piggy_coins = num
+                  elseif k == "piggy_goal" and num then profile.piggy_goal = num
+                  elseif k == "piggy_level" and num then profile.piggy_level = num
+                  elseif k == "level" and num then profile.level = num
+                  elseif k == "wins" and num then profile.wins = num
+                  elseif k == "selected_char" and num and characters[num] then
+                      selected_char = num
+                      lobby_slots[1].char_idx = num
+                  elseif k and k:match("^char_(%d+)$") then
+                      local idx = tonumber(k:match("^char_(%d+)$"))
+                      if characters[idx] then characters[idx].unlocked = true end
+                  elseif k and k:match("^mut_(%d+)$") then
+                      local idx = tonumber(k:match("^mut_(%d+)$"))
+                      if mutators[idx] then mutators[idx].unlocked = true end
+                  end
+              end
+          end
+
+          local function scan_real_assets()
+              local best_logo_area = 0
+              local function walk(dir)
                   local items = love.filesystem.getDirectoryItems(dir)
                   for _, it in ipairs(items) do
                       local full = (dir == "" and it) or (dir .. "/" .. it)
                       local info = love.filesystem.getInfo(full)
                       if info then
                           if info.type == "directory" then
-                              scan(full)
+                              walk(full)
                           else
                               local low = full:lower()
                               if low:match("%.ogg$") or low:match("%.wav$") or low:match("%.mp3$") then
-                                  if low:find("music") or low:find("song") or low:find("loop") or low:find("menu") then
-                                      table.insert(audio_pool.music, full)
-                                  elseif low:find("announcer") or low:find("voice") or low:find("round") or low:find("win") or low:find("move") then
-                                      table.insert(audio_pool.announcer, full)
+                                  if low:find("music") or low:find("song") or low:find("loop") or low:find("menu") or low:find("theme") then
+                                      table.insert(real_assets.music, full)
+                                  elseif low:find("announcer") or low:find("voice") or low:find("round") or low:find("win") or low:find("move") or low:find("ready") then
+                                      table.insert(real_assets.announcer, full)
                                   else
-                                      table.insert(audio_pool.sfx, full)
+                                      table.insert(real_assets.sfx, full)
+                                  end
+                              elseif low:match("%.ttf$") or low:match("%.otf$") then
+                                  table.insert(real_assets.fonts, full)
+                              elseif low:match("%.png$") or low:match("%.jpg$") then
+                                  if low:find("logo") or low:find("title") or low:find("moveordie") then
+                                      local ok, img = pcall(love.graphics.newImage, full)
+                                      if ok and img then
+                                          local iw, ih = img:getDimensions()
+                                          if iw > ih * 1.2 and (iw * ih) > best_logo_area and iw >= 200 then
+                                              best_logo_area = iw * ih
+                                              real_assets.logo = img
+                                          end
+                                      end
+                                  elseif (low:find("char") or low:find("player") or low:find("frank") or low:find("kiki") or low:find("joe") or low:find("skin")) and not low:find("sheet") then
+                                      if #real_assets.char_sprites < 16 then
+                                          local ok, img = pcall(love.graphics.newImage, full)
+                                          if ok and img then
+                                              local iw, ih = img:getDimensions()
+                                              if iw >= 32 and iw <= 512 and ih >= 32 and ih <= 512 then
+                                                  table.insert(real_assets.char_sprites, img)
+                                              end
+                                          end
+                                      end
                                   end
                               end
                           end
                       end
                   end
               end
-              scan("")
+              walk("")
+
+              for i, spr in ipairs(real_assets.char_sprites) do
+                  if characters[i] and not characters[i].sprite then
+                      characters[i].sprite = spr
+                  end
+              end
+
+              if #real_assets.fonts > 0 then
+                  local fpath = real_assets.fonts[1]
+                  local ok1, f_big = pcall(love.graphics.newFont, fpath, 46)
+                  local ok2, f_med = pcall(love.graphics.newFont, fpath, 21)
+                  local ok3, f_sm = pcall(love.graphics.newFont, fpath, 15)
+                  if ok1 and f_big then real_assets.f_big = f_big end
+                  if ok2 and f_med then real_assets.f_med = f_med end
+                  if ok3 and f_sm then real_assets.f_sm = f_sm end
+              end
           end
 
           local function play_random_sound(list, vol)
@@ -457,9 +602,9 @@ jobs:
           end
 
           local function start_music()
-              if #audio_pool.music == 0 then return end
+              if #real_assets.music == 0 then return end
               if current_music then pcall(current_music.stop, current_music) end
-              local path = audio_pool.music[love.math.random(1, #audio_pool.music)]
+              local path = real_assets.music[love.math.random(1, #real_assets.music)]
               local ok, src = pcall(love.audio.newSource, path, "stream")
               if ok and src then
                   src:setLooping(true)
@@ -469,23 +614,144 @@ jobs:
               end
           end
 
+          local function init_bg_actors()
+              bg_actors = {}
+              for i = 1, 8 do
+                  local c = characters[((i - 1) % #characters) + 1]
+                  table.insert(bg_actors, {
+                      x = love.math.random(80, math.max(400, W - 80)),
+                      y = H - 64,
+                      vx = ((i % 2 == 0) and 1 or -1) * love.math.random(170, 320),
+                      vy = 0,
+                      size = love.math.random(46, 60),
+                      char_data = c,
+                      facing = (i % 2 == 0) and 1 or -1,
+                      jump_cd = love.math.random(0.2, 1.6),
+                      squash = 1.0
+                  })
+              end
+          end
+
+          -- Authentic Move or Die Character Renderer (Frank, Cynic, Blonde, Test Pilot, Cupcake, Skull, Brains, Zombi)
+          local function draw_mod_character(x, y, size, cdata, facing, squash, has_bomb, has_crown)
+              love.graphics.push()
+              love.graphics.translate(x, y)
+              local sx = (2.0 - (squash or 1.0))
+              local sy = (squash or 1.0)
+              love.graphics.scale(sx, sy)
+              local half = size * 0.5
+
+              if cdata.sprite then
+                  love.graphics.setColor(1, 1, 1, 1)
+                  local sw, sh = cdata.sprite:getDimensions()
+                  love.graphics.draw(cdata.sprite, -half * facing, -half, 0, (size / sw) * facing, size / sh)
+              else
+                  local col = cdata.body
+                  local st = cdata.style or "frank"
+
+                  -- Drop shadow
+                  love.graphics.setColor(0, 0, 0, 0.35)
+                  love.graphics.rectangle("fill", -half + 4, -half + 6, size, size, 13, 13)
+
+                  -- Character Silhouette / Body
+                  love.graphics.setColor(col[1], col[2], col[3], 1)
+                  love.graphics.rectangle("fill", -half, -half, size, size, 13, 13)
+
+                  -- Style-specific iconic details from your screenshots!
+                  if st == "cupcake" then
+                      -- Pink frosting top + cherry
+                      love.graphics.setColor(1.0, 0.55, 0.80, 1)
+                      love.graphics.ellipse("fill", 0, -half + 4, half * 1.08, half * 0.55)
+                      love.graphics.setColor(0.95, 0.15, 0.25, 1)
+                      love.graphics.circle("fill", 0, -half - 10, 7)
+                  elseif st == "brains" then
+                      -- Exposed pink brain dome
+                      love.graphics.setColor(0.98, 0.52, 0.72, 1)
+                      love.graphics.ellipse("fill", 0, -half + 2, half * 0.92, half * 0.48)
+                  elseif st == "pilot" then
+                      -- Spiky white scientist hair
+                      love.graphics.setColor(0.95, 0.97, 1.0, 1)
+                      love.graphics.polygon("fill", -half, -half+4, -half-8, -half-10, -6, -half-4, 0, -half-14, 8, -half-4, half+8, -half-10, half, -half+4)
+                  elseif st == "cynic" then
+                      -- Brown swept hair
+                      love.graphics.setColor(0.45, 0.26, 0.12, 1)
+                      love.graphics.rectangle("fill", -half, -half - 4, size, size * 0.32, 8, 8)
+                  elseif st == "zombi" then
+                      -- Stitches on forehead
+                      love.graphics.setLineWidth(2.5)
+                      love.graphics.setColor(0.15, 0.25, 0.10, 1)
+                      love.graphics.line(-10, -half + 8, 10, -half + 8)
+                      love.graphics.line(-5, -half + 4, -5, -half + 12)
+                      love.graphics.line(5, -half + 4, 5, -half + 12)
+                  end
+
+                  -- Gloss highlight
+                  love.graphics.setColor(1, 1, 1, 0.20)
+                  love.graphics.rectangle("fill", -half + 5, -half + 4, size - 10, size * 0.26, 7, 7)
+
+                  -- Thick black cartoon outline
+                  love.graphics.setLineWidth(3.5)
+                  love.graphics.setColor(0.06, 0.06, 0.10, 1)
+                  love.graphics.rectangle("line", -half, -half, size, size, 13, 13)
+
+                  -- Expressive eyes & mouth
+                  local ex = facing * (size * 0.11)
+                  local er = size * 0.16
+                  love.graphics.setColor(cdata.eye[1], cdata.eye[2], cdata.eye[3], 1)
+                  love.graphics.circle("fill", -size * 0.19 + ex, -size * 0.06, er)
+                  love.graphics.circle("fill", size * 0.19 + ex, -size * 0.06, er)
+
+                  love.graphics.setLineWidth(2)
+                  love.graphics.setColor(0.05, 0.05, 0.08, 1)
+                  love.graphics.circle("line", -size * 0.19 + ex, -size * 0.06, er)
+                  love.graphics.circle("line", size * 0.19 + ex, -size * 0.06, er)
+
+                  love.graphics.circle("fill", -size * 0.18 + ex * 1.25, -size * 0.06, er * 0.46)
+                  love.graphics.circle("fill", size * 0.20 + ex * 1.25, -size * 0.06, er * 0.46)
+
+                  -- Little cartoon mouth / skull teeth
+                  if st == "skull" then
+                      love.graphics.rectangle("fill", -10 + ex, size * 0.18, 20, 7, 2, 2)
+                  else
+                      love.graphics.arc("line", "open", ex, size * 0.16, 7, 0.15, math.pi - 0.15)
+                  end
+              end
+
+              if has_crown then
+                  love.graphics.setColor(1, 0.85, 0.1, 1)
+                  love.graphics.polygon("fill", -15, -half-2, -15, -half-18, -6, -half-8, 0, -half-20, 6, -half-8, 15, -half-18, 15, -half-2)
+                  love.graphics.setLineWidth(2)
+                  love.graphics.setColor(0.1, 0.1, 0.1, 1)
+                  love.graphics.polygon("line", -15, -half-2, -15, -half-18, -6, -half-8, 0, -half-20, 6, -half-8, 15, -half-18, 15, -half-2)
+              end
+
+              if has_bomb then
+                  love.graphics.setColor(1, 0.22, 0.12, 1)
+                  love.graphics.circle("fill", 0, -half - 20, 11)
+                  love.graphics.setColor(1, 0.92, 0.2, 1)
+                  love.graphics.circle("fill", 5, -half - 29, 4.5)
+              end
+
+              love.graphics.setLineWidth(1)
+              love.graphics.pop()
+          end
+
           -- Arena & Match state
           local players = {}
           local platforms = {}
           local particles = {}
-          local round_timer = 25
+          local round_timer = 20
           local swap_timer = 5
-          local winner_name = ""
-          local scores = { 0, 0, 0, 0 }
+          local round_winner_id = nil
 
           local function spawn_particles(x, y, col, count)
               for i = 1, (count or 10) do
                   local ang = love.math.random() * math.pi * 2
-                  local spd = love.math.random(80, 320)
+                  local spd = love.math.random(90, 340)
                   table.insert(particles, {
                       x = x, y = y,
                       vx = math.cos(ang) * spd,
-                      vy = math.sin(ang) * spd - 80,
+                      vy = math.sin(ang) * spd - 90,
                       life = love.math.random(0.25, 0.55),
                       max_life = 0.55,
                       r = love.math.random(4, 9),
@@ -504,24 +770,27 @@ jobs:
           local function build_arena()
               platforms = {}
               local cx = W * 0.5
-              -- Main bottom floor
-              table.insert(platforms, { x = cx - 460, y = H - 110, w = 920, h = 34, crumble = 0, broken = false })
-              -- Mid platforms
-              table.insert(platforms, { x = cx - 420, y = H - 255, w = 280, h = 24, crumble = 0, broken = false })
-              table.insert(platforms, { x = cx + 140, y = H - 255, w = 280, h = 24, crumble = 0, broken = false })
-              -- Center high bridge
-              table.insert(platforms, { x = cx - 170, y = H - 395, w = 340, h = 24, crumble = 0, broken = false })
-              -- Top side ledges
-              table.insert(platforms, { x = cx - 480, y = H - 510, w = 210, h = 22, crumble = 0, broken = false })
-              table.insert(platforms, { x = cx + 270, y = H - 510, w = 210, h = 22, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx - 470, y = H - 108, w = 940, h = 34, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx - 430, y = H - 250, w = 290, h = 24, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx + 140, y = H - 250, w = 290, h = 24, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx - 175, y = H - 390, w = 350, h = 24, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx - 490, y = H - 510, w = 215, h = 22, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx + 275, y = H - 510, w = 215, h = 22, crumble = 0, broken = false })
           end
 
           local function start_round()
+              current_mode = game_modes[love.math.random(1, #game_modes)]
+              table.insert(round_history, 1, current_mode.name)
+              if #round_history > 5 then table.remove(round_history) end
+
               if settings.auto_mutators then
                   for _, m in ipairs(mutators) do m.active = false end
-                  local pick = mutators[love.math.random(1, #mutators)]
-                  pick.active = true
-                  notify("MUTATOR ACTIVE: " .. pick.name)
+                  local unlocked_muts = {}
+                  for _, m in ipairs(mutators) do if m.unlocked then table.insert(unlocked_muts, m) end end
+                  if #unlocked_muts > 0 then
+                      local pick = unlocked_muts[love.math.random(1, #unlocked_muts)]
+                      pick.active = true
+                  end
               end
 
               build_arena()
@@ -529,47 +798,54 @@ jobs:
               particles = {}
               round_timer = settings.round_time
               swap_timer = 5.0
+              spike_ball = { x = W * 0.5, y = 140, vx = 340, vy = 120, r = 34, rot = 0 }
+              crown_item = { x = W * 0.5, y = H - 430, holder_id = nil, bob = 0 }
 
               local total = 1 + settings.bots
               local scale_mult = is_mutator_on("giant_players") and 1.38 or 1.0
               for i = 1, total do
-                  local c_idx = (i == 1) and selected_char or (((selected_char + i - 2) % #characters) + 1)
-                  local c_data = characters[c_idx]
-                  local spawn_x = W * 0.5 + (i - (total + 1) * 0.5) * 160
+                  local slot = lobby_slots[i]
+                  local c_data = characters[slot.char_idx] or characters[1]
+                  local spawn_x = W * 0.5 + (i - (total + 1) * 0.5) * 165
                   table.insert(players, {
                       id = i,
-                      name = (i == 1) and "YOU" or ("BOT " .. (i - 1)),
-                      is_bot = (i > 1),
+                      name = slot.name,
+                      is_bot = slot.is_bot,
                       x = spawn_x,
                       y = H - 220,
                       vx = 0,
                       vy = 0,
-                      size = 44 * scale_mult,
+                      size = 46 * scale_mult,
                       hp = 100,
                       alive = true,
                       on_ground = false,
                       jumps_left = is_mutator_on("double_jump") and 2 or 1,
                       facing = (i % 2 == 0) and -1 or 1,
-                      has_bomb = (i == 1 and is_mutator_on("hot_potato")),
+                      has_bomb = (i == 1 and (is_mutator_on("hot_potato") or current_mode.id == "bomb_tag")),
+                      has_crown = false,
+                      crown_pts = 0,
                       ai_dir = (i % 2 == 0) and -1 or 1,
-                      ai_timer = love.math.random(0.4, 1.4),
-                      col = c_data.body,
-                      eye = c_data.eye,
+                      ai_timer = love.math.random(0.35, 1.2),
+                      char_data = c_data,
+                      slot_col = slot_colors[i],
                       squash = 1.0
                   })
               end
 
-              play_random_sound(audio_pool.announcer, settings.sfx_vol)
+              play_random_sound(real_assets.announcer, settings.sfx_vol)
               state = "playing"
           end
 
           function love.load()
               W, H = love.graphics.getDimensions()
-              index_assets()
+              load_profile()
+              scan_real_assets()
               mod_bridge.scan_user_mods()
               for _, mc in ipairs(mod_bridge.custom_characters) do
-                  table.insert(characters, { name = mc.name .. " (MOD)", body = mc.color, eye = {1,1,1}, sprite = mc.sprite })
+                  table.insert(characters, { name = mc.name, body = mc.color, eye = {1,1,1}, style = "frank", sprite = mc.sprite, price = 0, unlocked = true })
               end
+              lobby_slots[1].char_idx = selected_char
+              init_bg_actors()
               start_music()
           end
 
@@ -579,41 +855,127 @@ jobs:
           function love.mousepressed(x, y) tc.on_touch_down("mouse", x, y) end
           function love.mousereleased() tc.on_touch_up("mouse") end
 
+          local function reset_match_scores()
+              for i = 1, 4 do
+                  lobby_slots[i].score = 0
+                  lobby_slots[i].anim_score = 0
+              end
+              round_history = {}
+          end
+
+          local function execute_menu_choice(idx)
+              play_random_sound(real_assets.sfx, settings.sfx_vol)
+              if idx == 1 then
+                  reset_match_scores()
+                  state = "lobby"
+              elseif idx == 2 then state = "store"; store_idx = 1
+              elseif idx == 3 then state = "mutators"; mutator_idx = 1
+              elseif idx == 4 then state = "mods"
+              elseif idx == 5 then state = "online"
+              elseif idx == 6 then state = "settings"; settings_idx = 1 end
+          end
+
           function love.keypressed(key)
               if key == "escape" then
-                  if state == "playing" or state == "round_over" then state = "menu"
-                  elseif state ~= "menu" then state = "menu" end
+                  if state ~= "menu" then state = "menu" end
               elseif state == "menu" then
-                  if key == "w" or key == "up" then menu_idx = (menu_idx - 2) % 5 + 1; play_random_sound(audio_pool.sfx, settings.sfx_vol * 0.6)
-                  elseif key == "s" or key == "down" then menu_idx = menu_idx % 5 + 1; play_random_sound(audio_pool.sfx, settings.sfx_vol * 0.6)
+                  if key == "w" or key == "up" then menu_idx = (menu_idx - 2) % 6 + 1; play_random_sound(real_assets.sfx, settings.sfx_vol * 0.6)
+                  elseif key == "s" or key == "down" then menu_idx = menu_idx % 6 + 1; play_random_sound(real_assets.sfx, settings.sfx_vol * 0.6)
+                  elseif key == "return" or key == "space" then execute_menu_choice(menu_idx) end
+              elseif state == "lobby" then
+                  if key == "a" or key == "left" then
+                      for step = 1, #characters do
+                          local cand = ((lobby_slots[1].char_idx - 1 - step) % #characters) + 1
+                          if characters[cand].unlocked then lobby_slots[1].char_idx = cand; selected_char = cand; break end
+                      end
+                      save_profile()
+                      play_random_sound(real_assets.sfx, settings.sfx_vol)
+                  elseif key == "d" or key == "right" then
+                      for step = 1, #characters do
+                          local cand = ((lobby_slots[1].char_idx - 1 + step) % #characters) + 1
+                          if characters[cand].unlocked then lobby_slots[1].char_idx = cand; selected_char = cand; break end
+                      end
+                      save_profile()
+                      play_random_sound(real_assets.sfx, settings.sfx_vol)
                   elseif key == "return" or key == "space" then
-                      play_random_sound(audio_pool.sfx, settings.sfx_vol)
-                      if menu_idx == 1 then scores = {0,0,0,0}; start_round()
-                      elseif menu_idx == 2 then state = "mutators"
-                      elseif menu_idx == 3 then state = "mods"
-                      elseif menu_idx == 4 then state = "online"
-                      elseif menu_idx == 5 then state = "settings" end
+                      start_round()
+                  end
+              elseif state == "store" then
+                  local total_items = 1 + #characters + #mutators
+                  if key == "w" or key == "up" then store_idx = (store_idx - 2) % total_items + 1
+                  elseif key == "s" or key == "down" then store_idx = store_idx % total_items + 1
+                  elseif key == "return" or key == "space" or key == "a" or key == "d" then
+                      if store_idx == 1 then
+                          if profile.coins >= 50 then
+                              profile.coins = profile.coins - 50
+                              profile.piggy_coins = profile.piggy_coins + 50
+                              play_random_sound(real_assets.sfx, settings.sfx_vol)
+                              if profile.piggy_coins >= profile.piggy_goal then
+                                  local bonus = 250 * profile.piggy_level
+                                  profile.coins = profile.coins + bonus
+                                  profile.piggy_coins = 0
+                                  profile.piggy_level = profile.piggy_level + 1
+                                  profile.piggy_goal = profile.piggy_goal + 150
+                                  play_random_sound(real_assets.announcer, settings.sfx_vol)
+                                  notify("PIGGY SMASHED! +" .. bonus .. " NOT-COINS!")
+                              else
+                                  notify("Fed Piggy +50 Coins (" .. profile.piggy_coins .. "/" .. profile.piggy_goal .. ")")
+                              end
+                              save_profile()
+                          else
+                              notify("Need 50 Not-Coins! Win rounds to earn more")
+                          end
+                      elseif store_idx <= 1 + #characters then
+                          local ci = store_idx - 1
+                          local ch = characters[ci]
+                          if ch.unlocked then
+                              selected_char = ci
+                              lobby_slots[1].char_idx = ci
+                              notify("Equipped: " .. ch.name)
+                              save_profile()
+                          elseif profile.coins >= ch.price then
+                              profile.coins = profile.coins - ch.price
+                              ch.unlocked = true
+                              selected_char = ci
+                              lobby_slots[1].char_idx = ci
+                              play_random_sound(real_assets.announcer, settings.sfx_vol)
+                              notify("UNLOCKED " .. ch.name .. "!")
+                              save_profile()
+                          else
+                              notify("Need " .. ch.price .. " Not-Coins!")
+                          end
+                      end
                   end
               elseif state == "mutators" then
                   if key == "w" or key == "up" then mutator_idx = (mutator_idx - 2) % #mutators + 1
                   elseif key == "s" or key == "down" then mutator_idx = mutator_idx % #mutators + 1
                   elseif key == "return" or key == "space" or key == "a" or key == "d" then
-                      mutators[mutator_idx].active = not mutators[mutator_idx].active
-                      settings.auto_mutators = false
-                      play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                      local mt = mutators[mutator_idx]
+                      if mt.unlocked then
+                          mt.active = not mt.active
+                          settings.auto_mutators = false
+                          play_random_sound(real_assets.sfx, settings.sfx_vol)
+                      else
+                          notify("Locked! Unlock in Store for " .. mt.price .. " Coins")
+                      end
                   end
               elseif state == "settings" then
                   if key == "w" or key == "up" then settings_idx = (settings_idx - 2) % 6 + 1
                   elseif key == "s" or key == "down" then settings_idx = settings_idx % 6 + 1
                   elseif key == "a" or key == "d" or key == "return" then
                       local dir = (key == "a") and -1 or 1
-                      if settings_idx == 1 then selected_char = (selected_char - 1 + dir) % #characters + 1
+                      if settings_idx == 1 then
+                          for step = 1, #characters do
+                              local cand = ((selected_char - 1 + dir * step) % #characters) + 1
+                              if characters[cand].unlocked then selected_char = cand; lobby_slots[1].char_idx = cand; break end
+                          end
+                          save_profile()
                       elseif settings_idx == 2 then settings.bots = math.max(1, math.min(3, settings.bots + dir))
                       elseif settings_idx == 3 then settings.music_vol = math.max(0, math.min(1, math.floor((settings.music_vol + dir * 0.1)*10 + 0.5)/10)); if current_music then current_music:setVolume(settings.music_vol) end
                       elseif settings_idx == 4 then settings.sfx_vol = math.max(0, math.min(1, math.floor((settings.sfx_vol + dir * 0.1)*10 + 0.5)/10))
                       elseif settings_idx == 5 then settings.auto_mutators = not settings.auto_mutators
                       elseif settings_idx == 6 then state = "menu" end
-                      play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                      play_random_sound(real_assets.sfx, settings.sfx_vol)
                   end
               elseif state == "mods" then
                   if key == "return" or key == "r" then
@@ -628,24 +990,89 @@ jobs:
                               net.udp:settimeout(0)
                               local ok = net.udp:setsockname("*", net.port)
                               net.mode = "host"
-                              net.status = ok and ("Hosting LAN/UDP on Port " .. net.port) or "Port busy, Ready"
+                              net.status = ok and ("Hosting LAN/UDP Room on Port " .. net.port) or "Port busy, Ready"
                               notify(net.status)
                           end
                       else
-                          net.status = "Socket ready (Offline fallback)"
+                          net.status = "Socket Ready"
                       end
                   elseif key == "d" then
                       net.mode = "client"
                       net.status = "Searching LAN Rooms on Port " .. net.port .. "..."
                       notify(net.status)
                   end
-              elseif state == "round_over" then
-                  if key == "return" or key == "space" then start_round() end
+              elseif state == "podium" then
+                  if key == "return" or key == "space" then
+                      local champion = false
+                      for i = 1, 1 + settings.bots do
+                          if lobby_slots[i].score >= profile.goal_points then champion = true end
+                      end
+                      if champion then
+                          reset_match_scores()
+                          state = "lobby"
+                      else
+                          start_round()
+                      end
+                  end
               end
+          end
+
+          local function update_bg_actors(dt)
+              local floor_y = H - 64
+              for _, a in ipairs(bg_actors) do
+                  a.x = a.x + a.vx * dt
+                  a.vy = a.vy + 1650 * dt
+                  a.y = a.y + a.vy * dt
+                  a.squash = a.squash + (1.0 - a.squash) * math.min(1, dt * 10)
+                  if a.x < 60 then a.x = 60; a.vx = math.abs(a.vx); a.facing = 1 end
+                  if a.x > W - 60 then a.x = W - 60; a.vx = -math.abs(a.vx); a.facing = -1 end
+                  if a.y >= floor_y - a.size * 0.5 then
+                      a.y = floor_y - a.size * 0.5
+                      a.vy = 0
+                      a.jump_cd = a.jump_cd - dt
+                      if a.jump_cd <= 0 then
+                          a.vy = -love.math.random(520, 780)
+                          a.squash = 1.28
+                          a.jump_cd = love.math.random(0.6, 2.2)
+                          if love.math.random() < 0.35 then
+                              a.vx = -a.vx
+                              a.facing = (a.vx >= 0) and 1 or -1
+                          end
+                      end
+                  end
+              end
+          end
+
+          local function finish_round(winner_p)
+              round_winner_id = winner_p and winner_p.id or nil
+              for _, p in ipairs(players) do
+                  local gain = 0
+                  if p.alive then gain = gain + 8 end
+                  if winner_p and p.id == winner_p.id then gain = gain + 10 end
+                  gain = gain + math.floor(p.crown_pts or 0)
+                  lobby_slots[p.id].score = math.min(profile.goal_points, lobby_slots[p.id].score + gain)
+              end
+              if winner_p and winner_p.id == 1 then
+                  profile.wins = profile.wins + 1
+                  profile.coins = profile.coins + 120
+                  save_profile()
+              end
+              play_random_sound(real_assets.announcer, settings.sfx_vol)
+              podium_timer = 0
+              state = "podium"
           end
 
           local function update_playing(dt)
               round_timer = round_timer - dt
+
+              if current_mode.id == "spike_ball" then
+                  spike_ball.x = spike_ball.x + spike_ball.vx * dt
+                  spike_ball.y = spike_ball.y + spike_ball.vy * dt
+                  if spike_ball.x < 60 or spike_ball.x > W - 60 then spike_ball.vx = -spike_ball.vx end
+                  if spike_ball.y < 60 or spike_ball.y > H - 140 then spike_ball.vy = -spike_ball.vy end
+              elseif current_mode.id == "hat_chase" then
+                  crown_item.bob = crown_item.bob + dt * 4
+              end
 
               if is_mutator_on("swap_places") then
                   swap_timer = swap_timer - dt
@@ -659,7 +1086,7 @@ jobs:
                           p1.y, p2.y = p2.y, p1.y
                           spawn_particles(p1.x, p1.y, {1, 0.9, 0.2}, 14)
                           spawn_particles(p2.x, p2.y, {1, 0.9, 0.2}, 14)
-                          play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                          play_random_sound(real_assets.sfx, settings.sfx_vol)
                       end
                   end
               end
@@ -667,7 +1094,7 @@ jobs:
               for _, plat in ipairs(platforms) do
                   if plat.crumble > 0 and not plat.broken then
                       plat.crumble = plat.crumble + dt
-                      if plat.crumble >= 1.1 then
+                      if plat.crumble >= 1.0 then
                           plat.broken = true
                           spawn_particles(plat.x + plat.w * 0.5, plat.y, {0.8, 0.5, 0.3}, 12)
                       end
@@ -675,8 +1102,8 @@ jobs:
               end
 
               local grav = is_mutator_on("low_grav") and 980 or 2150
-              local move_spd = is_mutator_on("super_speed") and 780 or 440
-              local jump_vel = is_mutator_on("low_grav") and -690 or -840
+              local move_spd = is_mutator_on("super_speed") and 780 or 450
+              local jump_vel = is_mutator_on("low_grav") and -690 or -850
               local max_jumps = is_mutator_on("double_jump") and 2 or 1
 
               for _, p in ipairs(players) do
@@ -696,11 +1123,11 @@ jobs:
                       else
                           p.ai_timer = p.ai_timer - dt
                           if p.ai_timer <= 0 then
-                              p.ai_timer = love.math.random(0.35, 1.1)
+                              p.ai_timer = love.math.random(0.32, 1.05)
                               p.ai_dir = (love.math.random() < 0.5) and -1 or 1
                               if p.x < W * 0.22 then p.ai_dir = 1 end
                               if p.x > W * 0.78 then p.ai_dir = -1 end
-                              if love.math.random() < 0.45 then want_jump = true end
+                              if love.math.random() < 0.48 then want_jump = true end
                           end
                           move_dir = p.ai_dir
                       end
@@ -717,8 +1144,8 @@ jobs:
                           p.on_ground = false
                           p.jumps_left = p.jumps_left - 1
                           p.squash = 1.32
-                          spawn_particles(p.x, p.y + p.size * 0.5, p.col, 6)
-                          if not p.is_bot then play_random_sound(audio_pool.sfx, settings.sfx_vol * 0.7) end
+                          spawn_particles(p.x, p.y + p.size * 0.5, p.char_data.body, 6)
+                          if not p.is_bot then play_random_sound(real_assets.sfx, settings.sfx_vol * 0.7) end
                       end
 
                       p.vy = p.vy + grav * dt
@@ -727,11 +1154,9 @@ jobs:
                       p.y = p.y + p.vy * dt
                       p.squash = p.squash + (1.0 - p.squash) * math.min(1, dt * 12)
 
-                      -- Arena horizontal bounds
                       if p.x < p.size * 0.5 then p.x = p.size * 0.5; p.vx = math.abs(p.vx) * 0.5 end
                       if p.x > W - p.size * 0.5 then p.x = W - p.size * 0.5; p.vx = -math.abs(p.vx) * 0.5 end
 
-                      -- Platform collisions (one-way top landing like Move or Die)
                       p.on_ground = false
                       local half = p.size * 0.5
                       if p.vy >= 0 then
@@ -743,7 +1168,7 @@ jobs:
                                           p.vy = 0
                                           p.on_ground = true
                                           p.jumps_left = max_jumps
-                                          if is_mutator_on("floor_lava") and plat.crumble == 0 then
+                                          if (is_mutator_on("floor_lava") or current_mode.id == "falling_blocks") and plat.crumble == 0 then
                                               plat.crumble = 0.01
                                           end
                                       end
@@ -752,7 +1177,25 @@ jobs:
                           end
                       end
 
-                      -- MOVE OR DIE core health mechanic!
+                      if current_mode.id == "spike_ball" then
+                          local dx = p.x - spike_ball.x
+                          local dy = p.y - spike_ball.y
+                          if math.sqrt(dx * dx + dy * dy) < (half + spike_ball.r * 0.85) then
+                              p.hp = 0
+                          end
+                      elseif current_mode.id == "hat_chase" then
+                          if not crown_item.holder_id then
+                              local dx = p.x - crown_item.x
+                              local dy = p.y - crown_item.y
+                              if math.sqrt(dx * dx + dy * dy) < (half + 24) then
+                                  crown_item.holder_id = p.id
+                                  p.has_crown = true
+                              end
+                          elseif p.has_crown then
+                              p.crown_pts = p.crown_pts + dt * 1.2
+                          end
+                      end
+
                       local speed_mag = math.abs(p.vx) + (p.on_ground and 0 or math.abs(p.vy) * 0.4)
                       if speed_mag > 55 then
                           p.hp = math.min(100, p.hp + dt * 36)
@@ -760,16 +1203,15 @@ jobs:
                           p.hp = p.hp - dt * 34
                       end
 
-                      -- Fall out of arena or HP depleted
                       if p.y > H + 80 or p.hp <= 0 then
                           p.alive = false
-                          spawn_particles(p.x, math.min(p.y, H - 30), p.col, 24)
-                          play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                          if p.has_crown then p.has_crown = false; crown_item.holder_id = nil; crown_item.x = W * 0.5; crown_item.y = H - 430 end
+                          spawn_particles(p.x, math.min(p.y, H - 30), p.char_data.body, 24)
+                          play_random_sound(real_assets.sfx, settings.sfx_vol)
                       end
                   end
               end
 
-              -- Player-to-Player physical shoving & Hot Potato bomb pass
               local knock_mult = is_mutator_on("giant_players") and 1.55 or 1.0
               for i = 1, #players do
                   for j = i + 1, #players do
@@ -784,17 +1226,18 @@ jobs:
                               local overlap = (min_d - d) * 0.5
                               a.x = a.x - nx * overlap
                               b.x = b.x + nx * overlap
-                              local shove = 420 * knock_mult
+                              local shove = 430 * knock_mult
                               a.vx = a.vx - nx * shove
                               b.vx = b.vx + nx * shove
                               if a.has_bomb then a.has_bomb = false; b.has_bomb = true
                               elseif b.has_bomb then b.has_bomb = false; a.has_bomb = true end
+                              if a.has_crown then a.has_crown = false; b.has_crown = true; crown_item.holder_id = b.id
+                              elseif b.has_crown then b.has_crown = false; a.has_crown = true; crown_item.holder_id = a.id end
                           end
                       end
                   end
               end
 
-              -- Check round end
               local alive_count = 0
               local last_alive = nil
               for _, p in ipairs(players) do
@@ -805,7 +1248,7 @@ jobs:
               end
 
               if alive_count <= 1 or round_timer <= 0 then
-                  if is_mutator_on("hot_potato") then
+                  if is_mutator_on("hot_potato") or current_mode.id == "bomb_tag" then
                       for _, p in ipairs(players) do
                           if p.alive and p.has_bomb then
                               p.alive = false
@@ -813,14 +1256,7 @@ jobs:
                           end
                       end
                   end
-                  if last_alive then
-                      winner_name = last_alive.name
-                      scores[last_alive.id] = (scores[last_alive.id] or 0) + 1
-                  else
-                      winner_name = "DRAW!"
-                  end
-                  play_random_sound(audio_pool.announcer, settings.sfx_vol)
-                  state = "round_over"
+                  finish_round(last_alive)
               end
           end
 
@@ -830,8 +1266,27 @@ jobs:
 
               if banner_timer > 0 then banner_timer = banner_timer - dt end
 
-              -- Touch navigation for menus
+              if tc.tap_event then
+                  local tx, ty = tc.tap_event.x, tc.tap_event.y
+                  tc.tap_event = nil
+                  for _, rect in ipairs(clickable_rects) do
+                      if tx >= rect.x and tx <= rect.x + rect.w and ty >= rect.y and ty <= rect.y + rect.h then
+                          rect.on_click()
+                          break
+                      end
+                  end
+              end
+
+              if state == "podium" then
+                  podium_timer = podium_timer + dt
+                  for i = 1, 1 + settings.bots do
+                      local sl = lobby_slots[i]
+                      sl.anim_score = sl.anim_score + (sl.score - sl.anim_score) * math.min(1, dt * 5)
+                  end
+              end
+
               if state ~= "playing" then
+                  update_bg_actors(dt)
                   if tc.just_pressed.j or tc.just_pressed.act then
                       love.keypressed("return")
                   elseif tc.just_pressed.esc then
@@ -853,201 +1308,527 @@ jobs:
               end
           end
 
-          local function draw_character(p)
-              if not p.alive then return end
+          -- Authentic Multi-Colored Blocky "MOVE OR DIE" Logo (matching your screenshot!)
+          local function draw_giant_logo()
+              local pulse = 1.0 + math.sin(love.timer.getTime() * 4.2) * 0.03
+              local cx = W * 0.5
+              local cy = H * 0.14
+
               love.graphics.push()
-              love.graphics.translate(p.x, p.y)
-              local sx = (2.0 - p.squash)
-              local sy = p.squash
-              love.graphics.scale(sx, sy)
+              love.graphics.translate(cx, cy)
+              love.graphics.scale(pulse, pulse)
 
-              local half = p.size * 0.5
-              if p.sprite then
+              if real_assets.logo then
                   love.graphics.setColor(1, 1, 1, 1)
-                  local sw, sh = p.sprite:getDimensions()
-                  love.graphics.draw(p.sprite, -half, -half, 0, p.size / sw, p.size / sh)
+                  local lw, lh = real_assets.logo:getDimensions()
+                  local target_w = math.min(W * 0.56, 620)
+                  local sc = target_w / lw
+                  love.graphics.draw(real_assets.logo, -lw * 0.5 * sc, -lh * 0.5 * sc, 0, sc, sc)
               else
-                  -- Rounded Move or Die style square character
-                  love.graphics.setColor(0, 0, 0, 0.35)
-                  love.graphics.rectangle("fill", -half + 4, -half + 6, p.size, p.size, 10, 10)
-
-                  love.graphics.setColor(p.col[1], p.col[2], p.col[3], 1)
-                  love.graphics.rectangle("fill", -half, -half, p.size, p.size, 10, 10)
-
-                  love.graphics.setLineWidth(3)
-                  love.graphics.setColor(0.08, 0.08, 0.12, 1)
-                  love.graphics.rectangle("line", -half, -half, p.size, p.size, 10, 10)
-
-                  -- Expressive eyes
-                  local eye_off_x = p.facing * 5
-                  love.graphics.setColor(p.eye[1], p.eye[2], p.eye[3], 1)
-                  love.graphics.circle("fill", -8 + eye_off_x, -4, 6.5)
-                  love.graphics.circle("fill", 8 + eye_off_x, -4, 6.5)
-
-                  love.graphics.setColor(0.05, 0.05, 0.08, 1)
-                  love.graphics.circle("fill", -7 + eye_off_x * 1.2, -4, 3)
-                  love.graphics.circle("fill", 9 + eye_off_x * 1.2, -4, 3)
+                  local letters = {
+                      { ch = "M", col = {0.18, 0.72, 0.96}, w = 64, h = 76 },
+                      { ch = "O", col = {0.98, 0.78, 0.14}, w = 64, h = 76 },
+                      { ch = "V", col = {0.88, 0.24, 0.86}, w = 64, h = 76 },
+                      { ch = "E", col = {0.26, 0.88, 0.34}, w = 64, h = 76 },
+                      { ch = "OR", col = {0.22, 0.25, 0.32}, w = 48, h = 48 },
+                      { ch = "D", col = {0.95, 0.22, 0.24}, w = 64, h = 76 },
+                      { ch = "I", col = {0.95, 0.22, 0.24}, w = 46, h = 76 },
+                      { ch = "E", col = {0.95, 0.22, 0.24}, w = 64, h = 76 }
+                  }
+                  local total_w = 0
+                  for _, l in ipairs(letters) do total_w = total_w + l.w + 6 end
+                  local cur_x = -total_w * 0.5
+                  if real_assets.f_big then love.graphics.setFont(real_assets.f_big) end
+                  for idx, l in ipairs(letters) do
+                      local tilt = ((idx % 2 == 0) and 1 or -1) * 0.05
+                      love.graphics.push()
+                      love.graphics.translate(cur_x + l.w * 0.5, 0)
+                      love.graphics.rotate(tilt)
+                      love.graphics.setColor(0, 0, 0, 0.45)
+                      love.graphics.rectangle("fill", -l.w*0.5 + 4, -l.h*0.5 + 6, l.w, l.h, 10, 10)
+                      love.graphics.setColor(l.col[1], l.col[2], l.col[3], 1)
+                      love.graphics.rectangle("fill", -l.w*0.5, -l.h*0.5, l.w, l.h, 10, 10)
+                      love.graphics.setLineWidth(3.5)
+                      love.graphics.setColor(0.06, 0.06, 0.10, 1)
+                      love.graphics.rectangle("line", -l.w*0.5, -l.h*0.5, l.w, l.h, 10, 10)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf(l.ch, -l.w*0.5, -22, l.w, "center")
+                      love.graphics.pop()
+                      cur_x = cur_x + l.w + 6
+                  end
+                  if real_assets.f_med then love.graphics.setFont(real_assets.f_med) end
               end
-
-              if p.has_bomb then
-                  love.graphics.setColor(1, 0.25, 0.15, 1)
-                  love.graphics.circle("fill", 0, -half - 18, 10)
-                  love.graphics.setColor(1, 0.9, 0.2, 1)
-                  love.graphics.circle("fill", 4, -half - 26, 4)
-              end
-
               love.graphics.pop()
+          end
 
-              -- Overhead Move-or-Die HP bar
-              local bw = 54
-              love.graphics.setColor(0, 0, 0, 0.65)
-              love.graphics.rectangle("fill", p.x - bw * 0.5, p.y - p.size * 0.5 - 16, bw, 8, 3, 3)
-              local hp_ratio = math.max(0, p.hp / 100)
-              love.graphics.setColor(1 - hp_ratio, hp_ratio, 0.2, 1)
-              love.graphics.rectangle("fill", p.x - bw * 0.5 + 1, p.y - p.size * 0.5 - 15, (bw - 2) * hp_ratio, 6, 2, 2)
+          local function draw_piggy_widget(x, y, w, h, selected)
+              love.graphics.setColor(selected and 1.0 or 0.88, selected and 0.45 or 0.35, selected and 0.72 or 0.60, 0.96)
+              love.graphics.rectangle("fill", x, y, w, h, 14, 14)
+              love.graphics.setLineWidth(3)
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.rectangle("line", x, y, w, h, 14, 14)
+
+              local px, py = x + 46, y + h * 0.5
+              love.graphics.setColor(1.0, 0.65, 0.78, 1)
+              love.graphics.circle("fill", px, py, 22)
+              love.graphics.setColor(0.95, 0.45, 0.62, 1)
+              love.graphics.ellipse("fill", px + 8, py + 2, 9, 6)
+              love.graphics.setColor(0.1, 0.1, 0.1, 1)
+              love.graphics.circle("fill", px - 4, py - 6, 3)
+
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.print(string.format("DAILY PIGGY BANK (Lv.%d) - Tap to Feed 50 Not-Coins!", profile.piggy_level), x + 84, y + 10)
+              local bar_w = w - 110
+              love.graphics.setColor(0.15, 0.08, 0.15, 0.75)
+              love.graphics.rectangle("fill", x + 84, y + 36, bar_w, 16, 6, 6)
+              local ratio = math.min(1, profile.piggy_coins / math.max(1, profile.piggy_goal))
+              love.graphics.setColor(1.0, 0.85, 0.15, 1)
+              love.graphics.rectangle("fill", x + 86, y + 38, (bar_w - 4) * ratio, 12, 5, 5)
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.printf(profile.piggy_coins .. " / " .. profile.piggy_goal .. " COINS", x + 84, y + 36, bar_w, "center")
+          end
+
+          -- Authentic 4-Slot Vertical Card Lobby (matching your Steam Community screenshots!)
+          local function draw_lobby_screen()
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.print("ONLINE / LOCAL LOBBY   |   Mutators: " .. (settings.auto_mutators and "Auto" or "Custom") .. "   |   Goal: " .. profile.goal_points .. " pts", W * 0.16, 26)
+
+              local total_slots = 1 + settings.bots
+              local card_w = W * 0.165
+              local card_h = H * 0.62
+              local gap = 22
+              local start_x = W * 0.5 - ((card_w * 4 + gap * 3) * 0.5)
+              local start_y = 74
+
+              for i = 1, 4 do
+                  local cx = start_x + (i - 1) * (card_w + gap)
+                  local cy = start_y
+                  local active_slot = (i <= total_slots)
+                  local scol = slot_colors[i]
+
+                  -- Card Dark Glass Panel + Colored Border
+                  love.graphics.setColor(0.07, 0.09, 0.15, 0.90)
+                  love.graphics.rectangle("fill", cx, cy, card_w, card_h, 14, 14)
+                  love.graphics.setLineWidth(4)
+                  love.graphics.setColor(scol[1], scol[2], scol[3], active_slot and 1.0 or 0.35)
+                  love.graphics.rectangle("line", cx, cy, card_w, card_h, 14, 14)
+
+                  if active_slot then
+                      local sl = lobby_slots[i]
+                      local cdata = characters[sl.char_idx] or characters[1]
+
+                      -- Top Player Name & Crown on P1
+                      love.graphics.setColor(scol[1], scol[2], scol[3], 1)
+                      love.graphics.printf(sl.name, cx, cy + 12, card_w, "center")
+
+                      -- Character Showcase in center of card
+                      local bounce = math.abs(math.sin(love.timer.getTime() * 4 + i)) * 6
+                      draw_mod_character(cx + card_w * 0.5, cy + card_h * 0.34 - bounce, 76, cdata, 1, 1.0, false, i == 1)
+
+                      love.graphics.setColor(1, 1, 1, 0.92)
+                      love.graphics.printf(cdata.name, cx, cy + card_h * 0.51, card_w, "center")
+                      love.graphics.setColor(0.75, 0.82, 0.95, 0.85)
+                      love.graphics.printf("LEVEL " .. sl.level, cx, cy + card_h * 0.58, card_w, "center")
+
+                      -- Customize Skin Switcher Button (for Player 1 or Bots)
+                      local b1x, b1y, b1w, b1h = cx + 14, cy + card_h * 0.66, card_w - 28, 36
+                      love.graphics.setColor(0.20, 0.68, 0.95, 0.95)
+                      love.graphics.rectangle("fill", b1x, b1y, b1w, b1h, 8, 8)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf("< Skin >", b1x, b1y + 8, b1w, "center")
+                      table.insert(clickable_rects, {
+                          x = b1x, y = b1y, w = b1w, h = b1h,
+                          on_click = function()
+                              for step = 1, #characters do
+                                  local cand = ((sl.char_idx - 1 + step) % #characters) + 1
+                                  if characters[cand].unlocked then sl.char_idx = cand; if i == 1 then selected_char = cand; save_profile() end; break end
+                              end
+                              play_random_sound(real_assets.sfx, settings.sfx_vol)
+                          end
+                      })
+
+                      -- Green READY! Banner
+                      local rbx, rby, rbw, rbh = cx + 14, cy + card_h * 0.78, card_w - 28, 44
+                      love.graphics.setColor(0.24, 0.84, 0.34, 1)
+                      love.graphics.rectangle("fill", rbx, rby, rbw, rbh, 8, 8)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf("READY!", rbx, rby + 12, rbw, "center")
+                  else
+                      love.graphics.setColor(0.6, 0.65, 0.75, 0.6)
+                      love.graphics.printf("EMPTY SLOT\n(Tap to Add Bot)", cx + 10, cy + card_h * 0.42, card_w - 20, "center")
+                      table.insert(clickable_rects, {
+                          x = cx, y = cy, w = card_w, h = card_h,
+                          on_click = function() settings.bots = math.min(3, settings.bots + 1) end
+                      })
+                  end
+              end
+
+              -- Bottom Start Match & Back Buttons
+              local sbx, sby, sbw, sbh = W * 0.36, H - 118, W * 0.28, 52
+              love.graphics.setColor(0.20, 0.88, 0.42, 1)
+              love.graphics.rectangle("fill", sbx, sby, sbw, sbh, 14, 14)
+              love.graphics.setLineWidth(3)
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.rectangle("line", sbx, sby, sbw, sbh, 14, 14)
+              love.graphics.printf("START MATCH!", sbx, sby + 15, sbw, "center")
+              table.insert(clickable_rects, { x = sbx, y = sby, w = sbw, h = sbh, on_click = function() start_round() end })
+
+              local bbx, bby, bbw, bbh = W * 0.18, H - 114, W * 0.14, 44
+              love.graphics.setColor(0.88, 0.28, 0.36, 0.95)
+              love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 10, 10)
+              love.graphics.printf("<- BACK", bbx, bby + 12, bbw, "center")
+              table.insert(clickable_rects, { x = bbx, y = bby, w = bbw, h = bbh, on_click = function() state = "menu" end })
+          end
+
+          -- Authentic Scoreboard Podium Screen (matching your COGconnected & YouTube screenshots!)
+          local function draw_podium_screen()
+              local total_slots = 1 + settings.bots
+              local max_bar_h = H * 0.42
+              local base_y = H * 0.76
+              local col_w = 105
+              local gap = 36
+              local start_x = W * 0.42 - ((col_w * total_slots + gap * (total_slots - 1)) * 0.5)
+
+              local champion_name = nil
+              for i = 1, total_slots do
+                  local sl = lobby_slots[i]
+                  if sl.score >= profile.goal_points then champion_name = sl.name end
+              end
+
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.printf(champion_name and ("MATCH CHAMPION: " .. champion_name .. "!") or ("GOAL: " .. profile.goal_points .. " POINTS"), 0, 24, W * 0.84, "center")
+
+              for i = 1, total_slots do
+                  local sl = lobby_slots[i]
+                  local scol = slot_colors[i]
+                  local cdata = characters[sl.char_idx] or characters[1]
+                  local bx = start_x + (i - 1) * (col_w + gap)
+                  local ratio = math.min(1, math.max(0.08, sl.anim_score / profile.goal_points))
+                  local bh = max_bar_h * ratio
+                  local by = base_y - bh
+
+                  -- Spotlight beam on round winner
+                  if round_winner_id == i then
+                      love.graphics.setColor(1, 1, 1, 0.14)
+                      love.graphics.polygon("fill", bx + 15, 0, bx + col_w - 15, 0, bx + col_w + 15, by, bx - 15, by)
+                  end
+
+                  -- Colored Score Pillar
+                  love.graphics.setColor(scol[1], scol[2], scol[3], 0.95)
+                  love.graphics.rectangle("fill", bx, by, col_w, bh, 8, 8)
+                  love.graphics.setLineWidth(3)
+                  love.graphics.setColor(0.06, 0.06, 0.10, 1)
+                  love.graphics.rectangle("line", bx, by, col_w, bh, 8, 8)
+
+                  -- Giant Score Number inside bar
+                  if real_assets.f_big then love.graphics.setFont(real_assets.f_big) end
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf(tostring(math.floor(sl.anim_score + 0.5)), bx, by + 12, col_w, "center")
+                  if real_assets.f_med then love.graphics.setFont(real_assets.f_med) end
+
+                  -- Player Name & Character standing on top of their score bar!
+                  love.graphics.setColor(scol[1], scol[2], scol[3], 1)
+                  love.graphics.printf(sl.name, bx - 15, by - 30, col_w + 30, "center")
+                  draw_mod_character(bx + col_w * 0.5, by - 64, 58, cdata, 1, 1.0, false, round_winner_id == i)
+              end
+
+              -- Right-side Round History Panel (matching your YouTube screenshot!)
+              local hx, hy, hw, hh = W * 0.72, 95, W * 0.24, H * 0.52
+              love.graphics.setColor(0.07, 0.09, 0.15, 0.88)
+              love.graphics.rectangle("fill", hx, hy, hw, hh, 12, 12)
+              love.graphics.setColor(1, 0.85, 0.2, 1)
+              love.graphics.printf("ROUNDS PLAYED", hx, hy + 14, hw, "center")
+              for idx, rname in ipairs(round_history) do
+                  love.graphics.setColor(1, 1, 1, 0.9)
+                  love.graphics.printf("• " .. rname, hx + 16, hy + 52 + (idx - 1) * 34, hw - 32, "left")
+              end
+
+              -- Next Round Button
+              local nbx, nby, nbw, nbh = W * 0.35, H - 112, W * 0.30, 50
+              love.graphics.setColor(0.20, 0.85, 0.45, 1)
+              love.graphics.rectangle("fill", nbx, nby, nbw, nbh, 12, 12)
+              love.graphics.setColor(1, 1, 1, 1)
+              love.graphics.printf(champion_name and "BACK TO LOBBY" or "NEXT ROUND ->", nbx, nby + 14, nbw, "center")
+              table.insert(clickable_rects, { x = nbx, y = nby, w = nbw, h = nbh, on_click = function() love.keypressed("return") end })
           end
 
           function love.draw()
+              clickable_rects = {}
               love.graphics.reset()
-              -- Vibrant Move or Die style background
-              love.graphics.clear(0.11, 0.13, 0.22, 1)
+              if real_assets.f_med then love.graphics.setFont(real_assets.f_med) end
 
-              -- Subtle animated grid
-              love.graphics.setColor(1, 1, 1, 0.04)
-              local t_now = love.timer.getTime() * 30
-              for gx = -60, W + 60, 60 do
-                  love.graphics.line(gx + (t_now % 60), 0, gx + (t_now % 60), H)
+              love.graphics.clear(0.12, 0.16, 0.30, 1)
+
+              -- Diagonal animated background stripes
+              love.graphics.setColor(1, 1, 1, 0.045)
+              local shift = (love.timer.getTime() * 45) % 80
+              for sx = -H, W + H, 80 do
+                  love.graphics.line(sx + shift, 0, sx + shift - H * 0.5, H)
               end
-              for gy = -60, H + 60, 60 do
-                  love.graphics.line(0, gy + (t_now % 60), W, gy + (t_now % 60))
+
+              if state ~= "playing" then
+                  love.graphics.setColor(0.18, 0.24, 0.42, 1)
+                  love.graphics.rectangle("fill", 0, H - 64, W, 64)
+                  love.graphics.setColor(0.35, 0.85, 1.0, 0.85)
+                  love.graphics.rectangle("fill", 0, H - 64, W, 6)
+
+                  if state == "menu" then
+                      for _, a in ipairs(bg_actors) do
+                          draw_mod_character(a.x, a.y, a.size, a.char_data, a.facing, a.squash, false, false)
+                      end
+                  end
+
+                  -- Top-left Coin & Wins Badge
+                  love.graphics.setColor(0.08, 0.10, 0.18, 0.88)
+                  love.graphics.rectangle("fill", 18, 16, 255, 44, 12, 12)
+                  love.graphics.setColor(1.0, 0.84, 0.15, 1)
+                  love.graphics.circle("fill", 42, 38, 12)
+                  love.graphics.setColor(0.2, 0.1, 0, 1)
+                  love.graphics.print("$", 37, 29)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.print(profile.coins .. " Not-Coins  |  " .. profile.wins .. "W", 62, 28)
               end
 
               if state == "menu" then
-                  love.graphics.setColor(1, 0.28, 0.45, 1)
-                  love.graphics.printf("MOVE OR DIE", 0, H * 0.11, W, "center", 0, 1, 1)
-                  love.graphics.setColor(0.35, 0.85, 1.0, 1)
-                  love.graphics.printf("ANDROID STANDALONE EDITION", 0, H * 0.18, W, "center")
+                  draw_giant_logo()
 
                   local items = {
-                      "PLAY MATCH (1-Jump Classic + Mutators)",
-                      "MUTATORS (" .. (function() local c=0 for _,m in ipairs(mutators) do if m.active then c=c+1 end end return c end)() .. " Active)",
-                      "MODS & USER TRANSLATOR (" .. #mod_bridge.loaded_mods .. " Installed)",
-                      "ONLINE / LAN MULTIPLAYER",
-                      "SETTINGS & CHARACTER (" .. characters[selected_char].name .. ")"
+                      { label = "PLAY MATCH (4-Player Lobby)", col = {0.18, 0.82, 0.44} },
+                      { label = "NOT-A-STORE & DAILY PIGGY BANK", col = {0.98, 0.42, 0.65} },
+                      { label = "MUTATORS (1-Jump Classic + Mods)", col = {1.0, 0.68, 0.18} },
+                      { label = "USER MODS & WORKSHOP (" .. #mod_bridge.loaded_mods .. ")", col = {0.32, 0.72, 1.0} },
+                      { label = "ONLINE / LAN MULTIPLAYER", col = {0.58, 0.42, 0.96} },
+                      { label = "SETTINGS & CHARACTER (" .. characters[selected_char].name .. ")", col = {0.30, 0.42, 0.62} }
                   }
-                  for i, label in ipairs(items) do
-                      local y = H * 0.30 + (i - 1) * 58
+                  for i, it in ipairs(items) do
+                      local bx, by, bw, bh = W * 0.26, H * 0.275 + (i - 1) * 56, W * 0.48, 46
                       local sel = (i == menu_idx)
-                      love.graphics.setColor(sel and 0.22 or 0.14, sel and 0.78 or 0.18, sel and 0.48 or 0.30, 0.92)
-                      love.graphics.rectangle("fill", W * 0.24, y, W * 0.52, 46, 10, 10)
+                      love.graphics.setColor(0, 0, 0, 0.35)
+                      love.graphics.rectangle("fill", bx + 4, by + 5, bw, bh, 12, 12)
+                      love.graphics.setColor(it.col[1], it.col[2], it.col[3], sel and 1.0 or 0.82)
+                      love.graphics.rectangle("fill", bx, by, bw, bh, 12, 12)
+                      if sel then
+                          love.graphics.setLineWidth(3)
+                          love.graphics.setColor(1, 1, 1, 1)
+                          love.graphics.rectangle("line", bx, by, bw, bh, 12, 12)
+                      end
                       love.graphics.setColor(1, 1, 1, 1)
-                      love.graphics.printf((sel and "> " or "  ") .. label, W * 0.24, y + 14, W * 0.52, "center")
+                      love.graphics.printf((sel and "> " or "") .. it.label, bx, by + 12, bw, "center")
+
+                      table.insert(clickable_rects, {
+                          x = bx, y = by, w = bw, h = bh,
+                          on_click = function() menu_idx = i; execute_menu_choice(i) end
+                      })
                   end
-                  love.graphics.setColor(0.8, 0.85, 0.95, 0.8)
-                  love.graphics.printf("Use Up/Down + Green/Check Button to Select", 0, H * 0.82, W, "center")
+
+              elseif state == "lobby" then
+                  draw_lobby_screen()
+
+              elseif state == "podium" then
+                  draw_podium_screen()
+
+              elseif state == "store" then
+                  love.graphics.setColor(1, 0.85, 0.2, 1)
+                  love.graphics.printf("NOT-A-STORE & DAILY PIGGY BANK (Tap any card!)", 0, 22, W, "center")
+
+                  local px, py, pw, ph = W * 0.20, 62, W * 0.60, 64
+                  draw_piggy_widget(px, py, pw, ph, store_idx == 1)
+                  table.insert(clickable_rects, {
+                      x = px, y = py, w = pw, h = ph,
+                      on_click = function() store_idx = 1; love.keypressed("return") end
+                  })
+
+                  local start_y = 142
+                  for i, ch in ipairs(characters) do
+                      local col_i = (i - 1) % 4
+                      local row_i = math.floor((i - 1) / 4)
+                      local cw, ch_h = W * 0.165, 118
+                      local cx = W * 0.15 + col_i * (cw + 16)
+                      local cy = start_y + row_i * (ch_h + 14)
+                      local is_sel = (store_idx == (1 + i))
+
+                      love.graphics.setColor(0.14, 0.18, 0.32, 0.94)
+                      love.graphics.rectangle("fill", cx, cy, cw, ch_h, 12, 12)
+                      love.graphics.setLineWidth(is_sel and 3 or 1.5)
+                      love.graphics.setColor(selected_char == i and 0.25 or 1, selected_char == i and 0.95 or 1, selected_char == i and 0.5 or 1, is_sel and 1 or 0.4)
+                      love.graphics.rectangle("line", cx, cy, cw, ch_h, 12, 12)
+
+                      draw_mod_character(cx + cw * 0.5, cy + 44, 42, ch, 1, 1.0, false, false)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf(ch.name, cx, cy + 72, cw, "center")
+                      local tag = (selected_char == i) and "EQUIPPED" or (ch.unlocked and "OWNED" or (ch.price .. " Coins"))
+                      love.graphics.setColor(ch.unlocked and 0.35 or 1.0, ch.unlocked and 0.95 or 0.82, 0.35, 1)
+                      love.graphics.printf(tag, cx, cy + 94, cw, "center")
+
+                      table.insert(clickable_rects, {
+                          x = cx, y = cy, w = cw, h = ch_h,
+                          on_click = function() store_idx = 1 + i; love.keypressed("return") end
+                      })
+                  end
+
+                  local bbx, bby, bbw, bbh = W * 0.40, H - 122, W * 0.20, 42
+                  love.graphics.setColor(0.92, 0.28, 0.36, 0.95)
+                  love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 10, 10)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("BACK TO MENU", bbx, bby + 11, bbw, "center")
+                  table.insert(clickable_rects, { x = bbx, y = bby, w = bbw, h = bbh, on_click = function() state = "menu" end })
 
               elseif state == "mutators" then
                   love.graphics.setColor(1, 0.82, 0.2, 1)
-                  love.graphics.printf("MUTATORS (Default = Single Jump | Toggle Any Mutator)", 0, 36, W, "center")
+                  love.graphics.printf("MUTATORS (Default = 1-Jump Classic | Tap to Toggle)", 0, 32, W, "center")
                   for i, m in ipairs(mutators) do
-                      local y = 85 + (i - 1) * 54
+                      local bx, by, bw, bh = W * 0.18, 78 + (i - 1) * 52, W * 0.64, 44
                       local sel = (i == mutator_idx)
-                      love.graphics.setColor(sel and 0.22 or 0.14, sel and 0.32 or 0.18, sel and 0.52 or 0.28, 0.95)
-                      love.graphics.rectangle("fill", W * 0.16, y, W * 0.68, 44, 8, 8)
-                      love.graphics.setColor(m.active and 0.25 or 0.95, m.active and 0.95 or 0.35, 0.35, 1)
-                      love.graphics.print(m.active and "[ON]" or "[OFF]", W * 0.18, y + 13)
+                      love.graphics.setColor(sel and 0.24 or 0.15, sel and 0.34 or 0.20, sel and 0.56 or 0.34, 0.95)
+                      love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
+                      local st_txt = not m.unlocked and ("[LOCKED " .. m.price .. "$]") or (m.active and "[ON]" or "[OFF]")
+                      love.graphics.setColor(m.active and 0.25 or 0.95, m.active and 0.95 or 0.45, 0.35, 1)
+                      love.graphics.print(st_txt, bx + 16, by + 12)
                       love.graphics.setColor(1, 1, 1, 1)
-                      love.graphics.print(m.name .. " - " .. m.desc, W * 0.26, y + 13)
+                      love.graphics.print(m.name .. " - " .. m.desc, bx + 145, by + 12)
+
+                      table.insert(clickable_rects, {
+                          x = bx, y = by, w = bw, h = bh,
+                          on_click = function() mutator_idx = i; love.keypressed("return") end
+                      })
                   end
+                  local bbx, bby, bbw, bbh = W * 0.40, H - 122, W * 0.20, 42
+                  love.graphics.setColor(0.92, 0.28, 0.36, 0.95)
+                  love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 10, 10)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("BACK TO MENU", bbx, bby + 11, bbw, "center")
+                  table.insert(clickable_rects, { x = bbx, y = bby, w = bbw, h = bbh, on_click = function() state = "menu" end })
 
               elseif state == "settings" then
                   love.graphics.setColor(0.35, 0.85, 1.0, 1)
-                  love.graphics.printf("GAME SETTINGS & CHARACTER", 0, 45, W, "center")
+                  love.graphics.printf("GAME SETTINGS & CHARACTER", 0, 42, W, "center")
                   local opts = {
                       "Character: < " .. characters[selected_char].name .. " >",
                       "AI Bots Count: < " .. settings.bots .. " >",
                       "Music Volume: < " .. math.floor(settings.music_vol * 100) .. "% >",
                       "SFX & Announcer Volume: < " .. math.floor(settings.sfx_vol * 100) .. "% >",
-                      "Auto-Rotate Mutators Each Round: < " .. (settings.auto_mutators and "ON" or "OFF") .. " >",
+                      "Auto-Rotate Modes & Mutators: < " .. (settings.auto_mutators and "ON" or "OFF") .. " >",
                       "Back to Main Menu"
                   }
                   for i, txt in ipairs(opts) do
-                      local y = 115 + (i - 1) * 60
+                      local bx, by, bw, bh = W * 0.22, 105 + (i - 1) * 58, W * 0.56, 46
                       local sel = (i == settings_idx)
                       love.graphics.setColor(sel and 0.25 or 0.15, sel and 0.65 or 0.20, sel and 0.95 or 0.32, 0.95)
-                      love.graphics.rectangle("fill", W * 0.22, y, W * 0.56, 46, 10, 10)
+                      love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
                       love.graphics.setColor(1, 1, 1, 1)
-                      love.graphics.printf(txt, W * 0.22, y + 14, W * 0.56, "center")
+                      love.graphics.printf(txt, bx, by + 13, bw, "center")
+                      table.insert(clickable_rects, {
+                          x = bx, y = by, w = bw, h = bh,
+                          on_click = function() settings_idx = i; love.keypressed("return") end
+                      })
                   end
 
               elseif state == "mods" then
                   love.graphics.setColor(0.3, 0.95, 0.55, 1)
                   love.graphics.printf("USER MODS & STEAM WORKSHOP TRANSLATOR", 0, 40, W, "center")
                   love.graphics.setColor(0.85, 0.9, 1.0, 0.9)
-                  love.graphics.printf("Drop Character/Mutator folders or .zip into Android/data/.../files/User/", 0, 75, W, "center")
+                  love.graphics.printf("Drop Character/Mutator folders or .zip into Android/data/.../files/User/", 0, 78, W, "center")
                   if #mod_bridge.loaded_mods == 0 then
-                      love.graphics.printf("No external mods in User/ yet. Press Check/Enter to re-scan.", 0, H * 0.45, W, "center")
+                      love.graphics.printf("No external mods in User/ yet. Tap Re-Scan below.", 0, H * 0.42, W, "center")
                   else
                       for i, md in ipairs(mod_bridge.loaded_mods) do
-                          if i <= 8 then
+                          if i <= 7 then
                               love.graphics.printf(string.format("[%s] %s (%s)", md.kind, md.name, md.path), W * 0.15, 120 + i * 42, W * 0.70, "left")
                           end
                       end
                   end
+                  local bbx, bby, bbw, bbh = W * 0.38, H - 125, W * 0.24, 44
+                  love.graphics.setColor(0.22, 0.78, 0.48, 0.95)
+                  love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 10, 10)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("RE-SCAN / BACK", bbx, bby + 12, bbw, "center")
+                  table.insert(clickable_rects, { x = bbx, y = bby, w = bbw, h = bbh, on_click = function() love.keypressed("return"); state = "menu" end })
 
               elseif state == "online" then
                   love.graphics.setColor(0.35, 0.85, 1.0, 1)
-                  love.graphics.printf("ONLINE & LAN MULTIPLAYER", 0, 50, W, "center")
+                  love.graphics.printf("ONLINE & LAN MULTIPLAYER", 0, 48, W, "center")
                   love.graphics.setColor(1, 1, 1, 1)
-                  love.graphics.printf("Status: " .. net.status, 0, 120, W, "center")
-                  love.graphics.printf("Press LEFT / Check to Host Room (UDP 27015) | Press RIGHT to Join LAN", 0, 180, W, "center")
+                  love.graphics.printf("Status: " .. net.status, 0, 115, W, "center")
 
-              elseif state == "playing" or state == "round_over" then
-                  -- Draw Platforms
+                  local hbx, hby, hbw, hbh = W * 0.25, 180, W * 0.23, 52
+                  love.graphics.setColor(0.20, 0.80, 0.46, 0.95)
+                  love.graphics.rectangle("fill", hbx, hby, hbw, hbh, 12, 12)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("HOST ROOM", hbx, hby + 15, hbw, "center")
+                  table.insert(clickable_rects, { x = hbx, y = hby, w = hbw, h = hbh, on_click = function() love.keypressed("a") end })
+
+                  local jbx, jby, jbw, jbh = W * 0.52, 180, W * 0.23, 52
+                  love.graphics.setColor(0.25, 0.65, 0.96, 0.95)
+                  love.graphics.rectangle("fill", jbx, jby, jbw, jbh, 12, 12)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("JOIN LAN", jbx, jby + 15, jbw, "center")
+                  table.insert(clickable_rects, { x = jbx, y = jby, w = jbw, h = jbh, on_click = function() love.keypressed("d") end })
+
+                  local bbx, bby, bbw, bbh = W * 0.40, H - 125, W * 0.20, 44
+                  love.graphics.setColor(0.92, 0.28, 0.36, 0.95)
+                  love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 10, 10)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("BACK", bbx, bby + 12, bbw, "center")
+                  table.insert(clickable_rects, { x = bbx, y = bby, w = bbw, h = bbh, on_click = function() state = "menu" end })
+
+              elseif state == "playing" then
+                  if current_mode.id == "ghost_scare" then
+                      love.graphics.clear(0.05, 0.06, 0.11, 1)
+                  end
+
                   for _, plat in ipairs(platforms) do
                       if not plat.broken then
                           local shake = (plat.crumble > 0) and math.sin(plat.crumble * 45) * 4 or 0
-                          love.graphics.setColor(0.24, 0.28, 0.44, 1)
+                          love.graphics.setColor(0.24, 0.30, 0.50, 1)
                           love.graphics.rectangle("fill", plat.x + shake, plat.y, plat.w, plat.h, 8, 8)
-                          love.graphics.setColor(0.45, 0.82, 1.0, 1)
+                          love.graphics.setColor(0.45, 0.85, 1.0, 1)
                           love.graphics.rectangle("fill", plat.x + shake, plat.y, plat.w, 6, 4, 4)
                       end
                   end
 
-                  -- Draw Players
-                  for _, p in ipairs(players) do
-                      draw_character(p)
+                  if current_mode.id == "spike_ball" then
+                      love.graphics.setColor(0.95, 0.22, 0.28, 1)
+                      love.graphics.circle("fill", spike_ball.x, spike_ball.y, spike_ball.r)
+                      love.graphics.setLineWidth(4)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.circle("line", spike_ball.x, spike_ball.y, spike_ball.r)
+                  elseif current_mode.id == "hat_chase" and not crown_item.holder_id then
+                      local cy = crown_item.y + math.sin(crown_item.bob) * 8
+                      love.graphics.setColor(1, 0.85, 0.1, 1)
+                      love.graphics.polygon("fill", crown_item.x-18, cy+10, crown_item.x-18, cy-12, crown_item.x-7, cy, crown_item.x, cy-16, crown_item.x+7, cy, crown_item.x+18, cy-12, crown_item.x+18, cy+10)
                   end
 
-                  -- Draw Particles
+                  for _, p in ipairs(players) do
+                      if p.alive then
+                          draw_mod_character(p.x, p.y, p.size, p.char_data, p.facing, p.squash, p.has_bomb, p.has_crown)
+                          local bw = 56
+                          love.graphics.setColor(0, 0, 0, 0.65)
+                          love.graphics.rectangle("fill", p.x - bw * 0.5, p.y - p.size * 0.5 - 16, bw, 8, 3, 3)
+                          local hp_ratio = math.max(0, p.hp / 100)
+                          love.graphics.setColor(1 - hp_ratio, hp_ratio, 0.2, 1)
+                          love.graphics.rectangle("fill", p.x - bw * 0.5 + 1, p.y - p.size * 0.5 - 15, (bw - 2) * hp_ratio, 6, 2, 2)
+                      end
+                  end
+
                   for _, pt in ipairs(particles) do
                       love.graphics.setColor(pt.col[1], pt.col[2], pt.col[3], pt.life / pt.max_life)
                       love.graphics.circle("fill", pt.x, pt.y, pt.r)
                   end
 
-                  -- Top HUD
                   love.graphics.setColor(1, 1, 1, 1)
-                  love.graphics.printf(string.format("TIME: %.1f", math.max(0, round_timer)), 0, 18, W, "center")
+                  love.graphics.printf(string.format("%s  |  TIME: %.1f", current_mode.name, math.max(0, round_timer)), 0, 18, W, "center")
                   for i, p in ipairs(players) do
-                      love.graphics.setColor(p.col[1], p.col[2], p.col[3], 1)
-                      love.graphics.print(string.format("%s: %d pts", p.name, scores[p.id] or 0), 24 + (i - 1) * 175, 18)
-                  end
-
-                  if state == "round_over" then
-                      love.graphics.setColor(0, 0, 0, 0.65)
-                      love.graphics.rectangle("fill", W * 0.22, H * 0.30, W * 0.56, H * 0.34, 16, 16)
-                      love.graphics.setColor(1, 0.85, 0.2, 1)
-                      love.graphics.printf("WINNER: " .. winner_name, W * 0.22, H * 0.36, W * 0.56, "center")
-                      love.graphics.setColor(1, 1, 1, 1)
-                      love.graphics.printf("Press Jump / Check for Next Round!", W * 0.22, H * 0.48, W * 0.56, "center")
+                      local scol = p.slot_col
+                      love.graphics.setColor(scol[1], scol[2], scol[3], 1)
+                      love.graphics.print(string.format("%s: %d", p.name, lobby_slots[p.id].score), 24 + (i - 1) * 145, 18)
                   end
               end
 
               if banner_timer > 0 then
-                  love.graphics.setColor(0.1, 0.85, 0.45, 0.92)
-                  love.graphics.rectangle("fill", W * 0.25, 52, W * 0.50, 34, 8, 8)
+                  love.graphics.setColor(0.10, 0.82, 0.45, 0.94)
+                  love.graphics.rectangle("fill", W * 0.24, 54, W * 0.52, 36, 10, 10)
                   love.graphics.setColor(1, 1, 1, 1)
-                  love.graphics.printf(status_banner, W * 0.25, 60, W * 0.50, "center")
+                  love.graphics.printf(status_banner, W * 0.24, 62, W * 0.52, "center")
               end
 
               if settings.show_fps then
