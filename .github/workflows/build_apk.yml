@@ -35,7 +35,7 @@ jobs:
           unzip -q templates.tpz -d templates_tmp
           mv templates_tmp/templates/* "$TDIR/"
           rm -rf godot.zip templates.tpz godot_bin templates_tmp
-      - name: Download Release Fun Assets & Extract Media to Godot 4.8
+      - name: Download Release Fun Assets & Extract Validated Media to Godot 4.8
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -46,21 +46,49 @@ jobs:
             unzip -qn download/assets.zip -d raw_assets || true
             python3 -c '
           import os, shutil
+          from PIL import Image
+
+          valid_img, valid_aud, valid_fnt, skipped = 0, 0, 0, 0
           for root, dirs, files in os.walk("raw_assets"):
               for f in files:
                   src = os.path.join(root, f)
                   low = f.lower()
                   rel_tag = os.path.relpath(root, "raw_assets").replace("/", "_").replace("\\", "_")
+                  if "encr" in rel_tag.lower() or "encr" in low:
+                      skipped += 1
+                      continue
                   dst_name = (rel_tag + "_" + f) if rel_tag != "." else f
                   if low.endswith((".ogg", ".wav", ".mp3")):
-                      shutil.copy2(src, os.path.join("project/media/audio", dst_name))
+                      try:
+                          with open(src, "rb") as fp:
+                              hdr = fp.read(4)
+                          if hdr in (b"OggS", b"RIFF") or hdr.startswith(b"ID3") or (len(hdr) >= 2 and hdr[0] == 0xFF and (hdr[1] & 0xE0) == 0xE0):
+                              shutil.copy2(src, os.path.join("project/media/audio", dst_name))
+                              valid_aud += 1
+                          else:
+                              skipped += 1
+                      except Exception:
+                          skipped += 1
                   elif low.endswith((".ttf", ".otf")):
-                      shutil.copy2(src, os.path.join("project/media/fonts", dst_name))
+                      try:
+                          with open(src, "rb") as fp:
+                              hdr = fp.read(4)
+                          if hdr in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
+                              shutil.copy2(src, os.path.join("project/media/fonts", dst_name))
+                              valid_fnt += 1
+                          else:
+                              skipped += 1
+                      except Exception:
+                          skipped += 1
                   elif low.endswith((".png", ".jpg", ".jpeg", ".webp")):
-                      shutil.copy2(src, os.path.join("project/media/images", dst_name))
-          print("Extracted Audio:", len(os.listdir("project/media/audio")))
-          print("Extracted Images:", len(os.listdir("project/media/images")))
-          print("Extracted Fonts:", len(os.listdir("project/media/fonts")))
+                      try:
+                          with Image.open(src) as im:
+                              im.verify()
+                          shutil.copy2(src, os.path.join("project/media/images", dst_name))
+                          valid_img += 1
+                      except Exception:
+                          skipped += 1
+          print(f"Validated Media -> Audio: {valid_aud}, Images: {valid_img}, Fonts: {valid_fnt}, Skipped Encrypted/Invalid: {skipped}")
           '
           fi
 
