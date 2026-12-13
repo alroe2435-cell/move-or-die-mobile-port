@@ -20,7 +20,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Build Tools, 32-bit LuaJIT 2.1 & Clone Repos
+      - name: Install Build Tools, 32-bit LuaJIT 2.0 & Clone Repos
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib
@@ -28,7 +28,7 @@ jobs:
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
           git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
-          git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
+          git clone --depth 1 --branch v2.0 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
 
           make -C luajit_src CC="gcc -m32" -j$(nproc)
           cp luajit_src/src/luajit ./luajit32
@@ -37,7 +37,7 @@ jobs:
           cp luajit_src/src/luajit ./luajit64
 
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Inspect GameSetup Bytecode
+      - name: Download Release Fun Assets & Decompile LuaJIT 2.0 Bytecode
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -60,15 +60,6 @@ jobs:
             echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
             cp -rn "$MAIN_DIR"/* game_bundle/ || true
           fi
-
-          echo "================ RAW GAMESETUP BYTECODE ================"
-          GS_FILE=$(find game_bundle -iname "GameSetup.lua" | head -n 1)
-          echo "Found GameSetup path: $GS_FILE"
-          head -c 16 "$GS_FILE" | xxd || true
-          LUA_PATH="./luajit_src/src/?.lua;;" ./luajit32 -bl "$GS_FILE" > raw_gs_bc.txt 2>&1 || true
-          echo "Total raw bytecode lines: $(wc -l < raw_gs_bc.txt)"
-          tail -n 90 raw_gs_bc.txt || true
-          echo "========================================================"
 
           python3 -c '
           import glob, ast
@@ -1388,13 +1379,6 @@ jobs:
           print("3. GS_OBJ  : type=" .. type(gs) .. " | keys=[" .. table.concat(gs_keys, ",") .. "]")
           print("4. WARNS   : " .. tostring(_G.__MOD_WARN))
           print("=================================================================")
-          print("================ CONVERTED GAMESETUP LAST 70 LINES ==============")
-          local lines = {}
-          for l in io.open("game_bundle/Engine/GameSetup.lua"):lines() do table.insert(lines, l) end
-          for i = math.max(1, #lines - 70), #lines do
-              print(string.format("%4d: %s", i, lines[i]))
-          end
-          print("=================================================================")
           EOF
           LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run_full.lua || true
 
@@ -1410,7 +1394,7 @@ jobs:
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt raw_gs_bc.txt
+          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py dry_run_full.lua conv_stats.txt
       - name: Build Fast-Loading Universal APK (Unlimited FPS)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
