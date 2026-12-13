@@ -403,7 +403,7 @@ jobs:
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
-      - name: Inject Android Window Fix, Direct love.run & Diagnostic HUD
+      - name: Inject Android Window Fix, Unlimited FPS & Diagnostic HUD
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -440,7 +440,7 @@ jobs:
           EOF
 
           cat << 'EOF' > game_bundle/love_compat.lua
-          _G._FPScap = 60
+          _G._FPScap = 9999
           _G.__MOD_STEP = "booting..."
           _G.__MOD_WARN = ""
           _G.__MOD_COUNT = 0
@@ -588,11 +588,7 @@ jobs:
           if love.timer and love.timer.sleep then
               local orig_sleep = love.timer.sleep
               love.timer.sleep = function(sec)
-                  if type(sec) == "number" and sec > 0.05 then
-                      log_warn("sleep(" .. tostring(sec) .. "s) capped")
-                      return orig_sleep(0.01)
-                  end
-                  return orig_sleep(sec)
+                  return orig_sleep(0)
               end
           end
 
@@ -1063,8 +1059,8 @@ jobs:
               love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
               love.graphics.rectangle("fill", 16, 14, box_w, 86, 8, 8)
               love.graphics.setColor(0.25, 0.95, 0.55, 1)
-              love.graphics.print(string.format("LIVE | F:%d | Upd:%d | Exec:%d | Draws:%d | %s",
-                  frame_count, upd_ticks, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(_G.__MOD_STEP)), 28, 22)
+              love.graphics.print(string.format("LIVE | FPS:%d (UNLIMITED) | F:%d | Exec:%d | Draws:%d | %s",
+                  love.timer.getFPS(), frame_count, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(_G.__MOD_STEP)), 28, 22)
               love.graphics.setColor(0.45, 0.85, 1.0, 1)
               love.graphics.print("Funcs: " .. (#game_funcs > 0 and table.concat(game_funcs, ",") or "none"), 28, 44)
               love.graphics.setColor(1.0, 0.88, 0.25, 1)
@@ -1080,7 +1076,7 @@ jobs:
                   for n in love.event.poll() do if n == "quit" then return 1 end end
                   love.graphics.reset(); love.graphics.clear(0.15, 0.25, 0.55); love.graphics.setColor(1,1,1)
                   love.graphics.printf("Move or Die Error:\n\n" .. err_txt, 30, 30, love.graphics.getWidth()-60)
-                  love.graphics.present(); love.timer.sleep(0.05)
+                  love.graphics.present(); love.timer.sleep(0)
               end
           end
 
@@ -1135,20 +1131,6 @@ jobs:
                       end
                   end
 
-                  if type(_G.__GAME_RUN) == "function" then
-                      boot_stage = 5
-                      if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Running captured love.run...") end
-                      _G.__MOD_IN_LOAD = true
-                      local ok_r, res_r = xpcall(_G.__GAME_RUN, debug.traceback)
-                      _G.__MOD_IN_LOAD = false
-                      if not ok_r and _G.__MOD_WARN_FN then
-                          _G.__MOD_WARN_FN("game.run err: " .. tostring(res_r))
-                      elseif type(res_r) == "function" then
-                          _G.__GAME_STEP_FN = res_r
-                      end
-                      return
-                  end
-
                   if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Entering game love.load...") end
                   _G.__MOD_IN_LOAD = true
                   if _G.__GAME_LOAD and not load_done then
@@ -1161,13 +1143,7 @@ jobs:
                   end
                   _G.__MOD_IN_LOAD = false
                   boot_stage = 5
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Ready!") end
-                  return
-              end
-
-              if _G.__GAME_STEP_FN then
-                  local o, er = xpcall(_G.__GAME_STEP_FN, debug.traceback)
-                  if not o and _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("step err: " .. tostring(er)) end
+                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Loop Active!") end
                   return
               end
 
@@ -1228,7 +1204,7 @@ jobs:
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
           rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 convert_bc.py
-      - name: Build Fast-Loading Universal APK (60 FPS Optimized)
+      - name: Build Fast-Loading Universal APK (Unlimited FPS)
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         run: |
