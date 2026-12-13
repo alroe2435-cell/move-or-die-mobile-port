@@ -80,7 +80,7 @@ jobs:
                       elif m2:
                           ind = m2.group(1)
                           new_lines.append(f"{ind}if block.warp is None:")
-                          new_lines.append(f"{ind}    continue")
+                          new_lines.append(f"{ind}    return")
                           new_lines.append(line)
                       else:
                           new_lines.append(line)
