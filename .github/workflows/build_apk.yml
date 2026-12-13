@@ -93,13 +93,13 @@ jobs:
           dec_env["PYTHONPATH"] = dec_root + ":" + os.path.dirname(dec_root)
 
           def valid_lua64(path):
-              r = subprocess.run([lj64, "-bl", path], capture_output=True, env=lj_env)
-              return r.returncode == 0
+              r = subprocess.run([lj64, "-bl", path], capture_output=True, text=True, env=lj_env)
+              return r.returncode == 0, r.stderr.strip()
 
           def lift_bc_to_lua(bc_path, out_path):
               r = subprocess.run([lj32, "-bl", bc_path], capture_output=True, text=True, env=lj_env)
               if r.returncode != 0:
-                  return False
+                  return False, "lj32_fail"
               lines = r.stdout.splitlines()
               protos = []
               cur = None
@@ -110,7 +110,6 @@ jobs:
                           protos.append(cur)
                       cur = {
                           "header": line,
-                          "span": f"{m.group(2)}-{m.group(3)}",
                           "start": int(m.group(2)),
                           "end": int(m.group(3)),
                           "ins": [],
@@ -138,11 +137,7 @@ jobs:
               if cur:
                   protos.append(cur)
               if not protos:
-                  return False
-
-              span_map = {}
-              for i, p in enumerate(protos):
-                  span_map.setdefault(p["span"], []).append(i)
+                  return False, "no_protos"
 
               stack = []
               for i, p in enumerate(protos):
@@ -173,9 +168,14 @@ jobs:
                   m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
                   return m_fb.group(0) if m_fb else "0"
 
-              def emit_proto_body(p_idx):
+              def emit_proto(p_idx, is_root=False, depth=0):
+                  if depth > 14:
+                      return "return nil"
                   p = protos[p_idx]
                   out = []
+                  if is_root:
+                      out.append("local _uv_store = {}")
+                      out.append("local _uv = setmetatable({}, {__index=function(t,k) local v=rawget(_uv_store,k); if v~=nil then return v end; if type(k)=='string' then return _G[k] end; return nil end, __newindex=function(t,k,v) rawset(_uv_store,k,v) end})")
                   out.append("local r = setmetatable({}, {__index=function() return nil end})")
                   out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
                   out.append("local _tmp, _cmp, _mul_cnt = nil, false, 0")
@@ -369,37 +369,23 @@ jobs:
                           out.append(f"goto L_{jmp_tgt:04d}")
                       elif op == "FNEW":
                           dst = int(args[0])
-                          sub_idx = None
-                          if comment:
-                              sm = re.search(r":(\d+-\d+)", comment)
-                              if sm and sm.group(1) in span_map:
-                                  cand = [ci for ci in span_map[sm.group(1)] if ci != p_idx]
-                                  if cand:
-                                      sub_idx = cand[0]
-                          if sub_idx is None:
-                              if fnew_seq < len(p["children"]):
-                                  sub_idx = p["children"][fnew_seq]
-                              else:
-                                  sub_idx = max(0, p_idx - 1 - fnew_seq)
+                          if fnew_seq < len(p["children"]):
+                              sub_idx = p["children"][fnew_seq]
+                          else:
+                              sub_idx = max(0, p_idx - 1 - fnew_seq)
                           fnew_seq += 1
                           if sub_idx == p_idx:
                               sub_idx = max(0, p_idx - 1)
-                          out.append(f"r[{dst}] = __protos[{sub_idx + 1}]")
+                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx, False, depth + 1) + "\nend")
                   return "\n".join(out)
 
-              header_lines = [
-                  "local _uv_store = {}",
-                  "local _uv = setmetatable({}, {__index=function(t,k) local v=rawget(_uv_store,k); if v~=nil then return v end; if type(k)=='string' then return _G[k] end; return nil end, __newindex=function(t,k,v) rawset(_uv_store,k,v) end})",
-                  f"local __protos = {{}}"
-              ]
-              for i in range(len(protos)):
-                  header_lines.append(f"__protos[{i+1}] = function(...)\n" + emit_proto_body(i) + "\nend")
-              header_lines.append(f"return __protos[{root_idx + 1}](...)")
-              code = "\n".join(header_lines)
+              code = emit_proto(root_idx, True, 0)
               open(out_path, "w", encoding="utf-8").write(code)
-              return valid_lua64(out_path)
+              ok_v, err_v = valid_lua64(out_path)
+              return ok_v, err_v
 
           dec_ok, lift_ok, clean_cnt, stub_cnt = 0, 0, 0, 0
+          first_ast_err, first_lift_err = "none", "none"
           for r, _, fs in os.walk("game_bundle"):
               for f in fs:
                   if f.endswith(".lua"):
@@ -407,17 +393,23 @@ jobs:
                       raw = open(p, "rb").read()
                       if raw.startswith(b"\x1bLJ"):
                           out_p = p + ".out.lua"
-                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, env=dec_env, cwd=dec_root)
-                          if os.path.exists(out_p) and os.path.getsize(out_p) > 0 and valid_lua64(out_p):
+                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, text=True, env=dec_env, cwd=dec_root)
+                          if first_ast_err == "none" and res.returncode != 0:
+                              first_ast_err = f"{f}: {(res.stderr or res.stdout).strip().splitlines()[-1] if (res.stderr or res.stdout).strip() else 'err'}"
+                          ok_ast = os.path.exists(out_p) and os.path.getsize(out_p) > 0 and valid_lua64(out_p)[0]
+                          if ok_ast:
                               os.replace(out_p, p)
                               dec_ok += 1
                           else:
                               if os.path.exists(out_p):
                                   os.remove(out_p)
-                              if lift_bc_to_lua(p, out_p):
+                              ok_lift, err_lift = lift_bc_to_lua(p, out_p)
+                              if ok_lift:
                                   os.replace(out_p, p)
                                   lift_ok += 1
                               else:
+                                  if first_lift_err == "none":
+                                      first_lift_err = f"{f}: {err_lift}"
                                   if os.path.exists(out_p):
                                       os.remove(out_p)
                                   stub_code = (
@@ -434,7 +426,7 @@ jobs:
                       else:
                           clean_cnt += 1
 
-          open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | Stubs={stub_cnt}")
+          open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | Stubs={stub_cnt} | AST_ERR={first_ast_err[:60]} | LIFT_ERR={first_lift_err[:60]}")
           assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
           EOF
           python3 convert_bc.py
