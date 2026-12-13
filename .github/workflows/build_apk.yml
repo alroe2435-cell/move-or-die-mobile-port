@@ -20,24 +20,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Build Tools, 32-bit LuaJIT 2.1 & Clone Repos
+      - name: Install Build Tools & Clone LÖVE Android (Embedded Standalone)
         run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib cmake build-essential
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential
           pip install -q Pillow
           H="github.com"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
-          git clone --depth 1 "https://${H}/Dr-MTN/luajit-decompiler.git" dec_py
-          git clone --depth 1 --branch v2.1 "https://${H}/LuaJIT/LuaJIT.git" luajit_src
-
-          make -C luajit_src CC="gcc -m32" -j$(nproc)
-          cp luajit_src/src/luajit ./luajit32
-          make -C luajit_src clean
-          make -C luajit_src -j$(nproc)
-          cp luajit_src/src/luajit ./luajit64
-
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
-      - name: Download Release Fun Assets & Decompile Core LuaJIT 2.1 Bytecode Only
+      - name: Download Release Fun Assets & Extract Media
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -50,460 +40,10 @@ jobs:
             SUB=$(ls -1 game_bundle) && mv game_bundle/"$SUB"/* game_bundle/ && rmdir game_bundle/"$SUB"
           fi
           find game_bundle -name "*.el" -delete
+          find game_bundle -name "*.lua" -delete
 
           [ -f download/Decrypted_MoD_Code.zip ] && unzip -qo download/Decrypted_MoD_Code.zip -d game_bundle
-          [ -f download/conf.lua ] && cp -f download/conf.lua game_bundle/conf.lua
-
-          FOUND_MAIN=$(find game_bundle -name "main.lua" | head -n 1)
-          if [ -n "$FOUND_MAIN" ] && [ "$FOUND_MAIN" != "game_bundle/main.lua" ]; then
-            MAIN_DIR=$(dirname "$FOUND_MAIN")
-            echo "Promoting nested game root from $MAIN_DIR to game_bundle/"
-            cp -rn "$MAIN_DIR"/* game_bundle/ || true
-          fi
-
-          cat << 'EOF' > patch_dec.py
-          import glob, ast, re
-          for bpath in glob.glob("dec_py/**/*.py", recursive=True):
-              src = open(bpath, encoding="utf-8").read()
-              orig = src
-              if bpath.endswith("builder.py"):
-                  lines = src.splitlines()
-                  new_lines = []
-                  for line in lines:
-                      m = re.match(r"^(\s*)last = instructions\[-1\]\s*$", line)
-                      m2 = re.match(r'^(\s*)setattr\(block\.warp,\s*"_addr",', line)
-                      if m:
-                          ind = m.group(1)
-                          new_lines.append(f"{ind}if len(instructions) == 0:")
-                          new_lines.append(f"{ind}    return None, 0")
-                          new_lines.append(line)
-                      elif m2:
-                          ind = m2.group(1)
-                          new_lines.append(f"{ind}if block.warp is None:")
-                          new_lines.append(f"{ind}    return")
-                          new_lines.append(line)
-                      else:
-                          new_lines.append(line)
-                  src = "\n".join(new_lines)
-                  src = re.sub(r"\blast\.opcode\b(?!\s*=[^=])", "(getattr(last, 'opcode', -1))", src)
-              if src != orig:
-                  ast.parse(src)
-                  open(bpath, "w", encoding="utf-8").write(src)
-                  print("Successfully patched:", bpath)
-          EOF
-          python3 patch_dec.py
-
-          cat << 'EOF' > convert_bc.py
-          import os, re, subprocess, glob
-
-          lj32 = os.path.abspath("luajit32")
-          lj64 = os.path.abspath("luajit64")
-          lj_env = os.environ.copy()
-          lj_env["LUA_PATH"] = os.path.abspath("luajit_src/src/?.lua") + ";;"
-
-          main_py = os.path.abspath(glob.glob("dec_py/**/main.py", recursive=True)[0])
-          dec_root = os.path.dirname(main_py)
-          dec_env = os.environ.copy()
-          dec_env["PYTHONPATH"] = dec_root + ":" + os.path.dirname(dec_root)
-
-          def is_core_file(rel_path):
-              low = rel_path.replace("\\", "/").lower()
-              if "effect" in low or "shader" in low or "analytics" in low or "steam" in low or "discord" in low:
-                  return False
-              if "/" not in low:
-                  return True
-              core_prefixes = ("engine/", "src/modes/", "src/menus/", "src/ui/", "src/gui/", "src/states/", "src/entities/", "src/player/", "src/objects/", "src/managers/", "src/utils/", "src/libs/")
-              return any(low.startswith(pref) for pref in core_prefixes)
-
-          def valid_lua64(path):
-              r = subprocess.run([lj64, "-bl", path], capture_output=True, text=True, env=lj_env)
-              return r.returncode == 0, r.stderr.strip()
-
-          def lift_bc_to_lua(bc_path, out_path):
-              r = subprocess.run([lj32, "-bl", bc_path], capture_output=True, text=True, env=lj_env)
-              if r.returncode != 0:
-                  return False, (r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "lj32_fail")
-              lines = r.stdout.splitlines()
-              protos = []
-              cur = None
-              for line in lines:
-                  m = re.match(r"^-- BYTECODE -- (.+):(\d+)-(\d+)$", line)
-                  if m:
-                      if cur:
-                          protos.append(cur)
-                      cur = {
-                          "header": line,
-                          "start": int(m.group(2)),
-                          "end": int(m.group(3)),
-                          "ins": [],
-                          "children": []
-                      }
-                      continue
-                  if cur is None:
-                      continue
-                  im = re.match(r"^(\d{4})\s+(\[\s*\]|\s*)\s*([A-Z0-9_]+)\s+(.*)$", line)
-                  if im:
-                      pc = int(im.group(1))
-                      op = im.group(3)
-                      rest = im.group(4)
-                      comment = None
-                      if ";" in rest:
-                          code_part, comment = rest.split(";", 1)
-                          comment = comment.strip()
-                      else:
-                          code_part = rest
-                      jm = re.search(r"=>\s*(\d+)", code_part)
-                      jmp_tgt = int(jm.group(1)) if jm else None
-                      clean_code = re.sub(r"=>\s*\d+", "", code_part)
-                      args = [a.strip() for a in clean_code.split() if a.strip()]
-                      cur["ins"].append((pc, op, args, comment, jmp_tgt))
-              if cur:
-                  protos.append(cur)
-              if not protos:
-                  return False, "no_protos"
-
-              start_map = {}
-              for i, p in enumerate(protos):
-                  start_map.setdefault(p["start"], []).append(i)
-
-              stack = []
-              for i, p in enumerate(protos):
-                  fnew_cnt = sum(1 for ins in p["ins"] if ins[1] == "FNEW")
-                  if fnew_cnt > 0 and len(stack) >= fnew_cnt:
-                      p["children"] = stack[-fnew_cnt:]
-                      del stack[-fnew_cnt:]
-                  stack.append(i)
-              root_idx = stack[-1] if stack else (len(protos) - 1)
-
-              def parse_const(c):
-                  if c is None:
-                      return "nil"
-                  c = c.strip()
-                  if c.startswith('"') and c.endswith('"'):
-                      return c
-                  if c.startswith("'") and c.endswith("'"):
-                      return '"' + c[1:-1].replace('"', '\\"') + '"'
-                  if c in ("nil", "true", "false"):
-                      return c
-                  return '"' + c.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-              def parse_num(c, fallback="0"):
-                  if c is not None:
-                      m_num = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", c)
-                      if m_num:
-                          return m_num.group(0)
-                  m_fb = re.search(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(fallback))
-                  return m_fb.group(0) if m_fb else "0"
-
-              def uv_key(idx_arg, comment):
-                  if comment:
-                      c = comment.strip()
-                      if c.startswith('"') and c.endswith('"'):
-                          return c
-                      if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", c):
-                          return f'"{c}"'
-                  return str(int(idx_arg))
-
-              def emit_proto(p_idx, is_root=False, depth=0):
-                  if depth > 14:
-                      return "return nil"
-                  p = protos[p_idx]
-                  out = []
-                  if is_root:
-                      out.append("local _uv_store = {}")
-                      out.append("local _uv = setmetatable({}, {__index=function(t,k) local v=rawget(_uv_store,k); if v~=nil then return v end; if type(k)=='string' then return _G[k] end; return nil end, __newindex=function(t,k,v) rawset(_uv_store,k,v) end})")
-                  out.append("local r = setmetatable({}, {__index=function() return nil end})")
-                  out.append("local a = {...}; for i=1,#a do r[i-1]=a[i] end")
-                  out.append("local _tmp, _cmp, _mul_cnt = nil, false, 0")
-                  out.append("local function _n(v) return tonumber(v) or 0 end")
-                  out.append("local function _call(fn, ...) if _G.__MOD_EXEC_CNT then _G.__MOD_EXEC_CNT = _G.__MOD_EXEC_CNT + 1 end; if type(fn)=='function' then return fn(...) elseif type(fn)=='table' then local mt=getmetatable(fn); if mt and mt.__call then return fn(...) end; return setmetatable({}, {__index=fn}) end end")
-                  ins_list = p["ins"]
-                  labels = set()
-                  for pc, op, args, comment, jmp_tgt in ins_list:
-                      if jmp_tgt is not None and op != "UCLO":
-                          labels.add(jmp_tgt)
-                  fnew_seq = 0
-                  empty_tbl = "{}"
-                  for idx, (pc, op, args, comment, jmp_tgt) in enumerate(ins_list):
-                      if pc in labels:
-                          out.append(f"::L_{pc:04d}::")
-                      if op == "UCLO":
-                          continue
-                      elif op in ("KSTR", "KCDATA"):
-                          dst = int(args[0])
-                          out.append(f"r[{dst}] = {parse_const(comment)}")
-                      elif op in ("KSHORT", "KNUM"):
-                          dst = int(args[0])
-                          val = parse_num(comment, args[1] if len(args) > 1 else "0")
-                          out.append(f"r[{dst}] = {val}")
-                      elif op == "KPRI":
-                          dst = int(args[0])
-                          pcode = args[1] if len(args) > 1 else "0"
-                          val = comment if comment in ("nil", "true", "false") else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
-                          out.append(f"r[{dst}] = {val}")
-                      elif op == "KNIL":
-                          s, e = int(args[0]), int(args[1])
-                          for reg in range(s, e + 1):
-                              out.append(f"r[{reg}] = nil")
-                      elif op == "MOV":
-                          out.append(f"r[{int(args[0])}] = r[{int(args[1])}]")
-                      elif op == "NOT":
-                          out.append(f"r[{int(args[0])}] = not r[{int(args[1])}]")
-                      elif op == "UNM":
-                          out.append(f"r[{int(args[0])}] = -_n(r[{int(args[1])}])")
-                      elif op == "LEN":
-                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table' or type(r[{int(args[1])}])=='string') and #r[{int(args[1])}] or 0")
-                      elif op == "UGET":
-                          dst = int(args[0])
-                          ukey = uv_key(args[1], comment)
-                          out.append(f"r[{dst}] = _uv[{ukey}]")
-                      elif op == "USETV":
-                          ukey = uv_key(args[0], comment)
-                          out.append(f"_uv[{ukey}] = r[{int(args[1])}]")
-                      elif op == "USETS":
-                          ukey = uv_key(args[0], None)
-                          out.append(f"_uv[{ukey}] = {parse_const(comment)}")
-                      elif op == "USETN":
-                          ukey = uv_key(args[0], None)
-                          out.append(f"_uv[{ukey}] = {parse_num(comment, args[1] if len(args) > 1 else '0')}")
-                      elif op == "USETP":
-                          ukey = uv_key(args[0], None)
-                          pcode = args[1] if len(args) > 1 else "0"
-                          val = comment if comment in ("nil", "true", "false") else ("nil" if pcode == "0" else ("false" if pcode == "1" else "true"))
-                          out.append(f"_uv[{ukey}] = {val}")
-                      elif op in ("ADDVN", "SUBVN", "MULVN", "DIVVN", "MODVN"):
-                          sym = {"ADDVN":"+","SUBVN":"-","MULVN":"*","DIVVN":"/","MODVN":"%"}[op]
-                          val = parse_num(comment, "0")
-                          out.append(f"r[{int(args[0])}] = _n(r[{int(args[1])}]) {sym} ({val})")
-                      elif op in ("ADDNV", "SUBNV", "MULNV", "DIVNV", "MODNV"):
-                          sym = {"ADDNV":"+","SUBNV":"-","MULNV":"*","DIVNV":"/","MODNV":"%"}[op]
-                          val = parse_num(comment, "0")
-                          out.append(f"r[{int(args[0])}] = ({val}) {sym} _n(r[{int(args[1])}])")
-                      elif op in ("ADDVV", "SUBVV", "MULVV", "DIVVV", "MODVV", "POW"):
-                          sym = {"ADDVV":"+","SUBVV":"-","MULVV":"*","DIVVV":"/","MODVV":"%","POW":"^"}[op]
-                          out.append(f"r[{int(args[0])}] = _n(r[{int(args[1])}]) {sym} _n(r[{int(args[2])}])")
-                      elif op == "CAT":
-                          s, e = int(args[1]), int(args[2])
-                          expr = " .. ".join([f"(r[{k}] == nil and '' or tostring(r[{k}]))" for k in range(s, e + 1)])
-                          out.append(f"r[{int(args[0])}] = {expr}")
-                      elif op == "GGET":
-                          out.append(f"r[{int(args[0])}] = _G[{parse_const(comment)}]")
-                      elif op == "GSET":
-                          out.append(f"_G[{parse_const(comment)}] = r[{int(args[0])}]")
-                      elif op in ("TNEW", "TDUP"):
-                          out.append(f"r[{int(args[0])}] = {empty_tbl}")
-                      elif op in ("TGETV", "TGETR"):
-                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][r[{int(args[2])}]] or nil")
-                      elif op == "TGETS":
-                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][{parse_const(comment)}] or nil")
-                      elif op == "TGETB":
-                          out.append(f"r[{int(args[0])}] = (type(r[{int(args[1])}])=='table') and r[{int(args[1])}][{int(args[2])}] or nil")
-                      elif op in ("TSETV", "TSETR"):
-                          out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][r[{int(args[2])}]] = r[{int(args[0])}] end")
-                      elif op == "TSETS":
-                          out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][{parse_const(comment)}] = r[{int(args[0])}] end")
-                      elif op == "TSETB":
-                          out.append(f"if type(r[{int(args[1])}])=='table' then r[{int(args[1])}][{int(args[2])}] = r[{int(args[0])}] end")
-                      elif op == "TSETM":
-                          base = int(args[0])
-                          out.append(f"if type(r[{base-1}])=='table' then local _lim = math.max(_mul_cnt, 64); for _i=0,_lim-1 do if r[{base}+_i]==nil and _i>=_mul_cnt then break end r[{base-1}][#r[{base-1}]+1]=r[{base}+_i] end end")
-                      elif op == "VARG":
-                          base = int(args[0])
-                          nret = int(args[1]) - 1
-                          fixed = int(args[2])
-                          if nret >= 0:
-                              for k in range(nret):
-                                  out.append(f"r[{base+k}] = a[{fixed+1+k}]")
-                          else:
-                              out.append(f"_mul_cnt = math.max(0, #a - {fixed}); for _k=0,_mul_cnt-1 do r[{base}+_k] = a[{fixed}+1+_k] end")
-                      elif op in ("CALL", "CALLM"):
-                          base = int(args[0])
-                          nret = int(args[1]) - 1
-                          narg = int(args[2]) - 1
-                          if op == "CALL":
-                              call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
-                              arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
-                          else:
-                              out.append(f"local _ca = {empty_tbl}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
-                              arg_list = f"r[{base}], unpack(_ca)"
-                          if nret == 0:
-                              out.append(f"_call({arg_list})")
-                          elif nret > 0:
-                              rets = ", ".join([f"r[{base+k}]" for k in range(nret)])
-                              out.append(f"{rets} = _call({arg_list})")
-                          else:
-                              out.append(f"local _res = {{ _call({arg_list}) }}; _mul_cnt = #_res; for _k=1,#_res do r[{base}+_k-1]=_res[_k] end")
-                      elif op in ("CALLT", "CALLMT"):
-                          base = int(args[0])
-                          narg = int(args[1]) - 1
-                          if op == "CALLT":
-                              call_args = ", ".join([f"r[{base+1+k}]" for k in range(max(0, narg))])
-                              arg_list = f"r[{base}]" + (", " + call_args if call_args else "")
-                          else:
-                              out.append(f"local _ca = {empty_tbl}; for _k=1,{max(0, narg)} do _ca[#_ca+1]=r[{base}+_k] end; for _k=0,_mul_cnt-1 do _ca[#_ca+1]=r[{base+1+max(0, narg)}+_k] end")
-                              arg_list = f"r[{base}], unpack(_ca)"
-                          out.append(f"return _call({arg_list})")
-                      elif op == "RET0":
-                          out.append("return")
-                      elif op == "RET1":
-                          out.append(f"return r[{int(args[0])}]")
-                      elif op == "RET":
-                          base = int(args[0])
-                          cnt = (int(args[1]) - 1) if len(args) > 1 else 0
-                          if cnt <= 0:
-                              out.append("return")
-                          else:
-                              vals = ", ".join([f"r[{base+k}]" for k in range(cnt)])
-                              out.append(f"return {vals}")
-                      elif op == "RETM":
-                          base = int(args[0])
-                          fixed = int(args[1])
-                          out.append(f"local _rt = {empty_tbl}; for _k=0,{fixed}+_mul_cnt-1 do _rt[#_rt+1]=r[{base}+_k] end; return unpack(_rt)")
-                      elif op in ("ISLT", "ISGE", "ISLE", "ISGT"):
-                          sym = {"ISLT":"<","ISGE":">=","ISLE":"<=","ISGT":">"}[op]
-                          out.append(f"_cmp = (_n(r[{int(args[0])}]) {sym} _n(r[{int(args[1])}]))")
-                      elif op in ("ISEQV", "ISNEV"):
-                          sym = "==" if op == "ISEQV" else "~="
-                          out.append(f"_cmp = (r[{int(args[0])}] {sym} r[{int(args[1])}])")
-                      elif op in ("ISEQS", "ISNES", "ISEQN", "ISNEN", "ISEQP", "ISNEP"):
-                          sym = "==" if op.startswith("ISEQ") else "~="
-                          if "S" in op:
-                              val = parse_const(comment)
-                          elif "N" in op:
-                              val = parse_num(comment, args[1] if len(args) > 1 else "0")
-                          else:
-                              val = comment if comment in ("nil", "true", "false") else "nil"
-                          out.append(f"_cmp = (r[{int(args[0])}] {sym} {val})")
-                      elif op == "ISTYPE":
-                          tcode = int(args[1]) if len(args) > 1 else 0
-                          tmap = {1:"nil", 2:"boolean", 4:"number", 5:"string", 6:"table", 7:"function", 8:"userdata", 9:"thread"}
-                          tname = tmap.get(tcode, "table")
-                          out.append(f"_cmp = (type(r[{int(args[0])}]) == '{tname}')")
-                      elif op == "ISNUM":
-                          out.append(f"_cmp = (type(r[{int(args[0])}]) == 'number')")
-                      elif op in ("IST", "ISF", "ISTC", "ISFC"):
-                          neg = "not " if "F" in op else ""
-                          reg = int(args[-1])
-                          out.append(f"_cmp = ({neg}r[{reg}])")
-                      elif op in ("JMP", "LOOP", "ILOOP", "JLOOP") and jmp_tgt is not None:
-                          prev_op = ins_list[idx - 1][1] if (op == "JMP" and idx > 0) else ""
-                          if prev_op.startswith("IS"):
-                              out.append(f"if _cmp then goto L_{jmp_tgt:04d} end")
-                          else:
-                              out.append(f"goto L_{jmp_tgt:04d}")
-                      elif op in ("FORI", "JFORI") and jmp_tgt is not None:
-                          base = int(args[0])
-                          out.append(f"r[{base}], r[{base+1}], r[{base+2}] = _n(r[{base}]), _n(r[{base+1}]), _n(r[{base+2}])")
-                          out.append(f"r[{base+3}] = r[{base}]")
-                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] > r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] < r[{base+1}]) then goto L_{jmp_tgt:04d} end")
-                      elif op in ("FORL", "IFORL", "JFORL") and jmp_tgt is not None:
-                          base = int(args[0])
-                          out.append(f"r[{base+3}] = _n(r[{base+3}]) + _n(r[{base+2}])")
-                          out.append(f"if (r[{base+2}] > 0 and r[{base+3}] <= r[{base+1}]) or (r[{base+2}] <= 0 and r[{base+3}] >= r[{base+1}]) then goto L_{jmp_tgt:04d} end")
-                      elif op == "ITERC":
-                          base = int(args[0])
-                          out.append(f"r[{base}], r[{base+1}] = _call(r[{base-3}], r[{base-2}], r[{base-1}])")
-                      elif op == "ITERN":
-                          base = int(args[0])
-                          out.append(f"local _k, _v = next(r[{base-2}], r[{base-1}])")
-                          out.append(f"r[{base}], r[{base+1}] = _k, _v")
-                      elif op in ("ITERL", "IITERL", "JITERL") and jmp_tgt is not None:
-                          base = int(args[0])
-                          out.append(f"if r[{base}] ~= nil then r[{base-1}] = r[{base}]; goto L_{jmp_tgt:04d} end")
-                      elif op == "ISNEXT" and jmp_tgt is not None:
-                          out.append(f"goto L_{jmp_tgt:04d}")
-                      elif op == "FNEW":
-                          dst = int(args[0])
-                          sub_idx = None
-                          if comment:
-                              sm = re.search(r":(\d+)", comment)
-                              if sm:
-                                  s_line = int(sm.group(1))
-                                  if s_line in start_map:
-                                      cands = [ci for ci in start_map[s_line] if ci != p_idx]
-                                      if cands:
-                                          sub_idx = cands[0]
-                          if sub_idx is None:
-                              if fnew_seq < len(p["children"]):
-                                  sub_idx = p["children"][fnew_seq]
-                              else:
-                                  sub_idx = max(0, p_idx - 1 - fnew_seq)
-                          fnew_seq += 1
-                          if sub_idx == p_idx:
-                              sub_idx = max(0, p_idx - 1)
-                          out.append(f"r[{dst}] = function(...)\n" + emit_proto(sub_idx, False, depth + 1) + "\nend")
-                  return "\n".join(out)
-
-              code = emit_proto(root_idx, True, 0)
-              open(out_path, "w", encoding="utf-8").write(code)
-              ok_v, err_v = valid_lua64(out_path)
-              return ok_v, err_v
-
-          dec_ok, lift_ok, clean_cnt, stub_cnt, skip_cnt = 0, 0, 0, 0, 0
-          first_ast_err, first_lift_err = "none", "none"
-          full_ast_tb = "none"
-          bundle_root = os.path.abspath("game_bundle")
-          for r, _, fs in os.walk(bundle_root):
-              for f in fs:
-                  if f.endswith(".lua"):
-                      p = os.path.abspath(os.path.join(r, f))
-                      rel = os.path.relpath(p, bundle_root)
-                      raw = open(p, "rb").read()
-                      if raw.startswith(b"\x1bLJ"):
-                          if not is_core_file(rel):
-                              stub_code = (
-                                  f"-- optional module stub for {rel}\n"
-                                  "local mt; mt = {\n"
-                                  "  __index = function(_, k) return setmetatable({}, mt) end,\n"
-                                  "  __call = function(t, ...) return setmetatable({}, mt) end\n"
-                                  "}\n"
-                                  "return setmetatable({}, mt)\n"
-                              )
-                              open(p, "w", encoding="utf-8").write(stub_code)
-                              skip_cnt += 1
-                              continue
-                          out_p = p + ".out.lua"
-                          res = subprocess.run(["python3", main_py, p, "-o", out_p], capture_output=True, text=True, env=dec_env, cwd=dec_root)
-                          if full_ast_tb == "none" and res.returncode != 0:
-                              full_ast_tb = f"FILE: {rel}\n" + (res.stderr or res.stdout).strip()
-                          if first_ast_err == "none" and res.returncode != 0:
-                              first_ast_err = f"{rel}: {(res.stderr or res.stdout).strip().splitlines()[-1] if (res.stderr or res.stdout).strip() else 'err'}"
-                          ok_ast = os.path.exists(out_p) and os.path.getsize(out_p) > 0 and valid_lua64(out_p)[0]
-                          if ok_ast:
-                              os.replace(out_p, p)
-                              dec_ok += 1
-                          else:
-                              if os.path.exists(out_p):
-                                  os.remove(out_p)
-                              ok_lift, err_lift = lift_bc_to_lua(p, out_p)
-                              if ok_lift:
-                                  os.replace(out_p, p)
-                                  lift_ok += 1
-                              else:
-                                  if first_lift_err == "none":
-                                      first_lift_err = f"{rel}: {err_lift}"
-                                  if os.path.exists(out_p):
-                                      os.remove(out_p)
-                                  stub_code = (
-                                      f"-- callable stub for {rel}\n"
-                                      "if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN('Stub loaded: " + rel + "') end\n"
-                                      "local mt; mt = {\n"
-                                      "  __index = function(_, k) return setmetatable({}, mt) end,\n"
-                                      "  __call = function(t, ...) return setmetatable({}, mt) end\n"
-                                      "}\n"
-                                      "return setmetatable({}, mt)\n"
-                                  )
-                                  open(p, "w", encoding="utf-8").write(stub_code)
-                                  stub_cnt += 1
-                      else:
-                          clean_cnt += 1
-
-          open("conv_stats.txt", "w").write(f"AST={dec_ok} | Lifted={lift_ok} | Text={clean_cnt} | OptSkip={skip_cnt} | Stubs={stub_cnt} | AST_ERR={first_ast_err[:50]}")
-          open("ast_tb.txt", "w").write(full_ast_tb)
-          assert (dec_ok + lift_ok) > 0, "No bytecode converted!"
-          EOF
-          python3 convert_bc.py
-      - name: Inject Android Window Fix, Direct Engine Hook & Run Full Dry-Run
+      - name: Build Standalone Move or Die Lua Engine, Mutators & Mod Bridge
         run: |
           cat << 'EOF' > game_bundle/conf.lua
           function love.conf(t)
@@ -540,460 +80,12 @@ jobs:
           end
           EOF
 
-          cat << 'EOF' > game_bundle/love_compat.lua
-          _G._FPScap = 9999
-          _G.__MOD_STEP = "booting..."
-          _G.__MOD_WARN = ""
-          _G.__MOD_COUNT = 0
-          _G.__MOD_LOGS = {}
-          _G.__MOD_FOUND_FILES = {}
-          _G.__MOD_FIRST_ERR = nil
-          _G.__MOD_DRAW_CALLS = 0
-          _G.__MOD_EXEC_CNT = 0
-          _G.__MOD_IN_LOAD = false
-          _G.__MOD_REQ_LIST = {}
-          _G.__MOD_STUB_LIST = {}
-          local last_flush_t = 0
-
-          if love.system and love.system.getOS then
-              love.system.getOS = function() return "Windows" end
-          end
-
-          if debug and debug.setmetatable then
-              local safe_prim_mt
-              safe_prim_mt = {
-                  __index = function(_, k)
-                      return setmetatable({}, safe_prim_mt)
-                  end,
-                  __newindex = function() end,
-                  __call = function() return 0 end,
-                  __add = function(a, b) return (tonumber(a) or 0) + (tonumber(b) or 0) end,
-                  __sub = function(a, b) return (tonumber(a) or 0) - (tonumber(b) or 0) end,
-                  __mul = function(a, b) return (tonumber(a) or 0) * (tonumber(b) or 0) end,
-                  __div = function(a, b)
-                      local nb = tonumber(b)
-                      return (tonumber(a) or 0) / ((nb and nb ~= 0) and nb or 1)
-                  end,
-                  __mod = function(a, b)
-                      local nb = tonumber(b)
-                      return (tonumber(a) or 0) % ((nb and nb ~= 0) and nb or 1)
-                  end,
-                  __pow = function(a, b) return (tonumber(a) or 0) ^ (tonumber(b) or 1) end,
-                  __unm = function(a) return -(tonumber(a) or 0) end,
-                  __concat = function(a, b)
-                      return tostring(a or "") .. tostring(b or "")
-                  end
-              }
-              pcall(debug.setmetatable, true, safe_prim_mt)
-              pcall(debug.setmetatable, 0, safe_prim_mt)
-              pcall(debug.setmetatable, nil, safe_prim_mt)
-          end
-
-          local function log_warn(msg)
-              local s = tostring(msg):gsub("\n", " ")
-              _G.__MOD_WARN = s
-              if #_G.__MOD_WARN > 110 then _G.__MOD_WARN = _G.__MOD_WARN:sub(1, 110) .. "..." end
-              if s:find("Stub loaded:") then
-                  local fn = s:gsub("Stub loaded:%s*", "")
-                  table.insert(_G.__MOD_STUB_LIST, fn)
-              end
-          end
-          _G.__MOD_WARN_FN = log_warn
-
-          local function log_step(msg)
-              _G.__MOD_STEP = tostring(msg)
-              _G.__MOD_COUNT = _G.__MOD_COUNT + 1
-              table.insert(_G.__MOD_LOGS, _G.__MOD_STEP)
-              if #_G.__MOD_LOGS > 16 then table.remove(_G.__MOD_LOGS, 1) end
-              if _G.__MOD_IN_LOAD and love.timer and love.graphics then
-                  local now = love.timer.getTime()
-                  if now - last_flush_t > 0.10 then
-                      last_flush_t = now
-                      if love.event and love.event.pump then pcall(love.event.pump) end
-                      if _G.__FORCE_OVERLAY then pcall(_G.__FORCE_OVERLAY) end
-                      if _G.__RAW_PRESENT then pcall(_G.__RAW_PRESENT) end
-                  end
-              end
-          end
-          _G.__MOD_LOG_FN = log_step
-
-          if love.event and love.event.pump then
-              local orig_pump = love.event.pump
-              love.event.pump = function(...)
-                  if _G.__MOD_TICK_FN then pcall(_G.__MOD_TICK_FN) end
-                  return orig_pump(...)
-              end
-          end
-
-          local raw_getInfo = love.filesystem and love.filesystem.getInfo
-          local raw_getDirItems = love.filesystem and love.filesystem.getDirectoryItems
-
-          local path_map = {}
-          local function index_dir(dir)
-              if not raw_getDirItems then return end
-              local ok, items = pcall(raw_getDirItems, dir)
-              if not ok or not items then return end
-              for _, item in ipairs(items) do
-                  local full = (dir == "" and item) or (dir .. "/" .. item)
-                  path_map[full:lower()] = full
-                  local info = raw_getInfo and raw_getInfo(full)
-                  if info and info.type == "directory" then
-                      index_dir(full)
-                  end
-              end
-          end
-          index_dir("")
-          for k, v in pairs(path_map) do
-              if #_G.__MOD_FOUND_FILES < 8 then
-                  table.insert(_G.__MOD_FOUND_FILES, v)
-              end
-          end
-          log_step("Indexed " .. tostring((function() local c=0 for _ in pairs(path_map) do c=c+1 end return c end)()) .. " assets")
-
-          local function resolve_path(p)
-              if type(p) ~= "string" then return p end
-              local clean = p:gsub("\\", "/"):gsub("^%./", "")
-              if raw_getInfo and raw_getInfo(clean) then return clean end
-              local mapped = path_map[clean:lower()]
-              if mapped then return mapped end
-              return clean
-          end
-          _G.__RESOLVE_PATH = resolve_path
-
-          if love.filesystem then
-              local wrap_fs = {"read", "lines", "load", "newFile", "newFileData", "getInfo", "getDirectoryItems"}
-              for _, fn in ipairs(wrap_fs) do
-                  if love.filesystem[fn] then
-                      local orig = love.filesystem[fn]
-                      love.filesystem[fn] = function(path, ...)
-                          if _G.__MOD_IN_LOAD and type(path) == "string" and (fn == "read" or fn == "load" or fn == "newFileData") then
-                              log_step("fs." .. fn .. ": " .. path)
-                          end
-                          return orig(resolve_path(path), ...)
-                      end
-                  end
-              end
-              if not love.filesystem.exists then
-                  love.filesystem.exists = function(path) return raw_getInfo and raw_getInfo(resolve_path(path)) ~= nil end
-              end
-              if not love.filesystem.isDirectory then
-                  love.filesystem.isDirectory = function(path)
-                      local info = raw_getInfo and raw_getInfo(resolve_path(path))
-                      return info ~= nil and info.type == "directory"
-                  end
-              end
-              if not love.filesystem.isFile then
-                  love.filesystem.isFile = function(path)
-                      local info = raw_getInfo and raw_getInfo(resolve_path(path))
-                      return info ~= nil and info.type == "file"
-                  end
-              end
-          end
-
-          if love.timer and love.timer.sleep then
-              local orig_sleep = love.timer.sleep
-              love.timer.sleep = function(sec)
-                  return orig_sleep(0)
-              end
-          end
-
-          local function make_dummy(name)
-              local mt
-              mt = {
-                  __index = function(_, k)
-                      if k == "isLoaded" or k == "initialized" or k == "connected" or k == "isPlaying" or k == "isRunning" then
-                          return function() return false end
-                      end
-                      return setmetatable({}, mt)
-                  end,
-                  __call = function() return setmetatable({}, mt) end,
-                  __newindex = function() end
-              }
-              return setmetatable({ _dummy_name = name }, mt)
-          end
-
-          local ok_ffi, ffi = pcall(require, "ffi")
-          if ok_ffi and ffi and ffi.load then
-              local orig_ffi_load = ffi.load
-              ffi.load = function(lib, global)
-                  log_warn("ffi.load bypassed: " .. tostring(lib))
-                  local ok, res = pcall(orig_ffi_load, lib, global)
-                  if ok and res then return res end
-                  return make_dummy(lib)
-              end
-          end
-
-          if package and package.loadlib then
-              local orig_loadlib = package.loadlib
-              package.loadlib = function(path, init)
-                  log_warn("loadlib bypassed: " .. tostring(path))
-                  local ok, res = pcall(orig_loadlib, path, init)
-                  if ok and res then return res end
-                  return function() return make_dummy(path) end
-              end
-          end
-
-          local ok_sock, socket = pcall(require, "socket")
-          if ok_sock and socket and socket.tcp then
-              local orig_tcp = socket.tcp
-              socket.tcp = function()
-                  local s = orig_tcp()
-                  if s and s.settimeout then s:settimeout(0.05) end
-                  return s
-              end
-          end
-
-          local active_requires = {}
-          local orig_require = require
-          _G.require = function(modname)
-              local name_str = tostring(modname)
-              log_step("require: " .. name_str)
-              if #_G.__MOD_REQ_LIST < 12 then
-                  table.insert(_G.__MOD_REQ_LIST, name_str)
-              end
-              local low = name_str:lower()
-              if low:find("steam") or low:find("discord") or low:find("galaxy") then
-                  return make_dummy(name_str)
-              end
-              if active_requires[name_str] then
-                  log_warn("circular require: " .. name_str)
-                  return package.loaded[name_str] or make_dummy(name_str)
-              end
-              active_requires[name_str] = true
-
-              local ok, res = xpcall(function() return orig_require(name_str) end, debug.traceback)
-              if ok then
-                  active_requires[name_str] = nil
-                  return res
-              end
-
-              local as_path = name_str:gsub("%.", "/") .. ".lua"
-              local resolved = resolve_path(as_path)
-              if resolved ~= as_path then
-                  local mod_fixed = resolved:gsub("%.lua$", ""):gsub("/", ".")
-                  local ok2, res2 = xpcall(function() return orig_require(mod_fixed) end, debug.traceback)
-                  if ok2 then
-                      active_requires[name_str] = nil
-                      return res2
-                  end
-              end
-
-              active_requires[name_str] = nil
-              log_warn("req fail: " .. name_str .. " -> " .. tostring(res))
-              return make_dummy(name_str)
-          end
-
-          local lg = love.graphics
-          if lg then
-              if not lg.isCreated then lg.isCreated = function() return true end end
-              if not lg.isActive then lg.isActive = function() return true end end
-
-              local orig_present = lg.present
-              _G.__RAW_PRESENT = orig_present
-              lg.present = function()
-                  if _G.__FORCE_OVERLAY then _G.__FORCE_OVERLAY() end
-                  if orig_present then orig_present() end
-              end
-
-              local orig_draw = lg.draw
-              lg.draw = function(...)
-                  _G.__MOD_DRAW_CALLS = _G.__MOD_DRAW_CALLS + 1
-                  return orig_draw(...)
-              end
-
-              local orig_getWidth = lg.getWidth
-              local orig_getHeight = lg.getHeight
-              local orig_getDimensions = lg.getDimensions
-              lg.getWidth = function()
-                  local w = orig_getWidth()
-                  return (w and w > 0) and w or 1280
-              end
-              lg.getHeight = function()
-                  local h = orig_getHeight()
-                  return (h and h > 0) and h or 720
-              end
-              lg.getDimensions = function()
-                  local w, h = orig_getDimensions()
-                  return (w and w > 0) and w or 1280, (h and h > 0) and h or 720
-              end
-
-              local path_loaders = {"newImage", "newFont", "newImageFont", "newVideo"}
-              for _, fn in ipairs(path_loaders) do
-                  if lg[fn] then
-                      local orig = lg[fn]
-                      lg[fn] = function(arg1, ...)
-                          if type(arg1) == "string" then
-                              arg1 = resolve_path(arg1)
-                              log_step(fn .. ": " .. arg1)
-                          end
-                          if fn == "newVideo" then
-                              local ok, vid = pcall(orig, arg1, ...)
-                              if ok and vid then return vid end
-                              log_warn("Video skipped: " .. tostring(arg1))
-                              return {
-                                  play = function() end,
-                                  pause = function() end,
-                                  rewind = function() end,
-                                  seek = function() end,
-                                  isPlaying = function() return false end,
-                                  getWidth = function() return 1280 end,
-                                  getHeight = function() return 720 end,
-                                  getDimensions = function() return 1280, 720 end,
-                                  getSource = function() return nil end
-                              }
-                          end
-                          local ok, res = pcall(orig, arg1, ...)
-                          if ok and res then return res end
-                          log_warn(fn .. " fallback: " .. tostring(arg1))
-                          if fn == "newFont" or fn == "newImageFont" then
-                              return lg.getFont()
-                          elseif fn == "newImage" then
-                              local id = love.image.newImageData(4, 4)
-                              return orig(id)
-                          end
-                          error(res)
-                      end
-                  end
-              end
-
-              local orig_setBlendMode = lg.setBlendMode
-              lg.setBlendMode = function(mode, alphamode)
-                  if mode == "premultiplied" then
-                      return pcall(orig_setBlendMode, "alpha", "premultiplied")
-                  elseif not alphamode then
-                      return pcall(orig_setBlendMode, mode or "alpha", "alphamultiply")
-                  end
-                  return pcall(orig_setBlendMode, mode, alphamode)
-              end
-
-              local orig_setColor = lg.setColor
-              lg.setColor = function(r, g, b, a)
-                  if type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
-                  if (r and r > 1) or (g and g > 1) or (b and b > 1) or (a and a > 1) then
-                      orig_setColor((r or 255)/255, (g or 255)/255, (b or 255)/255, (a or 255)/255)
-                  else
-                      orig_setColor(r or 1, g or 1, b or 1, a or 1)
-                  end
-              end
-
-              local orig_setBackgroundColor = lg.setBackgroundColor
-              lg.setBackgroundColor = function(r, g, b, a)
-                  if type(r) == "table" then r, g, b, a = r[1], r[2], r[3], r[4] end
-                  if (r and r > 1) or (g and g > 1) or (b and b > 1) or (a and a > 1) then
-                      orig_setBackgroundColor((r or 0)/255, (g or 0)/255, (b or 0)/255, (a or 255)/255)
-                  else
-                      orig_setBackgroundColor(r or 0, g or 0, b or 0, a or 1)
-                  end
-              end
-
-              local orig_clear = lg.clear
-              lg.clear = function(r, g, b, a)
-                  if type(r) == "number" then
-                      if r > 1 or (g and g > 1) or (b and b > 1) or (a and a > 1) then
-                          return orig_clear((r or 0)/255, (g or 0)/255, (b or 0)/255, (a or 255)/255)
-                      end
-                      return orig_clear(r, g or 0, b or 0, a or 1)
-                  end
-                  return orig_clear()
-              end
-
-              local orig_newShader = lg.newShader
-              local orig_setShader = lg.setShader
-              lg.newShader = function(code, code2)
-                  local ok, sh = pcall(orig_newShader, code, code2)
-                  if ok and sh then return sh end
-                  log_warn("Shader fallback active")
-                  return {
-                      _is_dummy_shader = true,
-                      send = function() end,
-                      sendColor = function() end,
-                      hasUniform = function() return false end,
-                      getWarnings = function() return "" end
-                  }
-              end
-              lg.setShader = function(sh)
-                  if not sh or sh._is_dummy_shader then return orig_setShader() end
-                  return pcall(orig_setShader, sh)
-              end
-
-              local orig_newCanvas = lg.newCanvas
-              lg.newCanvas = function(w, h, format, msaa)
-                  w = (type(w) == "number" and w > 0) and w or lg.getWidth()
-                  h = (type(h) == "number" and h > 0) and h or lg.getHeight()
-                  if format == "normal" or format == "rgba8" or format == nil then
-                      return orig_newCanvas(w, h)
-                  end
-                  local ok, c = pcall(orig_newCanvas, w, h, {format = format, msaa = 0})
-                  if ok and c then return c end
-                  return orig_newCanvas(w, h)
-              end
-
-              if not lg.setStencil and lg.stencil then
-                  lg.setStencil = function(func)
-                      if func then lg.stencil(func, "replace", 1); lg.setStencilTest("greater", 0)
-                      else lg.setStencilTest() end
-                  end
-              end
-              if not lg.setInvertedStencil and lg.stencil then
-                  lg.setInvertedStencil = function(func)
-                      if func then lg.stencil(func, "replace", 1); lg.setStencilTest("equal", 0)
-                      else lg.setStencilTest() end
-                  end
-              end
-
-              if not lg.setColorMode then lg.setColorMode = function() end end
-              if not lg.getColorMode then lg.getColorMode = function() return "modulate" end end
-              if not lg.setDefaultImageFilter and lg.setDefaultFilter then lg.setDefaultImageFilter = lg.setDefaultFilter end
-              if not lg.getDefaultImageFilter and lg.getDefaultFilter then lg.getDefaultImageFilter = lg.getDefaultFilter end
-              if not lg.newScreenshot then
-                  lg.newScreenshot = function() return love.image.newImageData(lg.getWidth(), lg.getHeight()) end
-              end
-              if not lg.drawq and lg.draw then lg.drawq = lg.draw end
-              if not lg.newPixelEffect then lg.newPixelEffect = lg.newShader end
-              if not lg.setPixelEffect then lg.setPixelEffect = lg.setShader end
-              if not lg.getPixelEffect then lg.getPixelEffect = lg.getShader end
-              if not lg.getScreenWidth then
-                  lg.getScreenWidth = lg.getWidth
-                  lg.getScreenHeight = lg.getHeight
-              end
-          end
-
-          if love.audio and love.audio.newSource then
-              local orig_newSource = love.audio.newSource
-              love.audio.newSource = function(src, stype)
-                  if type(src) == "string" then
-                      src = resolve_path(src)
-                      log_step("newSource: " .. src)
-                  end
-                  local ok, s = pcall(orig_newSource, src, stype or "static")
-                  if ok and s then return s end
-                  log_warn("Audio fallback: " .. tostring(src))
-                  return make_dummy("audio")
-              end
-          end
-
-          if love.window then
-              if not love.window.getDesktopDimensions then
-                  love.window.getDesktopDimensions = function() return love.graphics.getDimensions() end
-              end
-              if not love.window.setMode then
-                  love.window.setMode = function() return true end
-              end
-              if not love.window.getMode then
-                  love.window.getMode = function()
-                      local w, h = love.graphics.getDimensions()
-                      return w, h, {fullscreen = true, vsync = 0}
-                  end
-              end
-          end
-          EOF
-
           cat << 'EOF' > game_bundle/touch_controls.lua
           local t = {
               l = false, r = false, d = false, j = false, act = false, esc = false, on = true,
               anim = { l = 0, r = 0, d = 0, j = 0, act = 0, esc = 0 },
               active_touches = {},
-              last_touch_dbg = "none"
+              just_pressed = { j = false, act = false, esc = false }
           }
 
           local function dist(x1, y1, x2, y2)
@@ -1013,26 +105,13 @@ jobs:
               return false
           end
 
-          local function set_key(state_key, key_name, pressed)
-              if pressed ~= t[state_key] then
-                  if pressed then
-                      if love.keypressed then pcall(love.keypressed, key_name, key_name, false) end
-                  else
-                      if love.keyreleased then pcall(love.keyreleased, key_name, key_name) end
-                  end
-                  t[state_key] = pressed
-              end
-          end
-
           function t.on_touch_down(id, x, y)
               t.active_touches[tostring(id)] = { x = x, y = y }
-              t.last_touch_dbg = string.format("down(%.2f,%.2f)", tonumber(x) or -1, tonumber(y) or -1)
               t.update(0.016)
           end
 
           function t.on_touch_move(id, x, y)
-              local key = tostring(id)
-              t.active_touches[key] = { x = x, y = y }
+              t.active_touches[tostring(id)] = { x = x, y = y }
               t.update(0.016)
           end
 
@@ -1043,16 +122,13 @@ jobs:
 
           function t.update(dt)
               dt = dt or 0.016
+              t.just_pressed.j = false
+              t.just_pressed.act = false
+              t.just_pressed.esc = false
+
               if has_gamepad() then
-                  if t.on then
-                      set_key("l", "a", false)
-                      set_key("r", "d", false)
-                      set_key("d", "s", false)
-                      set_key("j", "w", false)
-                      set_key("act", "return", false)
-                      set_key("esc", "escape", false)
-                      t.on = false
-                  end
+                  t.on = false
+                  t.l, t.r, t.d, t.j, t.act, t.esc = false, false, false, false, false, false
                   return
               end
               t.on = true
@@ -1106,12 +182,11 @@ jobs:
                   if dist(x, y, cx_esc, cy_esc) <= rad_esc * 1.45 then esc = true end
               end
 
-              set_key("l", "a", l)
-              set_key("r", "d", r)
-              set_key("d", "s", d)
-              set_key("j", "w", j)
-              set_key("act", "return", act)
-              set_key("esc", "escape", esc)
+              if j and not t.j then t.just_pressed.j = true end
+              if act and not t.act then t.just_pressed.act = true end
+              if esc and not t.esc then t.just_pressed.esc = true end
+
+              t.l, t.r, t.d, t.j, t.act, t.esc = l, r, d, j, act, esc
 
               local active_map = { l = l, r = r, d = d, j = j, act = act, esc = esc }
               for k, active in pairs(active_map) do
@@ -1196,261 +271,819 @@ jobs:
           return t
           EOF
 
-          [ -f game_bundle/main.lua ] && mv game_bundle/main.lua game_bundle/orig_main.lua
-          cat << 'EOF' > game_bundle/main.lua
-          require("love_compat")
-          package.preload["luasteam"] = function() return {} end
-          package.preload["discord-rpc"] = function() return {} end
-          local err_txt, tc = nil, require("touch_controls")
-          local frame_count, boot_stage = 0, 0
-          local orig_main_attempted = false
-          local upd_ticks = 0
-          local load_done = false
-          local game_funcs = {}
+          cat << 'EOF' > game_bundle/mod_translator.lua
+          local M = {
+              loaded_mods = {},
+              custom_characters = {},
+              custom_mutators = {}
+          }
 
-          _G.__MOD_TICK_FN = function()
-              upd_ticks = upd_ticks + 1
-              tc.update(0.016)
+          local function parse_ini_or_txt(content)
+              local data = {}
+              for line in content:gmatch("[^\r\n]+") do
+                  local k, v = line:match("^%s*([%w_%.%-]+)%s*=%s*(.-)%s*$")
+                  if k and v then
+                      data[k:lower()] = v:gsub('^"', ''):gsub('"$', '')
+                  end
+              end
+              return data
           end
 
-          _G.__FORCE_OVERLAY = function()
-              frame_count = frame_count + 1
-              love.graphics.reset()
-              love.graphics.setCanvas()
-              love.graphics.setShader()
-              love.graphics.setStencilTest()
-              love.graphics.origin()
-              tc.draw()
-              love.graphics.push("all")
-              love.graphics.setBlendMode("alpha", "alphamultiply")
-              local w, h = love.graphics.getDimensions()
-              local box_w = math.min(w - 140, 1250)
-              love.graphics.setColor(0.04, 0.07, 0.11, 0.88)
-              love.graphics.rectangle("fill", 16, 14, box_w, 86, 8, 8)
-              love.graphics.setColor(0.25, 0.95, 0.55, 1)
-              love.graphics.print(string.format("LIVE | FPS:%d | F:%d | Exec:%d | Draws:%d | Touch:%s",
-                  love.timer.getFPS(), frame_count, _G.__MOD_EXEC_CNT or 0, _G.__MOD_DRAW_CALLS or 0, tostring(tc.last_touch_dbg)), 28, 22)
-              love.graphics.setColor(0.45, 0.85, 1.0, 1)
-              love.graphics.print("Reqs: " .. table.concat(_G.__MOD_REQ_LIST or {}, ","), 28, 44)
-              love.graphics.setColor(1.0, 0.88, 0.25, 1)
-              love.graphics.print("WARN: " .. tostring(_G.__MOD_WARN), 28, 66)
-              love.graphics.pop()
-          end
+          function M.scan_user_mods()
+              M.loaded_mods = {}
+              M.custom_characters = {}
+              M.custom_mutators = {}
 
-          function love.errorhandler(m)
-              err_txt = _G.__MOD_FIRST_ERR or (tostring(m) .. "\n\n" .. debug.traceback("", 2))
-              if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("ERR: " .. tostring(m)) end
-              return function()
-                  love.event.pump()
-                  for n in love.event.poll() do if n == "quit" then return 1 end end
-                  love.graphics.reset(); love.graphics.clear(0.15, 0.25, 0.55); love.graphics.setColor(1,1,1)
-                  love.graphics.printf("Move or Die Error:\n\n" .. err_txt, 30, 30, love.graphics.getWidth()-60)
-                  love.graphics.present(); love.timer.sleep(0)
+              love.filesystem.createDirectory("User")
+              love.filesystem.createDirectory("User/Characters")
+              love.filesystem.createDirectory("User/Mutators")
+              love.filesystem.createDirectory("User/Modes")
+
+              local folders = {
+                  { dir = "User/Characters", kind = "Character" },
+                  { dir = "User/Mutators", kind = "Mutator" },
+                  { dir = "User/Modes", kind = "Mode" },
+                  { dir = "User", kind = "ModPack" }
+              }
+
+              for _, entry in ipairs(folders) do
+                  local items = love.filesystem.getDirectoryItems(entry.dir)
+                  for _, item in ipairs(items) do
+                      if item ~= "Characters" and item ~= "Mutators" and item ~= "Modes" then
+                          local full = entry.dir .. "/" .. item
+                          local info = love.filesystem.getInfo(full)
+                          if info then
+                              if item:lower():match("%.zip$") then
+                                  local mount_pt = "mounted_" .. item:gsub("[^%w]", "_")
+                                  pcall(love.filesystem.mount, full, mount_pt, true)
+                              end
+                              local mod_obj = {
+                                  name = item:gsub("%.zip$", ""):gsub("%.lua$", ""),
+                                  kind = entry.kind,
+                                  path = full,
+                                  enabled = true,
+                                  color = { love.math.random(0.3, 1.0), love.math.random(0.3, 1.0), love.math.random(0.3, 1.0) }
+                              }
+                              local cfg_paths = { full .. "/mod.ini", full .. "/info.txt", full .. "/config.ini" }
+                              for _, cp in ipairs(cfg_paths) do
+                                  if love.filesystem.getInfo(cp) then
+                                      local txt = love.filesystem.read(cp)
+                                      if txt then
+                                          local parsed = parse_ini_or_txt(txt)
+                                          if parsed.name then mod_obj.name = parsed.name end
+                                          if parsed.author then mod_obj.author = parsed.author end
+                                          if parsed.description then mod_obj.desc = parsed.description end
+                                      end
+                                  end
+                              end
+                              if entry.kind == "Character" then
+                                  local img_candidates = { full .. "/icon.png", full .. "/sprite.png", full .. "/body.png" }
+                                  for _, ip in ipairs(img_candidates) do
+                                      if love.filesystem.getInfo(ip) then
+                                          local ok, img = pcall(love.graphics.newImage, ip)
+                                          if ok and img then mod_obj.sprite = img; break end
+                                      end
+                                  end
+                                  table.insert(M.custom_characters, mod_obj)
+                              elseif entry.kind == "Mutator" or entry.kind == "Mode" then
+                                  table.insert(M.custom_mutators, mod_obj)
+                              end
+                              table.insert(M.loaded_mods, mod_obj)
+                          end
+                      end
+                  end
               end
           end
 
-          function love.touchpressed(id, x, y, dx, dy, pressure)
-              tc.on_touch_down(id, x, y)
-              if _G.__GAME_TOUCHPRESSED then pcall(_G.__GAME_TOUCHPRESSED, id, x, y, dx, dy, pressure) end
+          return M
+          EOF
+
+          cat << 'EOF' > game_bundle/main.lua
+          local tc = require("touch_controls")
+          local mod_bridge = require("mod_translator")
+          local socket_ok, socket = pcall(require, "socket")
+
+          local W, H = 1280, 720
+          local state = "menu" -- menu, lobby, settings, mods, online, playing, round_over
+          local menu_idx = 1
+          local settings_idx = 1
+          local mutator_idx = 1
+
+          local settings = {
+              sfx_vol = 0.85,
+              music_vol = 0.55,
+              bots = 3,
+              round_time = 25,
+              show_fps = true,
+              vibration = true,
+              auto_mutators = true
+          }
+
+          local mutators = {
+              { id = "double_jump", name = "Double Jump", desc = "Allows jumping a second time mid-air!", active = false },
+              { id = "low_grav", name = "Moon Gravity", desc = "Floaty high jumps across the arena", active = false },
+              { id = "super_speed", name = "Turbo Speed", desc = "2x movement speed & chaotic shoves", active = false },
+              { id = "hot_potato", name = "Explosive Tag", desc = "One player holds a bomb! Shove to pass it", active = false },
+              { id = "floor_lava", name = "Crumbling Floor", desc = "Platforms vanish shortly after you step on them", active = false },
+              { id = "swap_places", name = "Position Swap", desc = "Players randomly teleport-swap every 5 seconds", active = false },
+              { id = "giant_players", name = "Giant Mode", desc = "Bigger characters and stronger knockback", active = false },
+              { id = "reverse_ctrl", name = "Inverted Controls", desc = "Left is Right and Right is Left!", active = false }
+          }
+
+          local characters = {
+              { name = "Joe", body = {0.22, 0.72, 1.0}, eye = {1, 1, 1} },
+              { name = "Kiki", body = {1.0, 0.32, 0.58}, eye = {1, 1, 1} },
+              { name = "Toxic", body = {0.30, 0.92, 0.42}, eye = {1, 1, 0.2} },
+              { name = "Sunny", body = {1.0, 0.82, 0.18}, eye = {0.1, 0.1, 0.1} },
+              { name = "Shadow", body = {0.58, 0.35, 0.95}, eye = {1, 0.3, 0.3} },
+              { name = "Blaze", body = {1.0, 0.45, 0.15}, eye = {1, 1, 1} }
+          }
+          local selected_char = 1
+
+          local audio_pool = { music = {}, sfx = {}, announcer = {} }
+          local current_music = nil
+          local status_banner = ""
+          local banner_timer = 0
+
+          local net = {
+              mode = "offline", -- offline, host, client
+              ip = "127.0.0.1",
+              port = 27015,
+              udp = nil,
+              status = "Not Connected",
+              peers = 0
+          }
+
+          local function notify(msg)
+              status_banner = tostring(msg)
+              banner_timer = 3.0
           end
 
-          function love.touchmoved(id, x, y, dx, dy, pressure)
-              tc.on_touch_move(id, x, y)
-              if _G.__GAME_TOUCHMOVED then pcall(_G.__GAME_TOUCHMOVED, id, x, y, dx, dy, pressure) end
+          local function index_assets()
+              local function scan(dir)
+                  local items = love.filesystem.getDirectoryItems(dir)
+                  for _, it in ipairs(items) do
+                      local full = (dir == "" and it) or (dir .. "/" .. it)
+                      local info = love.filesystem.getInfo(full)
+                      if info then
+                          if info.type == "directory" then
+                              scan(full)
+                          else
+                              local low = full:lower()
+                              if low:match("%.ogg$") or low:match("%.wav$") or low:match("%.mp3$") then
+                                  if low:find("music") or low:find("song") or low:find("loop") or low:find("menu") then
+                                      table.insert(audio_pool.music, full)
+                                  elseif low:find("announcer") or low:find("voice") or low:find("round") or low:find("win") or low:find("move") then
+                                      table.insert(audio_pool.announcer, full)
+                                  else
+                                      table.insert(audio_pool.sfx, full)
+                                  end
+                              end
+                          end
+                      end
+                  end
+              end
+              scan("")
           end
 
-          function love.touchreleased(id, x, y, dx, dy, pressure)
-              tc.on_touch_up(id)
-              if _G.__GAME_TOUCHRELEASED then pcall(_G.__GAME_TOUCHRELEASED, id, x, y, dx, dy, pressure) end
+          local function play_random_sound(list, vol)
+              if #list == 0 or vol <= 0.01 then return end
+              local path = list[love.math.random(1, #list)]
+              local ok, src = pcall(love.audio.newSource, path, "static")
+              if ok and src then
+                  src:setVolume(vol)
+                  pcall(src.play, src)
+              end
           end
 
-          function love.mousepressed(x, y, button, istouch, presses)
-              tc.on_touch_down("mouse", x, y)
-              if _G.__GAME_MOUSEPRESSED then pcall(_G.__GAME_MOUSEPRESSED, x, y, button, istouch, presses) end
+          local function start_music()
+              if #audio_pool.music == 0 then return end
+              if current_music then pcall(current_music.stop, current_music) end
+              local path = audio_pool.music[love.math.random(1, #audio_pool.music)]
+              local ok, src = pcall(love.audio.newSource, path, "stream")
+              if ok and src then
+                  src:setLooping(true)
+                  src:setVolume(settings.music_vol)
+                  pcall(src.play, src)
+                  current_music = src
+              end
           end
 
-          function love.mousereleased(x, y, button, istouch, presses)
-              tc.on_touch_up("mouse")
-              if _G.__GAME_MOUSERELEASED then pcall(_G.__GAME_MOUSERELEASED, x, y, button, istouch, presses) end
+          -- Arena & Match state
+          local players = {}
+          local platforms = {}
+          local particles = {}
+          local round_timer = 25
+          local swap_timer = 5
+          local winner_name = ""
+          local scores = { 0, 0, 0, 0 }
+
+          local function spawn_particles(x, y, col, count)
+              for i = 1, (count or 10) do
+                  local ang = love.math.random() * math.pi * 2
+                  local spd = love.math.random(80, 320)
+                  table.insert(particles, {
+                      x = x, y = y,
+                      vx = math.cos(ang) * spd,
+                      vy = math.sin(ang) * spd - 80,
+                      life = love.math.random(0.25, 0.55),
+                      max_life = 0.55,
+                      r = love.math.random(4, 9),
+                      col = col
+                  })
+              end
+          end
+
+          local function is_mutator_on(id)
+              for _, m in ipairs(mutators) do
+                  if m.id == id then return m.active end
+              end
+              return false
+          end
+
+          local function build_arena()
+              platforms = {}
+              local cx = W * 0.5
+              -- Main bottom floor
+              table.insert(platforms, { x = cx - 460, y = H - 110, w = 920, h = 34, crumble = 0, broken = false })
+              -- Mid platforms
+              table.insert(platforms, { x = cx - 420, y = H - 255, w = 280, h = 24, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx + 140, y = H - 255, w = 280, h = 24, crumble = 0, broken = false })
+              -- Center high bridge
+              table.insert(platforms, { x = cx - 170, y = H - 395, w = 340, h = 24, crumble = 0, broken = false })
+              -- Top side ledges
+              table.insert(platforms, { x = cx - 480, y = H - 510, w = 210, h = 22, crumble = 0, broken = false })
+              table.insert(platforms, { x = cx + 270, y = H - 510, w = 210, h = 22, crumble = 0, broken = false })
+          end
+
+          local function start_round()
+              if settings.auto_mutators then
+                  for _, m in ipairs(mutators) do m.active = false end
+                  local pick = mutators[love.math.random(1, #mutators)]
+                  pick.active = true
+                  notify("MUTATOR ACTIVE: " .. pick.name)
+              end
+
+              build_arena()
+              players = {}
+              particles = {}
+              round_timer = settings.round_time
+              swap_timer = 5.0
+
+              local total = 1 + settings.bots
+              local scale_mult = is_mutator_on("giant_players") and 1.38 or 1.0
+              for i = 1, total do
+                  local c_idx = (i == 1) and selected_char or (((selected_char + i - 2) % #characters) + 1)
+                  local c_data = characters[c_idx]
+                  local spawn_x = W * 0.5 + (i - (total + 1) * 0.5) * 160
+                  table.insert(players, {
+                      id = i,
+                      name = (i == 1) and "YOU" or ("BOT " .. (i - 1)),
+                      is_bot = (i > 1),
+                      x = spawn_x,
+                      y = H - 220,
+                      vx = 0,
+                      vy = 0,
+                      size = 44 * scale_mult,
+                      hp = 100,
+                      alive = true,
+                      on_ground = false,
+                      jumps_left = is_mutator_on("double_jump") and 2 or 1,
+                      facing = (i % 2 == 0) and -1 or 1,
+                      has_bomb = (i == 1 and is_mutator_on("hot_potato")),
+                      ai_dir = (i % 2 == 0) and -1 or 1,
+                      ai_timer = love.math.random(0.4, 1.4),
+                      col = c_data.body,
+                      eye = c_data.eye,
+                      squash = 1.0
+                  })
+              end
+
+              play_random_sound(audio_pool.announcer, settings.sfx_vol)
+              state = "playing"
+          end
+
+          function love.load()
+              W, H = love.graphics.getDimensions()
+              index_assets()
+              mod_bridge.scan_user_mods()
+              for _, mc in ipairs(mod_bridge.custom_characters) do
+                  table.insert(characters, { name = mc.name .. " (MOD)", body = mc.color, eye = {1,1,1}, sprite = mc.sprite })
+              end
+              start_music()
+          end
+
+          function love.touchpressed(id, x, y) tc.on_touch_down(id, x, y) end
+          function love.touchmoved(id, x, y) tc.on_touch_move(id, x, y) end
+          function love.touchreleased(id) tc.on_touch_up(id) end
+          function love.mousepressed(x, y) tc.on_touch_down("mouse", x, y) end
+          function love.mousereleased() tc.on_touch_up("mouse") end
+
+          function love.keypressed(key)
+              if key == "escape" then
+                  if state == "playing" or state == "round_over" then state = "menu"
+                  elseif state ~= "menu" then state = "menu" end
+              elseif state == "menu" then
+                  if key == "w" or key == "up" then menu_idx = (menu_idx - 2) % 5 + 1; play_random_sound(audio_pool.sfx, settings.sfx_vol * 0.6)
+                  elseif key == "s" or key == "down" then menu_idx = menu_idx % 5 + 1; play_random_sound(audio_pool.sfx, settings.sfx_vol * 0.6)
+                  elseif key == "return" or key == "space" then
+                      play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                      if menu_idx == 1 then scores = {0,0,0,0}; start_round()
+                      elseif menu_idx == 2 then state = "mutators"
+                      elseif menu_idx == 3 then state = "mods"
+                      elseif menu_idx == 4 then state = "online"
+                      elseif menu_idx == 5 then state = "settings" end
+                  end
+              elseif state == "mutators" then
+                  if key == "w" or key == "up" then mutator_idx = (mutator_idx - 2) % #mutators + 1
+                  elseif key == "s" or key == "down" then mutator_idx = mutator_idx % #mutators + 1
+                  elseif key == "return" or key == "space" or key == "a" or key == "d" then
+                      mutators[mutator_idx].active = not mutators[mutator_idx].active
+                      settings.auto_mutators = false
+                      play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                  end
+              elseif state == "settings" then
+                  if key == "w" or key == "up" then settings_idx = (settings_idx - 2) % 6 + 1
+                  elseif key == "s" or key == "down" then settings_idx = settings_idx % 6 + 1
+                  elseif key == "a" or key == "d" or key == "return" then
+                      local dir = (key == "a") and -1 or 1
+                      if settings_idx == 1 then selected_char = (selected_char - 1 + dir) % #characters + 1
+                      elseif settings_idx == 2 then settings.bots = math.max(1, math.min(3, settings.bots + dir))
+                      elseif settings_idx == 3 then settings.music_vol = math.max(0, math.min(1, math.floor((settings.music_vol + dir * 0.1)*10 + 0.5)/10)); if current_music then current_music:setVolume(settings.music_vol) end
+                      elseif settings_idx == 4 then settings.sfx_vol = math.max(0, math.min(1, math.floor((settings.sfx_vol + dir * 0.1)*10 + 0.5)/10))
+                      elseif settings_idx == 5 then settings.auto_mutators = not settings.auto_mutators
+                      elseif settings_idx == 6 then state = "menu" end
+                      play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                  end
+              elseif state == "mods" then
+                  if key == "return" or key == "r" then
+                      mod_bridge.scan_user_mods()
+                      notify("Scanned User/ Mods: " .. #mod_bridge.loaded_mods .. " found")
+                  end
+              elseif state == "online" then
+                  if key == "a" or key == "return" then
+                      if socket_ok and socket then
+                          net.udp = socket.udp()
+                          if net.udp then
+                              net.udp:settimeout(0)
+                              local ok = net.udp:setsockname("*", net.port)
+                              net.mode = "host"
+                              net.status = ok and ("Hosting LAN/UDP on Port " .. net.port) or "Port busy, Ready"
+                              notify(net.status)
+                          end
+                      else
+                          net.status = "Socket ready (Offline fallback)"
+                      end
+                  elseif key == "d" then
+                      net.mode = "client"
+                      net.status = "Searching LAN Rooms on Port " .. net.port .. "..."
+                      notify(net.status)
+                  end
+              elseif state == "round_over" then
+                  if key == "return" or key == "space" then start_round() end
+              end
+          end
+
+          local function update_playing(dt)
+              round_timer = round_timer - dt
+
+              if is_mutator_on("swap_places") then
+                  swap_timer = swap_timer - dt
+                  if swap_timer <= 0 then
+                      swap_timer = 5.0
+                      local alive_list = {}
+                      for _, p in ipairs(players) do if p.alive then table.insert(alive_list, p) end end
+                      if #alive_list >= 2 then
+                          local p1, p2 = alive_list[1], alive_list[#alive_list]
+                          p1.x, p2.x = p2.x, p1.x
+                          p1.y, p2.y = p2.y, p1.y
+                          spawn_particles(p1.x, p1.y, {1, 0.9, 0.2}, 14)
+                          spawn_particles(p2.x, p2.y, {1, 0.9, 0.2}, 14)
+                          play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                      end
+                  end
+              end
+
+              for _, plat in ipairs(platforms) do
+                  if plat.crumble > 0 and not plat.broken then
+                      plat.crumble = plat.crumble + dt
+                      if plat.crumble >= 1.1 then
+                          plat.broken = true
+                          spawn_particles(plat.x + plat.w * 0.5, plat.y, {0.8, 0.5, 0.3}, 12)
+                      end
+                  end
+              end
+
+              local grav = is_mutator_on("low_grav") and 980 or 2150
+              local move_spd = is_mutator_on("super_speed") and 780 or 440
+              local jump_vel = is_mutator_on("low_grav") and -690 or -840
+              local max_jumps = is_mutator_on("double_jump") and 2 or 1
+
+              for _, p in ipairs(players) do
+                  if p.alive then
+                      local move_dir = 0
+                      local want_jump = false
+
+                      if not p.is_bot then
+                          local left_held = tc.l or love.keyboard.isDown("a", "left")
+                          local right_held = tc.r or love.keyboard.isDown("d", "right")
+                          if is_mutator_on("reverse_ctrl") then
+                              left_held, right_held = right_held, left_held
+                          end
+                          if left_held then move_dir = move_dir - 1 end
+                          if right_held then move_dir = move_dir + 1 end
+                          want_jump = tc.just_pressed.j
+                      else
+                          p.ai_timer = p.ai_timer - dt
+                          if p.ai_timer <= 0 then
+                              p.ai_timer = love.math.random(0.35, 1.1)
+                              p.ai_dir = (love.math.random() < 0.5) and -1 or 1
+                              if p.x < W * 0.22 then p.ai_dir = 1 end
+                              if p.x > W * 0.78 then p.ai_dir = -1 end
+                              if love.math.random() < 0.45 then want_jump = true end
+                          end
+                          move_dir = p.ai_dir
+                      end
+
+                      if move_dir ~= 0 then
+                          p.vx = p.vx + (move_dir * move_spd - p.vx) * math.min(1, dt * 16)
+                          p.facing = move_dir
+                      else
+                          p.vx = p.vx * math.pow(0.001, dt)
+                      end
+
+                      if want_jump and p.jumps_left > 0 then
+                          p.vy = jump_vel
+                          p.on_ground = false
+                          p.jumps_left = p.jumps_left - 1
+                          p.squash = 1.32
+                          spawn_particles(p.x, p.y + p.size * 0.5, p.col, 6)
+                          if not p.is_bot then play_random_sound(audio_pool.sfx, settings.sfx_vol * 0.7) end
+                      end
+
+                      p.vy = p.vy + grav * dt
+                      local prev_y = p.y
+                      p.x = p.x + p.vx * dt
+                      p.y = p.y + p.vy * dt
+                      p.squash = p.squash + (1.0 - p.squash) * math.min(1, dt * 12)
+
+                      -- Arena horizontal bounds
+                      if p.x < p.size * 0.5 then p.x = p.size * 0.5; p.vx = math.abs(p.vx) * 0.5 end
+                      if p.x > W - p.size * 0.5 then p.x = W - p.size * 0.5; p.vx = -math.abs(p.vx) * 0.5 end
+
+                      -- Platform collisions (one-way top landing like Move or Die)
+                      p.on_ground = false
+                      local half = p.size * 0.5
+                      if p.vy >= 0 then
+                          for _, plat in ipairs(platforms) do
+                              if not plat.broken then
+                                  if p.x + half * 0.75 > plat.x and p.x - half * 0.75 < plat.x + plat.w then
+                                      if prev_y + half <= plat.y + 12 and p.y + half >= plat.y then
+                                          p.y = plat.y - half
+                                          p.vy = 0
+                                          p.on_ground = true
+                                          p.jumps_left = max_jumps
+                                          if is_mutator_on("floor_lava") and plat.crumble == 0 then
+                                              plat.crumble = 0.01
+                                          end
+                                      end
+                                  end
+                              end
+                          end
+                      end
+
+                      -- MOVE OR DIE core health mechanic!
+                      local speed_mag = math.abs(p.vx) + (p.on_ground and 0 or math.abs(p.vy) * 0.4)
+                      if speed_mag > 55 then
+                          p.hp = math.min(100, p.hp + dt * 36)
+                      else
+                          p.hp = p.hp - dt * 34
+                      end
+
+                      -- Fall out of arena or HP depleted
+                      if p.y > H + 80 or p.hp <= 0 then
+                          p.alive = false
+                          spawn_particles(p.x, math.min(p.y, H - 30), p.col, 24)
+                          play_random_sound(audio_pool.sfx, settings.sfx_vol)
+                      end
+                  end
+              end
+
+              -- Player-to-Player physical shoving & Hot Potato bomb pass
+              local knock_mult = is_mutator_on("giant_players") and 1.55 or 1.0
+              for i = 1, #players do
+                  for j = i + 1, #players do
+                      local a, b = players[i], players[j]
+                      if a.alive and b.alive then
+                          local dx = b.x - a.x
+                          local dy = b.y - a.y
+                          local min_d = (a.size + b.size) * 0.48
+                          local d = math.sqrt(dx * dx + dy * dy)
+                          if d > 0 and d < min_d then
+                              local nx = dx / d
+                              local overlap = (min_d - d) * 0.5
+                              a.x = a.x - nx * overlap
+                              b.x = b.x + nx * overlap
+                              local shove = 420 * knock_mult
+                              a.vx = a.vx - nx * shove
+                              b.vx = b.vx + nx * shove
+                              if a.has_bomb then a.has_bomb = false; b.has_bomb = true
+                              elseif b.has_bomb then b.has_bomb = false; a.has_bomb = true end
+                          end
+                      end
+                  end
+              end
+
+              -- Check round end
+              local alive_count = 0
+              local last_alive = nil
+              for _, p in ipairs(players) do
+                  if p.alive then
+                      alive_count = alive_count + 1
+                      last_alive = p
+                  end
+              end
+
+              if alive_count <= 1 or round_timer <= 0 then
+                  if is_mutator_on("hot_potato") then
+                      for _, p in ipairs(players) do
+                          if p.alive and p.has_bomb then
+                              p.alive = false
+                              spawn_particles(p.x, p.y, {1, 0.3, 0.1}, 30)
+                          end
+                      end
+                  end
+                  if last_alive then
+                      winner_name = last_alive.name
+                      scores[last_alive.id] = (scores[last_alive.id] or 0) + 1
+                  else
+                      winner_name = "DRAW!"
+                  end
+                  play_random_sound(audio_pool.announcer, settings.sfx_vol)
+                  state = "round_over"
+              end
           end
 
           function love.update(dt)
-              upd_ticks = upd_ticks + 1
-              if err_txt then return end
+              W, H = love.graphics.getDimensions()
               tc.update(dt)
 
-              if boot_stage < 3 then
-                  boot_stage = boot_stage + 1
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Preparing Android Surface (" .. boot_stage .. "/3)...") end
-                  return
-              elseif boot_stage == 3 then
-                  if orig_main_attempted then return end
-                  orig_main_attempted = true
-                  boot_stage = 4
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Loading orig_main.lua...") end
+              if banner_timer > 0 then banner_timer = banner_timer - dt end
 
-                  local saved = {}
-                  for k, v in pairs(love) do
-                      if type(v) == "function" then
-                          saved[k] = v
-                          love[k] = nil
-                      end
+              -- Touch navigation for menus
+              if state ~= "playing" then
+                  if tc.just_pressed.j or tc.just_pressed.act then
+                      love.keypressed("return")
+                  elseif tc.just_pressed.esc then
+                      love.keypressed("escape")
                   end
-
-                  local ok, e = xpcall(function() require("orig_main") end, debug.traceback)
-                  if not ok then
-                      if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("orig_main err: " .. tostring(e)) end
-                  end
-
-                  local captured = {}
-                  for k, v in pairs(love) do
-                      if type(v) == "function" then
-                          captured[k] = v
-                          table.insert(game_funcs, k)
-                      end
-                  end
-                  table.sort(game_funcs)
-
-                  for k, v in pairs(saved) do
-                      love[k] = v
-                  end
-
-                  _G.__GAME_RUN = captured.run
-                  _G.__GAME_LOAD = captured.load
-                  _G.__GAME_UPDATE = captured.update
-                  _G.__GAME_DRAW = captured.draw
-                  _G.__GAME_TOUCHPRESSED = captured.touchpressed
-                  _G.__GAME_TOUCHMOVED = captured.touchmoved
-                  _G.__GAME_TOUCHRELEASED = captured.touchreleased
-                  _G.__GAME_MOUSEPRESSED = captured.mousepressed
-                  _G.__GAME_MOUSERELEASED = captured.mousereleased
-                  for k, v in pairs(captured) do
-                      if k ~= "run" and k ~= "load" and k ~= "update" and k ~= "draw" and k ~= "touchpressed" and k ~= "touchmoved" and k ~= "touchreleased" and k ~= "mousepressed" and k ~= "mousereleased" then
-                          love[k] = v
-                      end
-                  end
-
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Entering game love.load...") end
-                  _G.__MOD_IN_LOAD = true
-                  if _G.__GAME_LOAD and not load_done then
-                      load_done = true
-                      local ok2, e2 = xpcall(function() _G.__GAME_LOAD(arg or {}) end, debug.traceback)
-                      _G.__MOD_IN_LOAD = false
-                      if not ok2 then
-                          if _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("love.load err: " .. tostring(e2)) end
-                      end
-                  end
-                  _G.__MOD_IN_LOAD = false
-                  boot_stage = 5
-                  if _G.__MOD_LOG_FN then _G.__MOD_LOG_FN("Game Loop Active!") end
-                  return
               end
 
-              if _G.__GAME_UPDATE then
-                  local o, er = xpcall(function() _G.__GAME_UPDATE(dt) end, debug.traceback)
-                  if not o and _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("update err: " .. tostring(er)) end
+              for i = #particles, 1, -1 do
+                  local pt = particles[i]
+                  pt.x = pt.x + pt.vx * dt
+                  pt.y = pt.y + pt.vy * dt
+                  pt.vy = pt.vy + 700 * dt
+                  pt.life = pt.life - dt
+                  if pt.life <= 0 then table.remove(particles, i) end
               end
+
+              if state == "playing" then
+                  update_playing(dt)
+              end
+          end
+
+          local function draw_character(p)
+              if not p.alive then return end
+              love.graphics.push()
+              love.graphics.translate(p.x, p.y)
+              local sx = (2.0 - p.squash)
+              local sy = p.squash
+              love.graphics.scale(sx, sy)
+
+              local half = p.size * 0.5
+              if p.sprite then
+                  love.graphics.setColor(1, 1, 1, 1)
+                  local sw, sh = p.sprite:getDimensions()
+                  love.graphics.draw(p.sprite, -half, -half, 0, p.size / sw, p.size / sh)
+              else
+                  -- Rounded Move or Die style square character
+                  love.graphics.setColor(0, 0, 0, 0.35)
+                  love.graphics.rectangle("fill", -half + 4, -half + 6, p.size, p.size, 10, 10)
+
+                  love.graphics.setColor(p.col[1], p.col[2], p.col[3], 1)
+                  love.graphics.rectangle("fill", -half, -half, p.size, p.size, 10, 10)
+
+                  love.graphics.setLineWidth(3)
+                  love.graphics.setColor(0.08, 0.08, 0.12, 1)
+                  love.graphics.rectangle("line", -half, -half, p.size, p.size, 10, 10)
+
+                  -- Expressive eyes
+                  local eye_off_x = p.facing * 5
+                  love.graphics.setColor(p.eye[1], p.eye[2], p.eye[3], 1)
+                  love.graphics.circle("fill", -8 + eye_off_x, -4, 6.5)
+                  love.graphics.circle("fill", 8 + eye_off_x, -4, 6.5)
+
+                  love.graphics.setColor(0.05, 0.05, 0.08, 1)
+                  love.graphics.circle("fill", -7 + eye_off_x * 1.2, -4, 3)
+                  love.graphics.circle("fill", 9 + eye_off_x * 1.2, -4, 3)
+              end
+
+              if p.has_bomb then
+                  love.graphics.setColor(1, 0.25, 0.15, 1)
+                  love.graphics.circle("fill", 0, -half - 18, 10)
+                  love.graphics.setColor(1, 0.9, 0.2, 1)
+                  love.graphics.circle("fill", 4, -half - 26, 4)
+              end
+
+              love.graphics.pop()
+
+              -- Overhead Move-or-Die HP bar
+              local bw = 54
+              love.graphics.setColor(0, 0, 0, 0.65)
+              love.graphics.rectangle("fill", p.x - bw * 0.5, p.y - p.size * 0.5 - 16, bw, 8, 3, 3)
+              local hp_ratio = math.max(0, p.hp / 100)
+              love.graphics.setColor(1 - hp_ratio, hp_ratio, 0.2, 1)
+              love.graphics.rectangle("fill", p.x - bw * 0.5 + 1, p.y - p.size * 0.5 - 15, (bw - 2) * hp_ratio, 6, 2, 2)
           end
 
           function love.draw()
-              love.graphics.setCanvas()
-              love.graphics.setShader()
-              love.graphics.origin()
+              love.graphics.reset()
+              -- Vibrant Move or Die style background
+              love.graphics.clear(0.11, 0.13, 0.22, 1)
 
-              if err_txt then
-                  love.graphics.reset()
-                  love.graphics.clear(0.15, 0.25, 0.55)
-                  love.graphics.setColor(1, 1, 1)
-                  love.graphics.printf("Move or Die Error:\n\n" .. err_txt, 30, 30, love.graphics.getWidth()-60)
-                  return
+              -- Subtle animated grid
+              love.graphics.setColor(1, 1, 1, 0.04)
+              local t_now = love.timer.getTime() * 30
+              for gx = -60, W + 60, 60 do
+                  love.graphics.line(gx + (t_now % 60), 0, gx + (t_now % 60), H)
+              end
+              for gy = -60, H + 60, 60 do
+                  love.graphics.line(0, gy + (t_now % 60), W, gy + (t_now % 60))
               end
 
-              if boot_stage < 5 then
-                  frame_count = frame_count + 1
-                  love.graphics.reset()
-                  love.graphics.clear(0.08, 0.14, 0.28)
-                  love.graphics.setColor(0.2, 1.0, 0.4, 1)
-                  love.graphics.print("Move or Die Android - Live Boot Console (Frame " .. frame_count .. ")", 30, 30)
-                  love.graphics.setColor(1, 1, 0, 1)
-                  love.graphics.print("Current Step: " .. tostring(_G.__MOD_STEP) .. " | Calls: " .. tostring(_G.__MOD_COUNT), 30, 65)
-                  love.graphics.setColor(0.8, 0.9, 1, 0.9)
-                  love.graphics.print("Sample Assets Found: " .. table.concat(_G.__MOD_FOUND_FILES or {}, ", "), 30, 100)
-                  for i, line in ipairs(_G.__MOD_LOGS or {}) do
-                      love.graphics.print("[" .. i .. "] " .. line, 30, 130 + i * 24)
+              if state == "menu" then
+                  love.graphics.setColor(1, 0.28, 0.45, 1)
+                  love.graphics.printf("MOVE OR DIE", 0, H * 0.11, W, "center", 0, 1, 1)
+                  love.graphics.setColor(0.35, 0.85, 1.0, 1)
+                  love.graphics.printf("ANDROID STANDALONE EDITION", 0, H * 0.18, W, "center")
+
+                  local items = {
+                      "PLAY MATCH (1-Jump Classic + Mutators)",
+                      "MUTATORS (" .. (function() local c=0 for _,m in ipairs(mutators) do if m.active then c=c+1 end end return c end)() .. " Active)",
+                      "MODS & USER TRANSLATOR (" .. #mod_bridge.loaded_mods .. " Installed)",
+                      "ONLINE / LAN MULTIPLAYER",
+                      "SETTINGS & CHARACTER (" .. characters[selected_char].name .. ")"
+                  }
+                  for i, label in ipairs(items) do
+                      local y = H * 0.30 + (i - 1) * 58
+                      local sel = (i == menu_idx)
+                      love.graphics.setColor(sel and 0.22 or 0.14, sel and 0.78 or 0.18, sel and 0.48 or 0.30, 0.92)
+                      love.graphics.rectangle("fill", W * 0.24, y, W * 0.52, 46, 10, 10)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf((sel and "> " or "  ") .. label, W * 0.24, y + 14, W * 0.52, "center")
                   end
-                  tc.draw()
-                  return
+                  love.graphics.setColor(0.8, 0.85, 0.95, 0.8)
+                  love.graphics.printf("Use Up/Down + Green/Check Button to Select", 0, H * 0.82, W, "center")
+
+              elseif state == "mutators" then
+                  love.graphics.setColor(1, 0.82, 0.2, 1)
+                  love.graphics.printf("MUTATORS (Default = Single Jump | Toggle Any Mutator)", 0, 36, W, "center")
+                  for i, m in ipairs(mutators) do
+                      local y = 85 + (i - 1) * 54
+                      local sel = (i == mutator_idx)
+                      love.graphics.setColor(sel and 0.22 or 0.14, sel and 0.32 or 0.18, sel and 0.52 or 0.28, 0.95)
+                      love.graphics.rectangle("fill", W * 0.16, y, W * 0.68, 44, 8, 8)
+                      love.graphics.setColor(m.active and 0.25 or 0.95, m.active and 0.95 or 0.35, 0.35, 1)
+                      love.graphics.print(m.active and "[ON]" or "[OFF]", W * 0.18, y + 13)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.print(m.name .. " - " .. m.desc, W * 0.26, y + 13)
+                  end
+
+              elseif state == "settings" then
+                  love.graphics.setColor(0.35, 0.85, 1.0, 1)
+                  love.graphics.printf("GAME SETTINGS & CHARACTER", 0, 45, W, "center")
+                  local opts = {
+                      "Character: < " .. characters[selected_char].name .. " >",
+                      "AI Bots Count: < " .. settings.bots .. " >",
+                      "Music Volume: < " .. math.floor(settings.music_vol * 100) .. "% >",
+                      "SFX & Announcer Volume: < " .. math.floor(settings.sfx_vol * 100) .. "% >",
+                      "Auto-Rotate Mutators Each Round: < " .. (settings.auto_mutators and "ON" or "OFF") .. " >",
+                      "Back to Main Menu"
+                  }
+                  for i, txt in ipairs(opts) do
+                      local y = 115 + (i - 1) * 60
+                      local sel = (i == settings_idx)
+                      love.graphics.setColor(sel and 0.25 or 0.15, sel and 0.65 or 0.20, sel and 0.95 or 0.32, 0.95)
+                      love.graphics.rectangle("fill", W * 0.22, y, W * 0.56, 46, 10, 10)
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf(txt, W * 0.22, y + 14, W * 0.56, "center")
+                  end
+
+              elseif state == "mods" then
+                  love.graphics.setColor(0.3, 0.95, 0.55, 1)
+                  love.graphics.printf("USER MODS & STEAM WORKSHOP TRANSLATOR", 0, 40, W, "center")
+                  love.graphics.setColor(0.85, 0.9, 1.0, 0.9)
+                  love.graphics.printf("Drop Character/Mutator folders or .zip into Android/data/.../files/User/", 0, 75, W, "center")
+                  if #mod_bridge.loaded_mods == 0 then
+                      love.graphics.printf("No external mods in User/ yet. Press Check/Enter to re-scan.", 0, H * 0.45, W, "center")
+                  else
+                      for i, md in ipairs(mod_bridge.loaded_mods) do
+                          if i <= 8 then
+                              love.graphics.printf(string.format("[%s] %s (%s)", md.kind, md.name, md.path), W * 0.15, 120 + i * 42, W * 0.70, "left")
+                          end
+                      end
+                  end
+
+              elseif state == "online" then
+                  love.graphics.setColor(0.35, 0.85, 1.0, 1)
+                  love.graphics.printf("ONLINE & LAN MULTIPLAYER", 0, 50, W, "center")
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf("Status: " .. net.status, 0, 120, W, "center")
+                  love.graphics.printf("Press LEFT / Check to Host Room (UDP 27015) | Press RIGHT to Join LAN", 0, 180, W, "center")
+
+              elseif state == "playing" or state == "round_over" then
+                  -- Draw Platforms
+                  for _, plat in ipairs(platforms) do
+                      if not plat.broken then
+                          local shake = (plat.crumble > 0) and math.sin(plat.crumble * 45) * 4 or 0
+                          love.graphics.setColor(0.24, 0.28, 0.44, 1)
+                          love.graphics.rectangle("fill", plat.x + shake, plat.y, plat.w, plat.h, 8, 8)
+                          love.graphics.setColor(0.45, 0.82, 1.0, 1)
+                          love.graphics.rectangle("fill", plat.x + shake, plat.y, plat.w, 6, 4, 4)
+                      end
+                  end
+
+                  -- Draw Players
+                  for _, p in ipairs(players) do
+                      draw_character(p)
+                  end
+
+                  -- Draw Particles
+                  for _, pt in ipairs(particles) do
+                      love.graphics.setColor(pt.col[1], pt.col[2], pt.col[3], pt.life / pt.max_life)
+                      love.graphics.circle("fill", pt.x, pt.y, pt.r)
+                  end
+
+                  -- Top HUD
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf(string.format("TIME: %.1f", math.max(0, round_timer)), 0, 18, W, "center")
+                  for i, p in ipairs(players) do
+                      love.graphics.setColor(p.col[1], p.col[2], p.col[3], 1)
+                      love.graphics.print(string.format("%s: %d pts", p.name, scores[p.id] or 0), 24 + (i - 1) * 175, 18)
+                  end
+
+                  if state == "round_over" then
+                      love.graphics.setColor(0, 0, 0, 0.65)
+                      love.graphics.rectangle("fill", W * 0.22, H * 0.30, W * 0.56, H * 0.34, 16, 16)
+                      love.graphics.setColor(1, 0.85, 0.2, 1)
+                      love.graphics.printf("WINNER: " .. winner_name, W * 0.22, H * 0.36, W * 0.56, "center")
+                      love.graphics.setColor(1, 1, 1, 1)
+                      love.graphics.printf("Press Jump / Check for Next Round!", W * 0.22, H * 0.48, W * 0.56, "center")
+                  end
               end
 
-              if _G.__GAME_DRAW then
-                  local o, er = xpcall(function() _G.__GAME_DRAW() end, debug.traceback)
-                  if not o and _G.__MOD_WARN_FN then _G.__MOD_WARN_FN("draw err: " .. tostring(er)) end
+              if banner_timer > 0 then
+                  love.graphics.setColor(0.1, 0.85, 0.45, 0.92)
+                  love.graphics.rectangle("fill", W * 0.25, 52, W * 0.50, 34, 8, 8)
+                  love.graphics.setColor(1, 1, 1, 1)
+                  love.graphics.printf(status_banner, W * 0.25, 60, W * 0.50, "center")
               end
-              _G.__FORCE_OVERLAY()
+
+              if settings.show_fps then
+                  love.graphics.setColor(0.4, 1.0, 0.6, 0.8)
+                  love.graphics.print("FPS: " .. love.timer.getFPS(), 16, H - 28)
+              end
+
+              tc.draw()
           end
           EOF
-
-          cat << 'EOF' > dry_run_full.lua
-          package.path = "game_bundle/?.lua;game_bundle/?/init.lua;" .. package.path
-          local dummy_mt
-          dummy_mt = {
-              __index = function(_, k)
-                  if k == "getOS" then return function() return "Windows" end end
-                  if k == "getWidth" then return function() return 1920 end end
-                  if k == "getHeight" then return function() return 1080 end end
-                  if k == "getDimensions" then return function() return 1920, 1080 end end
-                  if k == "isCreated" or k == "isActive" or k == "exists" then return function() return true end end
-                  if k == "isPlaying" then return function() return false end end
-                  if k == "getDirectoryItems" then return function() return {} end end
-                  if k == "getInfo" then return function() return {type="file", size=100} end end
-                  if k == "read" then return function() return "" end end
-                  if k == "getTime" or k == "getMicroTime" or k == "getFPS" then return function() return 60 end end
-                  return setmetatable({}, dummy_mt)
-              end,
-              __call = function(_, ...) return setmetatable({}, dummy_mt) end
-          }
-          _G.love = setmetatable({}, dummy_mt)
-          require("main")
-          for i = 1, 5 do
-              if type(_G.love.update) == "function" then _G.love.update(0.016) end
-              if type(_G.love.draw) == "function" then _G.love.draw() end
-          end
-          local gs = package.loaded["Engine/GameSetup"]
-          local gs_keys = {}
-          if type(gs) == "table" then
-              for k, v in pairs(gs) do table.insert(gs_keys, tostring(k) .. ":" .. type(v)) end
-              table.sort(gs_keys)
-          end
-          local stats = io.open("conv_stats.txt"):read("*a")
-          local ast_tb = io.open("ast_tb.txt"):read("*a")
-          print("================ SHORT SUMMARY (SCREENSHOT THIS) ================")
-          print("1. CONVERT : " .. stats)
-          print("2. COUNTS  : Exec=" .. tostring(_G.__MOD_EXEC_CNT) .. " | Draws=" .. tostring(_G.__MOD_DRAW_CALLS))
-          print("3. GS_OBJ  : type=" .. type(gs) .. " | keys=[" .. table.concat(gs_keys, ",") .. "]")
-          print("4. WARNS   : " .. tostring(_G.__MOD_WARN))
-          print("================ FULL AST DECOMPILER TRACEBACK ================")
-          print(ast_tb)
-          print("=================================================================")
-          EOF
-          LUA_PATH="./luajit_src/src/?.lua;;" ./luajit64 dry_run_full.lua || true
-
+      - name: Package Standalone APK Without LÖVE Duck Icon
+        env:
+          GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
+        run: |
           find love-android -path "*mipmap-anydpi*" -delete || true
           python3 -c '
           import glob, os
-          from PIL import Image
+          from PIL import Image, ImageDraw
           imgs = glob.glob("download/*.jpeg") + glob.glob("download/*.jpg") + glob.glob("download/*.png")
           if not imgs:
               imgs = sorted(glob.glob("game_bundle/**/*.png", recursive=True) + glob.glob("game_bundle/**/*.jpg", recursive=True), key=os.path.getsize, reverse=True)
-          Image.open(imgs[0]).convert("RGBA").resize((512,512)).save("clean_icon.png","PNG")
+          if imgs:
+              Image.open(imgs[0]).convert("RGBA").resize((512,512)).save("clean_icon.png","PNG")
+          else:
+              im = Image.new("RGBA", (512, 512), (28, 33, 56, 255))
+              d = ImageDraw.Draw(im)
+              d.rounded_rectangle([56, 56, 456, 456], radius=72, fill=(56, 184, 255, 255))
+              d.ellipse([140, 170, 220, 250], fill=(255, 255, 255, 255))
+              d.ellipse([292, 170, 372, 250], fill=(255, 255, 255, 255))
+              im.save("clean_icon.png", "PNG")
           '
           find love-android -name "ic_launcher*.png" -exec cp clean_icon.png {} \;
           find love-android -name "love.png" -exec cp clean_icon.png {} \;
           mkdir -p love-android/app/src/main/assets && cp -r game_bundle/* love-android/app/src/main/assets/
-          rm -rf game_bundle download dec_py luajit_src luajit32 luajit64 patch_dec.py convert_bc.py dry_run_full.lua conv_stats.txt ast_tb.txt
-      - name: Build Fast-Loading Universal APK (Unlimited FPS)
-        env:
-          GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
-        run: |
+          rm -rf game_bundle download
+
           cd love-android && echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           python3 -c '
           import glob, re
