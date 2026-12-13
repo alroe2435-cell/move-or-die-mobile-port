@@ -35,12 +35,12 @@ jobs:
           unzip -q templates.tpz -d templates_tmp
           mv templates_tmp/templates/* "$TDIR/"
           rm -rf godot.zip templates.tpz godot_bin templates_tmp
-      - name: Extract Assets & Build Manifest
+      - name: Extract ALL Characters, Menu UI Sprites, Full Maps & Audio
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
         run: |
-          mkdir -p project/media/audio project/media/bodies project/media/faces project/media/maps project/media/ui project/media/props project/media/fonts project/scripts download raw_assets
+          mkdir -p project/media/audio project/media/bodies project/media/faces project/media/maps project/media/tiles project/media/ui project/media/props project/media/fonts project/scripts download raw_assets
           gh release download Fun -R "$REPO_NAME" -D download || true
           [ -f download/assets.zip ] && unzip -qn download/assets.zip -d raw_assets || true
 
@@ -50,37 +50,57 @@ jobs:
 
           manifest = {
               "logo": "", "menu_bg": "", "online_tex": "", "ready_tex": "",
-              "btn_tex": "", "panel_tex": "", "explosion_tex": "", "bomb_tex": "", "crown_tex": "",
+              "btn_tex": "", "panel_tex": "", "store_tex": "",
+              "explosion_tex": "", "bomb_tex": "", "crown_tex": "",
               "bodies": [], "faces": {"idle": [], "happy": [], "scared": [], "dead": []},
-              "maps": [], "announcer_packs": {}, "music": [], "sfx": [], "fonts": []
+              "maps": [], "tiles": [], "ui_icons": [],
+              "announcer_packs": {}, "music": [], "sfx": [], "fonts": []
           }
 
           def clean_label(name):
               b = os.path.splitext(os.path.basename(name))[0]
-              b = re.sub(r"^(char|character|skin|player|avatar|body|face|eyes|mouth|map|level|arena|stage|bg|mode)[_\-\s]*", "", b, flags=re.I)
+              b = re.sub(r"^(char|character|skin|player|avatar|body|face|eyes|mouth|map|level|arena|stage|bg|mode|tile)[_\-\s]*", "", b, flags=re.I)
               b = re.sub(r"[_\-\s]*(idle|walk|run|jump|happy|scared|dead|sheet|sprite|preview|icon|full|body|1|01)$", "", b, flags=re.I)
               return b.replace("_", " ").replace("-", " ").strip().title() or "Fighter"
 
-          def slice_frame(im):
+          def extract_single_clean_sprite(im):
               im = im.convert("RGBA")
               w, h = im.size
-              if w < 12 or h < 12:
+              if w < 16 or h < 16:
                   return None
-              cw, ch = w, h
-              if w >= h * 1.75:
-                  cw = max(12, w // max(2, round(w / float(h))))
-              elif w >= 256 and h >= 256 and abs(w - h) <= 24:
-                  cw, ch = w // 2, h // 2
-              fr = im.crop((0, 0, min(w, cw), min(h, ch)))
-              bb = fr.getbbox() or im.getbbox()
-              if not bb:
-                  return None
-              fr = (fr if fr.getbbox() else im).crop(bb)
-              return fr if (fr.width >= 10 and fr.height >= 10) else None
+              cols, rows = 1, 1
+              if w >= h * 1.6:
+                  cols = max(2, round(w / float(h)))
+              elif h >= w * 1.6:
+                  rows = max(2, round(h / float(w)))
+              elif w >= 256 and h >= 256 and abs(w - h) <= 32:
+                  alpha = im.split()[3]
+                  if alpha.crop((w // 2 - 2, 0, w // 2 + 2, h)).getbbox() is None and alpha.crop((0, h // 2 - 2, w, h // 2 + 2)).getbbox() is None:
+                      cols, rows = 2, 2
+                  elif w >= 384:
+                      cols, rows = 4, 4
+              cw = max(16, w // cols)
+              ch = max(16, h // rows)
+              for r in range(rows):
+                  for c in range(cols):
+                      cell = im.crop((c * cw, r * ch, min(w, (c + 1) * cw), min(h, (r + 1) * ch)))
+                      bb = cell.getbbox()
+                      if bb:
+                          cr = cell.crop(bb)
+                          if cr.width >= 16 and cr.height >= 16:
+                              return cr
+              return None
 
-          b_i = f_i = m_i = 0
+          def has_embedded_eyes(im):
+              w, h = im.size
+              upper = im.crop((0, 0, w, max(1, int(h * 0.65)))).convert("RGBA")
+              white_px = sum(1 for px in upper.getdata() if px[3] > 200 and px[0] > 235 and px[1] > 235 and px[2] > 235)
+              return white_px >= 12
+
+          b_i = f_i = m_i = t_i = u_i = 0
           best_logo = best_bg = 0
-          prio_keys = ("vamp", "dracula", "chicken", "hen", "rooster", "frank", "cynic", "blonde", "pilot", "cupcake", "skull", "brain", "zombi", "joe", "kiki", "ninja", "robot", "alien", "cat", "dog", "shark", "dino")
+          bad_words = ("gibs", "gib", "splat", "splatter", "particle", "debris", "blood", "dust", "smoke", "trail", "mask", "shadow", "lut", "noise", "font", "cursor")
+          prio_keys = ("blue", "green", "yellow", "pink", "vamp", "dracula", "chicken", "hen", "rooster", "frank", "cynic", "blonde", "pilot", "cupcake", "skull", "brain", "zombi", "joe", "kiki", "ninja", "robot", "alien")
 
           for root, _, files in sorted(os.walk("raw_assets")):
               for f in sorted(files):
@@ -123,65 +143,99 @@ jobs:
                           im = Image.open(src).convert("RGBA")
                           w, h = im.size
                           area = w * h
-                          if any(k in low for k in ("mask", "shadow", "lut", "noise")):
-                              continue
-                          if any(k in low for k in ("explod", "explosion", "blast", "boom", "nuke", "shockwave")):
-                              fr = slice_frame(im)
+
+                          if any(k in low for k in ("explod", "explosion", "blast", "boom", "nuke")):
+                              fr = extract_single_clean_sprite(im)
                               if fr and (not manifest["explosion_tex"] or area > 4000):
                                   fr.save("project/media/props/explosion.png", "PNG")
                                   manifest["explosion_tex"] = "res://media/props/explosion.png"
-                          elif "bomb" in low and not any(k in low for k in ("bg", "map", "mode", "level")):
-                              fr = slice_frame(im)
+                              continue
+                          if "bomb" in low and not any(k in low for k in ("bg", "map", "mode", "level")):
+                              fr = extract_single_clean_sprite(im)
                               if fr and not manifest["bomb_tex"]:
                                   fr.save("project/media/props/bomb.png", "PNG")
                                   manifest["bomb_tex"] = "res://media/props/bomb.png"
-                          elif ("crown" in low or "hat" in low) and not any(k in low for k in ("bg", "map", "mode", "level")):
-                              fr = slice_frame(im)
+                              continue
+                          if ("crown" in low or "hat" in low) and not any(k in low for k in ("bg", "map", "mode", "level")):
+                              fr = extract_single_clean_sprite(im)
                               if fr and not manifest["crown_tex"]:
                                   fr.save("project/media/props/crown.png", "PNG")
                                   manifest["crown_tex"] = "res://media/props/crown.png"
-                          elif any(k in low for k in ("logo", "title", "moveordie")) and w >= 160 and w > h * 1.15 and area > best_logo:
+                              continue
+                          if any(k in low for k in ("logo", "title", "moveordie")) and w >= 160 and w > h * 1.15 and area > best_logo:
                               best_logo = area
                               im.save("project/media/ui/game_logo.png", "PNG")
                               manifest["logo"] = "res://media/ui/game_logo.png"
-                          elif any(k in low for k in ("face", "eye", "eyes", "mouth", "expr", "emote", "blink", "wink")):
-                              fr = slice_frame(im)
-                              if fr and f_i < 48:
-                                  fn = f"face_{f_i:02d}.png"
-                                  fr.save(os.path.join("project/media/faces", fn), "PNG")
-                                  rp = "res://media/faces/" + fn
-                                  grp = "dead" if any(k in low for k in ("dead", "die", "hurt", "pain", "ko", "sad")) else ("scared" if any(k in low for k in ("scare", "panic", "shock", "fear", "sweat")) else ("happy" if any(k in low for k in ("happy", "win", "joy", "smile")) else "idle"))
-                                  manifest["faces"][grp].append(rp)
-                                  f_i += 1
-                          elif any(k in low for k in ("char", "skin", "avatar", "player", "fighter") + prio_keys) and not any(k in low for k in ("ui", "hud", "menu", "bg", "background", "map", "level", "stage", "button", "banner")):
-                              fr = slice_frame(im)
-                              if fr and b_i < 60:
-                                  fn = f"body_{b_i:02d}.png"
-                                  fr.save(os.path.join("project/media/bodies", fn), "PNG")
-                                  manifest["bodies"].append({"name": clean_label(f), "path": "res://media/bodies/" + fn, "prio": 0 if any(pk in low for pk in prio_keys) else 1})
-                                  b_i += 1
-                          elif any(k in low for k in ("map", "level", "arena", "stage", "world", "tile", "platform", "bg", "background", "mode")) and w >= 320 and h >= 180:
+                              continue
+
+                          # Platform & Ground Tiles
+                          if any(k in low for k in ("tile", "block", "brick", "ground", "floor", "plat", "wall", "crate")) and 24 <= w <= 512 and 24 <= h <= 512:
+                              fn = f"tile_{t_i:03d}.png"
+                              im.save(os.path.join("project/media/tiles", fn), "PNG")
+                              manifest["tiles"].append({"name": clean_label(f), "path": "res://media/tiles/" + fn})
+                              t_i += 1
+                              continue
+
+                          # Full-size Stage / Map Backgrounds
+                          if any(k in low for k in ("map", "level", "arena", "stage", "world", "bg", "background", "mode")) and w >= 720 and h >= 400 and "small" not in low and "thumb" not in low and "icon" not in low:
                               fn = f"map_{m_i:03d}.png"
                               im.save(os.path.join("project/media/maps", fn), "PNG")
                               rp = "res://media/maps/" + fn
                               if "menu" in low and area > best_bg:
                                   best_bg = area
                                   manifest["menu_bg"] = rp
-                              elif m_i < 120:
+                              else:
                                   manifest["maps"].append({"name": clean_label(f), "path": rp})
                                   m_i += 1
-                          elif "online" in low and not manifest["online_tex"] and w >= 48:
-                              im.save("project/media/ui/online_sprite.png", "PNG")
-                              manifest["online_tex"] = "res://media/ui/online_sprite.png"
-                          elif "ready" in low and not manifest["ready_tex"] and w >= 48:
-                              im.save("project/media/ui/ready_sprite.png", "PNG")
-                              manifest["ready_tex"] = "res://media/ui/ready_sprite.png"
-                          elif any(k in low for k in ("button", "btn", "bar", "banner")) and w >= 64 and h >= 20 and w > h * 1.4 and not manifest["btn_tex"]:
-                              im.save("project/media/ui/btn_sprite.png", "PNG")
-                              manifest["btn_tex"] = "res://media/ui/btn_sprite.png"
-                          elif any(k in low for k in ("panel", "box", "frame", "card", "window", "lobby")) and w >= 48 and h >= 48 and not manifest["panel_tex"]:
-                              im.save("project/media/ui/panel_sprite.png", "PNG")
-                              manifest["panel_tex"] = "res://media/ui/panel_sprite.png"
+                              continue
+
+                          # Menu / Lobby / Online / Store / Button / Panel UI Sprites
+                          if any(k in low for k in ("ui/", "menu/", "hud/", "lobby/", "store/", "button", "btn", "panel", "banner", "ready", "online")):
+                              fn = f"ui_{u_i:03d}.png"
+                              im.save(os.path.join("project/media/ui", fn), "PNG")
+                              rp = "res://media/ui/" + fn
+                              if "online" in low and not manifest["online_tex"]:
+                                  manifest["online_tex"] = rp
+                              elif "ready" in low and not manifest["ready_tex"]:
+                                  manifest["ready_tex"] = rp
+                              elif "store" in low and not manifest["store_tex"]:
+                                  manifest["store_tex"] = rp
+                              elif any(k in low for k in ("button", "btn", "bar", "banner")) and w > h * 1.4 and not manifest["btn_tex"]:
+                                  manifest["btn_tex"] = rp
+                              elif any(k in low for k in ("panel", "box", "frame", "card", "window")) and w >= 48 and h >= 48 and not manifest["panel_tex"]:
+                                  manifest["panel_tex"] = rp
+                              manifest["ui_icons"].append({"name": clean_label(f), "path": rp})
+                              u_i += 1
+                              continue
+
+                          if any(bw in low for bw in bad_words):
+                              continue
+
+                          # Face Expressions
+                          if any(k in low for k in ("face", "eye", "eyes", "mouth", "expr", "emote", "blink", "wink")):
+                              fr = extract_single_clean_sprite(im)
+                              if fr:
+                                  fn = f"face_{f_i:03d}.png"
+                                  fr.save(os.path.join("project/media/faces", fn), "PNG")
+                                  rp = "res://media/faces/" + fn
+                                  grp = "dead" if any(k in low for k in ("dead", "die", "hurt", "pain", "ko", "sad")) else ("scared" if any(k in low for k in ("scare", "panic", "shock", "fear", "sweat")) else ("happy" if any(k in low for k in ("happy", "win", "joy", "smile")) else "idle"))
+                                  manifest["faces"][grp].append(rp)
+                                  f_i += 1
+                              continue
+
+                          # ALL Character Bodies (No artificial cap!)
+                          if any(k in low for k in ("char", "skin", "avatar", "player", "fighter") + prio_keys):
+                              fr = extract_single_clean_sprite(im)
+                              if fr:
+                                  fn = f"body_{b_i:03d}.png"
+                                  fr.save(os.path.join("project/media/bodies", fn), "PNG")
+                                  manifest["bodies"].append({
+                                      "name": clean_label(f),
+                                      "path": "res://media/bodies/" + fn,
+                                      "has_eyes": has_embedded_eyes(fr),
+                                      "prio": 0 if any(pk in low for pk in prio_keys) else 1
+                                  })
+                                  b_i += 1
                       except Exception:
                           pass
 
@@ -191,7 +245,7 @@ jobs:
           if not manifest["announcer_packs"]:
               manifest["announcer_packs"]["Default"] = manifest["sfx"][:12]
           json.dump(manifest, open("project/media/manifest.json", "w", encoding="utf-8"), indent=2)
-          print(f"VERIFIED ASSETS -> Bodies: {len(manifest['bodies'])}, Faces: {f_i}, Maps: {len(manifest['maps'])}, Announcers: {list(manifest['announcer_packs'].keys())}, Audio: {len(manifest['music'])+len(manifest['sfx'])}")
+          print(f"ALL ASSETS -> Bodies: {len(manifest['bodies'])}, UI: {u_i}, Maps: {len(manifest['maps'])}, Tiles: {len(manifest['tiles'])}, Announcers: {list(manifest['announcer_packs'].keys())}")
           EOF
           python3 organize_assets.py
 
@@ -201,11 +255,6 @@ jobs:
           imgs = glob.glob("download/*.jpeg") + glob.glob("download/*.jpg") + glob.glob("download/*.png")
           if imgs:
               Image.open(imgs[0]).convert("RGBA").resize((512, 512)).save("project/icon.png", "PNG")
-          elif os.path.exists("project/media/bodies/body_00.png"):
-              bg = Image.new("RGBA", (512, 512), (24, 30, 54, 255))
-              sp = Image.open("project/media/bodies/body_00.png").convert("RGBA").resize((360, 360))
-              bg.paste(sp, (76, 76), sp)
-              bg.save("project/icon.png", "PNG")
           else:
               im = Image.new("RGBA", (512, 512), (24, 30, 54, 255))
               ImageDraw.Draw(im).rounded_rectangle([48, 48, 464, 464], radius=84, fill=(46, 184, 255, 255), outline=(255, 255, 255, 255), width=12)
@@ -250,7 +299,7 @@ jobs:
 
           var W: float = 1280.0
           var H: float = 720.0
-          var state: String = "menu" # menu, lobby, store, boxes, stats, friends, mods, online, settings, playing, podium
+          var state: String = "menu" # menu, lobby, wheel, store, boxes, stats, friends, mods, online, settings, playing, podium
           var is_online_mode: bool = false
           var menu_idx: int = 0
           var store_page: int = 0
@@ -266,9 +315,6 @@ jobs:
           var stats_losses: int = 0
           var stats_matches: int = 0
           var stats_kills: int = 0
-          var piggy_coins: int = 100
-          var piggy_goal: int = 300
-          var piggy_level: int = 1
           var goal_points: int = 50
           var selected_char: int = 0
 
@@ -292,45 +338,49 @@ jobs:
           var voice_sample_idx: int = 0
           var screen_shake: float = 0.0
 
-          # Complete Roster of GameModes (Each mapped to its matching stage background!)
+          # Complete GameModes + Real Maps + Tile Textures
           var game_modes: Array = [
-          	{"id": "explosion", "name": "EXPLOSION", "key": "explod", "desc": "Dodge expanding blast zones!"},
-          	{"id": "falling_blocks", "name": "FALLING BLOCKS", "key": "fall", "desc": "Platforms crumble beneath you!"},
-          	{"id": "fizzle_floor", "name": "FIZZLE FLOOR", "key": "fizzle", "desc": "Tiles fizzle away on contact!"},
-          	{"id": "hat_chase", "name": "HAT CHASE", "key": "hat", "desc": "Hold the Golden Crown to score!"},
-          	{"id": "bomb_tag", "name": "BOMB TAG", "key": "bomb", "desc": "Pass the ticking bomb!"},
-          	{"id": "ghost_scare", "name": "GHOST SCARE", "key": "ghost", "desc": "Darkness! Keep moving!"},
-          	{"id": "spike_ball", "name": "SPIKE BALL", "key": "spike", "desc": "Dodge the bouncing spike ball!"},
-          	{"id": "sugar_rush", "name": "SUGAR RUSH", "key": "sugar", "desc": "Hyper speed & giant jumps!"},
-          	{"id": "chain_reaction", "name": "CHAIN REACTION", "key": "chain", "desc": "Blasts trigger chain explosions!"},
-          	{"id": "color_craze", "name": "COLOR CRAZE", "key": "color", "desc": "Paint platforms by running!"},
-          	{"id": "speed_run", "name": "SPEED RUN", "key": "speed", "desc": "Reach the top goal beacon!"},
-          	{"id": "loot_grab", "name": "LOOT GRAB", "key": "loot", "desc": "Collect falling gold coins!"}
+          	{"id": "explosion", "name": "EXPLOSION", "key": "explod"},
+          	{"id": "falling_blocks", "name": "FALLING BLOCKS", "key": "fall"},
+          	{"id": "fizzle_floor", "name": "FIZZLE FLOOR", "key": "fizzle"},
+          	{"id": "hat_chase", "name": "HAT CHASE", "key": "hat"},
+          	{"id": "bomb_tag", "name": "BOMB TAG", "key": "bomb"},
+          	{"id": "ghost_scare", "name": "GHOST SCARE", "key": "ghost"},
+          	{"id": "spike_ball", "name": "SPIKE BALL", "key": "spike"},
+          	{"id": "sugar_rush", "name": "SUGAR RUSH", "key": "sugar"},
+          	{"id": "chain_reaction", "name": "CHAIN REACTION", "key": "chain"},
+          	{"id": "color_craze", "name": "COLOR CRAZE", "key": "color"},
+          	{"id": "speed_run", "name": "SPEED RUN", "key": "speed"},
+          	{"id": "loot_grab", "name": "LOOT GRAB", "key": "loot"}
           ]
           var current_mode: Dictionary = game_modes[0]
-          var active_mutator_names: Array = []
           var round_history: Array = []
           var real_maps: Array = []
+          var tile_textures: Array = []
           var current_map_tex: Texture2D = null
+          var current_tile_tex: Texture2D = null
           var current_map_name: String = "Arena"
 
-          # Random Mutators Pool (Always rolled randomly each round, never static!)
+          # Animated Mutator Roulette Wheel
           var mutators: Array = [
-          	{"id": "double_jump", "name": "Double Jump", "active": false},
-          	{"id": "low_grav", "name": "Moon Gravity", "active": false},
-          	{"id": "super_speed", "name": "Turbo Speed", "active": false},
-          	{"id": "hot_potato", "name": "Explosive Tag", "active": false},
-          	{"id": "floor_lava", "name": "Crumbling Floor", "active": false},
-          	{"id": "swap_places", "name": "Position Swap", "active": false},
-          	{"id": "giant_players", "name": "Giant Mode", "active": false},
-          	{"id": "reverse_ctrl", "name": "Inverted Controls", "active": false},
-          	{"id": "bouncy_walls", "name": "Super Bounce", "active": false},
-          	{"id": "vampire_drain", "name": "Health Drain 2x", "active": false}
+          	{"id": "double_jump", "name": "Double Jump", "col": Color(0.20, 0.78, 1.0), "active": false},
+          	{"id": "low_grav", "name": "Moon Gravity", "col": Color(0.65, 0.45, 0.98), "active": false},
+          	{"id": "super_speed", "name": "Turbo Speed", "col": Color(1.0, 0.65, 0.15), "active": false},
+          	{"id": "hot_potato", "name": "Explosive Tag", "col": Color(0.95, 0.25, 0.25), "active": false},
+          	{"id": "floor_lava", "name": "Crumbling Floor", "col": Color(0.95, 0.45, 0.20), "active": false},
+          	{"id": "swap_places", "name": "Position Swap", "col": Color(0.25, 0.88, 0.45), "active": false},
+          	{"id": "giant_players", "name": "Giant Mode", "col": Color(0.95, 0.35, 0.75), "active": false},
+          	{"id": "reverse_ctrl", "name": "Inverted Controls", "col": Color(0.95, 0.85, 0.20), "active": false}
           ]
+          var wheel_angle: float = 0.0
+          var wheel_vel: float = 0.0
+          var wheel_last_tick: int = -1
+          var wheel_done_timer: float = 0.0
+          var wheel_picked_name: String = ""
 
           var characters: Array = []
           var face_textures: Dictionary = {"idle": [], "happy": [], "scared": [], "dead": []}
-          var slot_colors: Array = [Color(0.18, 0.78, 1.0), Color(1.0, 0.82, 0.15), Color(0.92, 0.24, 0.88), Color(0.32, 0.92, 0.38)]
+          var slot_colors: Array = [Color(0.18, 0.78, 1.0), Color(0.28, 0.92, 0.42), Color(1.0, 0.82, 0.15), Color(0.96, 0.32, 0.78)]
           var lobby_slots: Array = [
           	{"name": "Player 1", "is_bot": false, "char_idx": 0, "ready": true, "score": 0, "anim_score": 0.0},
           	{"name": "A.I. BOT", "is_bot": true, "char_idx": 1, "ready": true, "score": 0, "anim_score": 0.0},
@@ -373,13 +423,14 @@ jobs:
           var net_status: String = "Ready (Host or Join LAN)"
           var udp_peer: PacketPeerUDP = PacketPeerUDP.new()
 
-          # Media Streams & Textures
+          # Media Streams & Menu/UI Textures
           var music_files: Array = []
           var sfx_files: Array = []
           var logo_tex: Texture2D = null
           var menu_bg_tex: Texture2D = null
           var online_tex: Texture2D = null
           var ready_tex: Texture2D = null
+          var store_tex: Texture2D = null
           var btn_tex: Texture2D = null
           var panel_tex: Texture2D = null
           var explosion_tex: Texture2D = null
@@ -417,7 +468,16 @@ jobs:
           	return res if (res is Texture2D) else null
 
           func _load_manifest_and_media() -> void:
-          	var palette := [Color(0.22, 0.72, 0.85), Color(0.98, 0.78, 0.18), Color(0.92, 0.25, 0.88), Color(0.35, 0.88, 0.35), Color(1.0, 0.38, 0.65), Color(0.92, 0.92, 0.95)]
+          	var classic_roster := [
+          		{"name": "Blue Joe", "body": Color(0.18, 0.78, 1.0), "price": 0, "unlocked": true, "tex": null, "has_eyes": false},
+          		{"name": "Green Joe", "body": Color(0.28, 0.92, 0.42), "price": 0, "unlocked": true, "tex": null, "has_eyes": false},
+          		{"name": "Yellow Joe", "body": Color(1.0, 0.82, 0.15), "price": 0, "unlocked": true, "tex": null, "has_eyes": false},
+          		{"name": "Pink Joe", "body": Color(0.96, 0.32, 0.78), "price": 0, "unlocked": true, "tex": null, "has_eyes": false}
+          	]
+          	for cr in classic_roster:
+          		characters.append(cr)
+
+          	var palette := [Color(0.22, 0.72, 0.85), Color(0.98, 0.78, 0.18), Color(0.92, 0.25, 0.88), Color(0.35, 0.88, 0.35), Color(1.0, 0.38, 0.65)]
           	if FileAccess.file_exists("res://media/manifest.json"):
           		var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://media/manifest.json"))
           		if parsed is Dictionary:
@@ -442,6 +502,7 @@ jobs:
           			menu_bg_tex = _try_load_tex(str(data.get("menu_bg", "")))
           			online_tex = _try_load_tex(str(data.get("online_tex", "")))
           			ready_tex = _try_load_tex(str(data.get("ready_tex", "")))
+          			store_tex = _try_load_tex(str(data.get("store_tex", "")))
           			btn_tex = _try_load_tex(str(data.get("btn_tex", "")))
           			panel_tex = _try_load_tex(str(data.get("panel_tex", "")))
           			explosion_tex = _try_load_tex(str(data.get("explosion_tex", "")))
@@ -459,16 +520,24 @@ jobs:
           					var mt = _try_load_tex(str(mi.get("path", "")))
           					if mt != null:
           						real_maps.append({"name": str(mi.get("name", "Arena")), "tex": mt})
+          			for ti in data.get("tiles", []):
+          				if ti is Dictionary:
+          					var tt = _try_load_tex(str(ti.get("path", "")))
+          					if tt != null:
+          						tile_textures.append({"name": str(ti.get("name", "Tile")), "tex": tt})
           			var bl = data.get("bodies", [])
           			for i in range(bl.size()):
           				var it: Dictionary = bl[i]
           				var bt = _try_load_tex(str(it.get("path", "")))
           				if bt != null:
-          					characters.append({"name": str(it.get("name", "Fighter")), "body": palette[i % palette.size()], "price": 250 + i * 50, "unlocked": (i < 4), "tex": bt, "mod": false})
-          	var defaults := ["Vampire", "Chicken", "Frank", "Cynic", "Blonde", "Test Pilot", "Cupcake", "Skully", "Brains", "Zombi"]
-          	while characters.size() < 10:
-          		var idx := characters.size()
-          		characters.append({"name": defaults[idx], "body": palette[idx % palette.size()], "price": 250, "unlocked": (idx < 4), "tex": null, "mod": false})
+          					characters.append({
+          						"name": str(it.get("name", "Fighter")),
+          						"body": palette[i % palette.size()],
+          						"price": 200 + i * 40,
+          						"unlocked": (i < 4),
+          						"tex": bt,
+          						"has_eyes": bool(it.get("has_eyes", false))
+          					})
 
           func _scan_translated_mods() -> void:
           	DirAccess.make_dir_recursive_absolute("user://mods")
@@ -486,7 +555,7 @@ jobs:
           				if img != null and not img.is_empty():
           					var tex := ImageTexture.create_from_image(img)
           					var mname := fn.get_basename().capitalize() + " [MOD]"
-          					characters.append({"name": mname, "body": Color(0.4, 0.9, 1.0), "price": 0, "unlocked": true, "tex": tex, "mod": true})
+          					characters.append({"name": mname, "body": Color(0.4, 0.9, 1.0), "price": 0, "unlocked": true, "tex": tex, "has_eyes": true})
           					translated_mods.append("Character Mod: " + mname)
           			elif fn.to_lower().ends_with(".json") or fn.to_lower().ends_with(".lua"):
           				var raw := FileAccess.get_file_as_string(full)
@@ -496,7 +565,7 @@ jobs:
           				var res := reg.search(raw)
           				if res != null:
           					m_title = res.get_string(1)
-          				mutators.append({"id": "mod_" + fn.get_basename(), "name": m_title + " [MOD]", "active": true})
+          				mutators.append({"id": "mod_" + fn.get_basename(), "name": m_title + " [MOD]", "col": Color(0.4, 0.95, 0.7), "active": false})
           				translated_mods.append("Translated Script Mod: " + m_title)
           		fn = dir.get_next()
 
@@ -511,9 +580,6 @@ jobs:
           	cfg.set_value("p", "losses", stats_losses)
           	cfg.set_value("p", "matches", stats_matches)
           	cfg.set_value("p", "kills", stats_kills)
-          	cfg.set_value("p", "piggy", piggy_coins)
-          	cfg.set_value("p", "pgoal", piggy_goal)
-          	cfg.set_value("p", "plvl", piggy_level)
           	cfg.set_value("p", "char", selected_char)
           	cfg.set_value("p", "ann", selected_announcer_idx)
           	for i in range(characters.size()):
@@ -533,9 +599,6 @@ jobs:
           	stats_losses = cfg.get_value("p", "losses", stats_losses)
           	stats_matches = cfg.get_value("p", "matches", stats_matches)
           	stats_kills = cfg.get_value("p", "kills", stats_kills)
-          	piggy_coins = cfg.get_value("p", "piggy", piggy_coins)
-          	piggy_goal = cfg.get_value("p", "pgoal", piggy_goal)
-          	piggy_level = cfg.get_value("p", "plvl", piggy_level)
           	selected_char = clampi(cfg.get_value("p", "char", 0), 0, characters.size() - 1)
           	selected_announcer_idx = clampi(cfg.get_value("p", "ann", 0), 0, announcer_names.size() - 1)
           	lobby_slots[0]["char_idx"] = selected_char
@@ -595,15 +658,15 @@ jobs:
           func _init_bg_confetti() -> void:
           	bg_confetti.clear()
           	var cols := [Color(0.2, 0.8, 1.0), Color(1.0, 0.82, 0.15), Color(0.95, 0.3, 0.7), Color(0.3, 0.92, 0.45)]
-          	for i in range(34):
+          	for i in range(32):
           		bg_confetti.append({"x": randf_range(0.0, W), "y": randf_range(0.0, H), "vy": randf_range(35.0, 90.0), "vx": randf_range(-20.0, 20.0), "sz": randf_range(5.0, 10.0), "col": cols[i % cols.size()]})
 
           func _init_bg_actors() -> void:
           	bg_actors.clear()
-          	var pool := maxi(1, mini(characters.size(), 14))
+          	var pool := maxi(1, characters.size())
           	for i in range(10):
           		var ds := 1.0 if (i % 2 == 0) else -1.0
-          		bg_actors.append({"x": randf_range(70.0, maxf(400.0, W - 70.0)), "y": H - 64.0, "vx": ds * randf_range(190.0, 340.0), "vy": 0.0, "size": randf_range(54.0, 68.0), "char": characters[i % pool], "facing": ds, "jump_cd": randf_range(0.2, 1.3), "squash": 1.0, "mood": "happy" if (i % 3 == 0) else "idle"})
+          		bg_actors.append({"x": randf_range(70.0, maxf(400.0, W - 70.0)), "y": H - 64.0, "vx": ds * randf_range(190.0, 320.0), "vy": 0.0, "size": 56.0, "char": characters[i % pool], "facing": ds, "jump_cd": randf_range(0.2, 1.3), "squash": 1.0, "mood": "happy" if (i % 3 == 0) else "idle"})
 
           func _input(event: InputEvent) -> void:
           	if event is InputEventScreenTouch:
@@ -667,58 +730,53 @@ jobs:
           func _can_use_char(idx: int) -> bool:
           	if is_online_mode:
           		return characters[idx]["unlocked"]
-          	return true # Local Couch Mode allows all skins!
+          	return true
 
           func _reset_match() -> void:
           	for i in range(4):
           		lobby_slots[i]["score"] = 0
           		lobby_slots[i]["anim_score"] = 0.0
           		if not _can_use_char(lobby_slots[i]["char_idx"]):
-          			lobby_slots[i]["char_idx"] = 0
+          			lobby_slots[i]["char_idx"] = i % 4
           	round_history.clear()
 
-          func _pick_stage_map_for_mode(mode_dict: Dictionary) -> void:
-          	if real_maps.is_empty():
-          		current_map_tex = null
-          		current_map_name = mode_dict["name"] + " Stage"
-          		return
-          	var kw: String = mode_dict["key"]
-          	var matched: Array = []
-          	for m in real_maps:
-          		if kw in str(m["name"]).to_lower():
-          			matched.append(m)
-          	var chosen: Dictionary = matched[randi() % matched.size()] if not matched.is_empty() else real_maps[randi() % real_maps.size()]
-          	current_map_tex = chosen["tex"]
-          	current_map_name = chosen["name"]
-
-          func _roll_random_mutators() -> void:
-          	active_mutator_names.clear()
-          	for m in mutators:
-          		m["active"] = false
-          	var pool := mutators.duplicate()
-          	pool.shuffle()
-          	var count := randi_range(1, 2)
-          	for i in range(mini(count, pool.size())):
-          		pool[i]["active"] = true
-          		active_mutator_names.append(pool[i]["name"])
-
-          func _start_round() -> void:
+          func _begin_mutator_wheel() -> void:
           	current_mode = game_modes[randi() % game_modes.size()]
           	round_history.push_front(current_mode["name"])
           	if round_history.size() > 5:
           		round_history.pop_back()
-          	_pick_stage_map_for_mode(current_mode)
-          	_roll_random_mutators()
-          	_notify("%s | MUTATORS: %s" % [current_mode["name"], ", ".join(active_mutator_names)])
 
+          	if not real_maps.is_empty():
+          		var kw: String = current_mode["key"]
+          		var matched: Array = []
+          		for m in real_maps:
+          			if kw in str(m["name"]).to_lower():
+          				matched.append(m)
+          		var chosen: Dictionary = matched[randi() % matched.size()] if not matched.is_empty() else real_maps[randi() % real_maps.size()]
+          		current_map_tex = chosen["tex"]
+          		current_map_name = chosen["name"]
+          	if not tile_textures.is_empty():
+          		current_tile_tex = tile_textures[randi() % tile_textures.size()]["tex"]
+
+          	for m in mutators:
+          		m["active"] = false
+          	wheel_angle = randf() * TAU
+          	wheel_vel = randf_range(16.0, 22.0)
+          	wheel_last_tick = -1
+          	wheel_done_timer = 1.3
+          	wheel_picked_name = ""
+          	_play_announcer_line(-1, "mutator")
+          	state = "wheel"
+
+          func _start_round() -> void:
           	platforms.clear()
           	var cx := W * 0.5
-          	platforms.append({"x": cx - 470.0, "y": H - 108.0, "w": 940.0, "h": 34.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
-          	platforms.append({"x": cx - 430.0, "y": H - 250.0, "w": 290.0, "h": 24.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
-          	platforms.append({"x": cx + 140.0, "y": H - 250.0, "w": 290.0, "h": 24.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
-          	platforms.append({"x": cx - 175.0, "y": H - 390.0, "w": 350.0, "h": 24.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
-          	platforms.append({"x": cx - 490.0, "y": H - 510.0, "w": 215.0, "h": 22.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
-          	platforms.append({"x": cx + 275.0, "y": H - 510.0, "w": 215.0, "h": 22.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 490.0, "y": H - 108.0, "w": 980.0, "h": 42.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 450.0, "y": H - 255.0, "w": 300.0, "h": 32.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx + 150.0, "y": H - 255.0, "w": 300.0, "h": 32.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 185.0, "y": H - 395.0, "w": 370.0, "h": 32.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx - 500.0, "y": H - 515.0, "w": 220.0, "h": 28.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
+          	platforms.append({"x": cx + 280.0, "y": H - 515.0, "w": 220.0, "h": 28.0, "crumble": 0.0, "broken": false, "paint": Color(0.24, 0.30, 0.50)})
 
           	players.clear()
           	particles.clear()
@@ -768,7 +826,9 @@ jobs:
           	if screen_shake > 0.0: screen_shake = maxf(0.0, screen_shake - delta)
           	if just_esc and state != "menu": state = "menu"
 
-          	if state != "playing":
+          	if state == "wheel":
+          		_update_wheel(delta)
+          	elif state != "playing":
           		_update_bg_actors(delta)
           		for cf in bg_confetti:
           			cf["y"] += cf["vy"] * delta
@@ -781,7 +841,7 @@ jobs:
           				lobby_slots[i]["anim_score"] = lerpf(lobby_slots[i]["anim_score"], float(lobby_slots[i]["score"]), minf(1.0, delta * 5.0))
           		if just_j or just_act:
           			if state == "menu": _activate_menu(menu_idx)
-          			elif state == "lobby": _start_round()
+          			elif state == "lobby": _begin_mutator_wheel()
           			elif state == "podium": _finish_podium_step()
           	else:
           		_update_playing(delta)
@@ -794,6 +854,27 @@ jobs:
           		pt["life"] -= delta
           		if pt["life"] <= 0.0: particles.remove_at(i)
           	queue_redraw()
+
+          func _update_wheel(dt: float) -> void:
+          	var seg_count := mutators.size()
+          	var seg_angle := TAU / float(seg_count)
+          	if wheel_vel > 0.05:
+          		wheel_angle = fmod(wheel_angle + wheel_vel * dt, TAU)
+          		wheel_vel = maxf(0.0, wheel_vel - dt * 5.8)
+          		var tick := int(floor(wheel_angle / seg_angle))
+          		if tick != wheel_last_tick:
+          			wheel_last_tick = tick
+          			_play_sfx()
+          	else:
+          		if wheel_picked_name == "":
+          			var norm := fmod((1.5 * PI - wheel_angle) + TAU * 4.0, TAU)
+          			var picked_idx := int(floor(norm / seg_angle)) % seg_count
+          			mutators[picked_idx]["active"] = true
+          			wheel_picked_name = mutators[picked_idx]["name"]
+          			_play_sfx()
+          		wheel_done_timer -= dt
+          		if wheel_done_timer <= 0.0 or just_j or just_act:
+          			_start_round()
 
           func _finish_podium_step() -> void:
           	var champ := false
@@ -814,7 +895,7 @@ jobs:
           		_reset_match()
           		state = "lobby"
           	else:
-          		_start_round()
+          		_begin_mutator_wheel()
 
           func _activate_menu(idx: int) -> void:
           	_play_sfx()
@@ -931,7 +1012,6 @@ jobs:
           	var mspd := 820.0 if (_is_mut("super_speed") or current_mode["id"] == "sugar_rush") else 450.0
           	var jvel := -980.0 if current_mode["id"] == "sugar_rush" else (-690.0 if _is_mut("low_grav") else -850.0)
           	var max_j := 2 if _is_mut("double_jump") else 1
-          	var drain := 60.0 if _is_mut("vampire_drain") else 34.0
 
           	for p in players:
           		if not p["alive"]: continue
@@ -975,9 +1055,8 @@ jobs:
           		p["squash"] = lerpf(p["squash"], 1.0, minf(1.0, dt * 12.0))
 
           		var half: float = p["size"] * 0.5
-          		var bounce := 0.95 if _is_mut("bouncy_walls") else 0.5
-          		if p["x"] < half: p["x"] = half; p["vx"] = absf(p["vx"]) * bounce
-          		elif p["x"] > W - half: p["x"] = W - half; p["vx"] = -absf(p["vx"]) * bounce
+          		if p["x"] < half: p["x"] = half; p["vx"] = absf(p["vx"]) * 0.5
+          		elif p["x"] > W - half: p["x"] = W - half; p["vx"] = -absf(p["vx"]) * 0.5
 
           		if sudden_death and (p["x"] - half < sd_wall_x or p["x"] + half > W - sd_wall_x):
           			p["hp"] = 0.0
@@ -1017,7 +1096,7 @@ jobs:
           		if absf(p["vx"]) + (0.0 if p["on_ground"] else absf(p["vy"]) * 0.4) > 55.0:
           			p["hp"] = minf(100.0, p["hp"] + dt * 36.0)
           		else:
-          			p["hp"] -= dt * drain
+          			p["hp"] -= dt * 34.0
 
           		p["mood"] = "scared" if (p["hp"] < 35.0 or p["has_bomb"]) else ("happy" if (p["has_crown"] or p["hp"] > 85.0) else "idle")
 
@@ -1070,49 +1149,65 @@ jobs:
           		_play_announcer_line(-1, "round")
           		state = "podium"
 
+          func _draw_ui_panel(rect: Rect2, col: Color, border_col: Color) -> void:
+          	if panel_tex != null:
+          		draw_texture_rect(panel_tex, rect, false, col)
+          	else:
+          		draw_rect(rect, col)
+          	draw_rect(rect, border_col, false, 3.0)
+
+          func _draw_ui_button(rect: Rect2, col: Color, selected: bool) -> void:
+          	if btn_tex != null:
+          		draw_texture_rect(btn_tex, rect, false, col)
+          	else:
+          		draw_rect(rect, col)
+          	if selected:
+          		draw_rect(rect, Color.WHITE, false, 2.5)
+
           func _draw() -> void:
           	clickable_rects.clear()
           	var sh := Vector2(randf_range(-8.0, 8.0), randf_range(-8.0, 8.0)) * (screen_shake * 4.0) if screen_shake > 0.0 else Vector2.ZERO
           	draw_set_transform(sh, 0.0, Vector2.ONE)
           	draw_rect(Rect2(0, 0, W, H), Color(0.05, 0.06, 0.11) if (state == "playing" and current_mode["id"] == "ghost_scare") else Color(0.11, 0.15, 0.28))
 
-          	if state == "playing" and current_map_tex != null:
+          	if state in ["playing", "wheel"] and current_map_tex != null:
           		draw_texture_rect(current_map_tex, Rect2(0, 0, W, H), false, Color(0.3, 0.3, 0.45, 0.85) if current_mode["id"] == "ghost_scare" else Color(1, 1, 1, 0.92))
-          	elif menu_bg_tex != null and state != "playing":
+          	elif menu_bg_tex != null and state not in ["playing", "wheel"]:
           		draw_texture_rect(menu_bg_tex, Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.55))
 
-          	if state != "playing":
+          	if state not in ["playing", "wheel"]:
           		for cf in bg_confetti: draw_rect(Rect2(cf["x"], cf["y"], cf["sz"], cf["sz"] * 0.6), cf["col"])
           		draw_rect(Rect2(0, H - 64.0, W, 64.0), Color(0.18, 0.24, 0.42))
           		for a in bg_actors: _draw_char(Vector2(a["x"], a["y"]), a["size"], a["char"], a["facing"], a["squash"], false, false, a["mood"])
-          		# Top XP & Level Bar
-          		draw_rect(Rect2(16, 12, 430, 46), Color(0.07, 0.09, 0.16, 0.92))
-          		draw_string(ui_font, Vector2(28, 32), "LV.%d  |  %d Coins  |  Boxes: %d" % [player_level, coins, mystery_boxes], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
-          		var xp_w := 406.0 * clampf(float(player_xp) / float(xp_to_next), 0.0, 1.0)
-          		draw_rect(Rect2(28, 40, 406, 10), Color(0.2, 0.25, 0.35))
+          		_draw_ui_panel(Rect2(16, 12, 460, 46), Color(0.07, 0.09, 0.16, 0.92), Color(0.35, 0.85, 1.0))
+          		draw_string(ui_font, Vector2(28, 32), "LV.%d  |  %d Coins  |  Boxes: %d  |  Skins: %d" % [player_level, coins, mystery_boxes, characters.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+          		var xp_w := 436.0 * clampf(float(player_xp) / float(xp_to_next), 0.0, 1.0)
+          		draw_rect(Rect2(28, 40, 436, 10), Color(0.2, 0.25, 0.35))
           		draw_rect(Rect2(28, 40, xp_w, 10), Color(0.25, 0.92, 0.55))
 
           	if state == "menu":
           		_draw_logo()
           		var btns := [
-          			{"l": "LOCAL PLAY (All Skins Unlocked!)", "c": Color(0.18, 0.82, 0.44), "x": W * 0.14, "y": H * 0.29, "w": W * 0.34},
-          			{"l": "ONLINE / LAN (Unlocked Skins Only)", "c": Color(0.58, 0.42, 0.96), "x": W * 0.52, "y": H * 0.29, "w": W * 0.34},
-          			{"l": "NOT-A-STORE & PIGGY BANK", "c": Color(0.98, 0.42, 0.65), "x": W * 0.14, "y": H * 0.29 + 62, "w": W * 0.34},
-          			{"l": "MYSTERY BOXES (%d Ready!)" % mystery_boxes, "c": Color(1.0, 0.68, 0.18), "x": W * 0.52, "y": H * 0.29 + 62, "w": W * 0.34},
-          			{"l": "CAREER STATS (W:%d L:%d)" % [stats_wins, stats_losses], "c": Color(0.22, 0.68, 0.92), "x": W * 0.14, "y": H * 0.29 + 124, "w": W * 0.34},
-          			{"l": "FRIENDS (%d Online)" % friends_list.size(), "c": Color(0.26, 0.78, 0.68), "x": W * 0.52, "y": H * 0.29 + 124, "w": W * 0.34},
-          			{"l": "MODS TRANSLATOR (%d)" % translated_mods.size(), "c": Color(0.86, 0.46, 0.25), "x": W * 0.14, "y": H * 0.29 + 186, "w": W * 0.34},
-          			{"l": "SETTINGS & ANNOUNCERS", "c": Color(0.32, 0.46, 0.70), "x": W * 0.52, "y": H * 0.29 + 186, "w": W * 0.34}
+          			{"l": "LOCAL PLAY (All %d Skins!)" % characters.size(), "c": Color(0.18, 0.82, 0.44), "x": W * 0.14, "y": H * 0.29, "w": W * 0.34, "tex": null},
+          			{"l": "ONLINE / LAN (Unlocked Skins)", "c": Color(0.58, 0.42, 0.96), "x": W * 0.52, "y": H * 0.29, "w": W * 0.34, "tex": online_tex},
+          			{"l": "NOT-A-STORE (Unlock Skins)", "c": Color(0.98, 0.42, 0.65), "x": W * 0.14, "y": H * 0.29 + 62, "w": W * 0.34, "tex": store_tex},
+          			{"l": "MYSTERY BOXES (%d Ready!)" % mystery_boxes, "c": Color(1.0, 0.68, 0.18), "x": W * 0.52, "y": H * 0.29 + 62, "w": W * 0.34, "tex": null},
+          			{"l": "CAREER STATS (W:%d L:%d)" % [stats_wins, stats_losses], "c": Color(0.22, 0.68, 0.92), "x": W * 0.14, "y": H * 0.29 + 124, "w": W * 0.34, "tex": null},
+          			{"l": "FRIENDS (%d Online)" % friends_list.size(), "c": Color(0.26, 0.78, 0.68), "x": W * 0.52, "y": H * 0.29 + 124, "w": W * 0.34, "tex": null},
+          			{"l": "MODS TRANSLATOR (%d)" % translated_mods.size(), "c": Color(0.86, 0.46, 0.25), "x": W * 0.14, "y": H * 0.29 + 186, "w": W * 0.34, "tex": null},
+          			{"l": "SETTINGS & ANNOUNCERS", "c": Color(0.32, 0.46, 0.70), "x": W * 0.52, "y": H * 0.29 + 186, "w": W * 0.34, "tex": null}
           		]
           		for i in range(btns.size()):
           			var b: Dictionary = btns[i]
           			var r := Rect2(b["x"], b["y"], b["w"], 50.0)
-          			draw_rect(r, b["c"])
-          			draw_rect(r, Color.WHITE, false, 2.5 if menu_idx == i else 0.0)
+          			_draw_ui_button(r, b["c"], menu_idx == i)
+          			if b["tex"] != null:
+          				draw_texture_rect(b["tex"], Rect2(r.position + Vector2(10, 7), Vector2(36, 36)), false)
           			draw_string(ui_font, Vector2(r.position.x, r.position.y + 32), b["l"], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 17, Color.WHITE)
           			var idx_c := i
           			clickable_rects.append({"rect": r, "cb": func(): menu_idx = idx_c; _activate_menu(idx_c)})
           	elif state == "lobby": _draw_lobby()
+          	elif state == "wheel": _draw_wheel()
           	elif state == "podium": _draw_podium()
           	elif state == "store": _draw_store()
           	elif state == "boxes": _draw_boxes()
@@ -1138,6 +1233,44 @@ jobs:
           	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
           	_draw_touch_controls()
 
+          func _draw_wheel() -> void:
+          	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.06, 0.12, 0.78))
+          	draw_string(ui_font, Vector2(0, 56), "NEXT MODE: %s (%s)" % [current_mode["name"], current_map_name], HORIZONTAL_ALIGNMENT_CENTER, W, 24, Color(0.3, 0.9, 1.0))
+          	draw_string(ui_font, Vector2(0, 92), "MUTATOR ROULETTE WHEEL!", HORIZONTAL_ALIGNMENT_CENTER, W, 28, Color(1.0, 0.85, 0.15))
+
+          	var center := Vector2(W * 0.5, H * 0.54)
+          	var radius := minf(W, H) * 0.30
+          	var seg_count := mutators.size()
+          	var seg_angle := TAU / float(seg_count)
+
+          	for i in range(seg_count):
+          		var a0 := wheel_angle + i * seg_angle
+          		var a1 := a0 + seg_angle
+          		var pts := PackedVector2Array([center])
+          		for s in range(9):
+          			var ang := lerpf(a0, a1, float(s) / 8.0)
+          			pts.append(center + Vector2(cos(ang), sin(ang)) * radius)
+          		draw_colored_polygon(pts, mutators[i]["col"])
+          		draw_line(center, center + Vector2(cos(a0), sin(a0)) * radius, Color(0.08, 0.10, 0.16), 3.0)
+          		var mid_a := (a0 + a1) * 0.5
+          		var lpos := center + Vector2(cos(mid_a), sin(mid_a)) * (radius * 0.62)
+          		draw_string(ui_font, Vector2(lpos.x - 65, lpos.y + 6), mutators[i]["name"], HORIZONTAL_ALIGNMENT_CENTER, 130.0, 14, Color.WHITE)
+
+          	draw_arc(center, radius, 0, TAU, 64, Color.WHITE, 5.0)
+          	draw_circle(center, 26.0, Color(0.10, 0.12, 0.20))
+          	draw_circle(center, 18.0, Color(1.0, 0.85, 0.15))
+
+          	var ptr := PackedVector2Array([
+          		Vector2(center.x, center.y - radius + 12.0),
+          		Vector2(center.x - 18.0, center.y - radius - 22.0),
+          		Vector2(center.x + 18.0, center.y - radius - 22.0)
+          	])
+          	draw_colored_polygon(ptr, Color(1.0, 0.22, 0.25))
+
+          	if wheel_picked_name != "":
+          		draw_rect(Rect2(W * 0.28, H - 96.0, W * 0.44, 46.0), Color(0.18, 0.84, 0.44))
+          		draw_string(ui_font, Vector2(W * 0.28, H - 66.0), "SELECTED: " + wheel_picked_name.to_upper() + "!", HORIZONTAL_ALIGNMENT_CENTER, W * 0.44, 21, Color.WHITE)
+
           func _draw_logo() -> void:
           	var cy := H * 0.15
           	if logo_tex != null:
@@ -1157,24 +1290,34 @@ jobs:
           		var rw := bw * maxf(1.0, tex.get_size().x / maxf(1.0, tex.get_size().y))
           		draw_texture_rect(tex, Rect2(pos.x - (rw * facing) * 0.5, pos.y - bh * 0.5, rw * facing, bh), false)
           	else:
+          		draw_rect(Rect2(rect.position + Vector2(3, 5), rect.size), Color(0, 0, 0, 0.35))
           		draw_rect(rect, cdata["body"])
-          		draw_rect(rect, Color.BLACK, false, 3.0)
-          	var fl: Array = face_textures.get(mood, [])
-          	if fl.is_empty(): fl = face_textures.get("idle", [])
-          	if not fl.is_empty():
-          		var fw := bw * 0.72
-          		draw_texture_rect(fl[0], Rect2(pos.x + facing * (bw * 0.08) - (fw * facing) * 0.5, pos.y - bh * 0.18, fw * facing, bh * 0.45), false)
-          	elif cdata.get("tex") == null:
-          		draw_circle(Vector2(pos.x - bw * 0.18, pos.y - bh * 0.06), size * 0.15, Color.WHITE)
-          		draw_circle(Vector2(pos.x + bw * 0.18, pos.y - bh * 0.06), size * 0.15, Color.WHITE)
+          		draw_rect(Rect2(rect.position + Vector2(4, 4), Vector2(bw - 8, bh * 0.24)), Color(1, 1, 1, 0.24))
+          		draw_rect(rect, Color(0.06, 0.06, 0.10), false, 3.2)
+
+          	if not bool(cdata.get("has_eyes", false)):
+          		var fl: Array = face_textures.get(mood, [])
+          		if fl.is_empty(): fl = face_textures.get("idle", [])
+          		if not fl.is_empty() and cdata.get("tex") != null:
+          			var fw := bw * 0.68
+          			draw_texture_rect(fl[0], Rect2(pos.x + facing * (bw * 0.06) - (fw * facing) * 0.5, pos.y - bh * 0.18, fw * facing, bh * 0.42), false)
+          		else:
+          			var ex := facing * (bw * 0.12)
+          			var er := size * 0.15
+          			var ey := pos.y - bh * 0.06
+          			draw_circle(Vector2(pos.x - bw * 0.19 + ex, ey), er, Color.WHITE)
+          			draw_circle(Vector2(pos.x + bw * 0.19 + ex, ey), er, Color.WHITE)
+          			draw_circle(Vector2(pos.x - bw * 0.18 + ex * 1.25, ey), er * 0.46, Color(0.05, 0.05, 0.08))
+          			draw_circle(Vector2(pos.x + bw * 0.20 + ex * 1.25, ey), er * 0.46, Color(0.05, 0.05, 0.08))
+
           	if has_crown:
           		draw_circle(Vector2(pos.x, rect.position.y - 12.0), 10.0, Color(1.0, 0.85, 0.1))
           	if has_bomb:
           		draw_circle(Vector2(pos.x, rect.position.y - 16.0), 11.0, Color(1.0, 0.22, 0.12))
 
           func _draw_lobby() -> void:
-          	var mode_tag := "ONLINE LOBBY (Unlocked Skins Only)" if is_online_mode else "LOCAL LOBBY (All Skins Unlocked!)"
-          	draw_string(ui_font, Vector2(0, 44), "%s  |  Mutators: RANDOM EACH ROUND" % mode_tag, HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color(1.0, 0.85, 0.2))
+          	var mode_tag := "ONLINE LOBBY (Unlocked Skins Only)" if is_online_mode else "LOCAL LOBBY (All %d Skins Unlocked!)" % characters.size()
+          	draw_string(ui_font, Vector2(0, 44), "%s  |  Mutator Wheel Spins Each Round!" % mode_tag, HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color(1.0, 0.85, 0.2))
           	var cw := W * 0.165
           	var ch := H * 0.58
           	var sx := W * 0.5 - ((cw * 4.0 + 66.0) * 0.5)
@@ -1182,8 +1325,7 @@ jobs:
           		var cx := sx + i * (cw + 22.0)
           		var cy := 74.0
           		var active := (i <= bots_count)
-          		draw_rect(Rect2(cx, cy, cw, ch), Color(0.07, 0.09, 0.15, 0.92))
-          		draw_rect(Rect2(cx, cy, cw, ch), slot_colors[i], false, 3.5)
+          		_draw_ui_panel(Rect2(cx, cy, cw, ch), Color(0.07, 0.09, 0.15, 0.92), slot_colors[i])
           		if active:
           			var sl: Dictionary = lobby_slots[i]
           			var cd: Dictionary = characters[sl["char_idx"] % characters.size()]
@@ -1191,7 +1333,7 @@ jobs:
           			_draw_char(Vector2(cx + cw * 0.5, cy + ch * 0.35), 84.0, cd, 1.0, 1.0, false, i == 0, "happy")
           			draw_string(ui_font, Vector2(cx, cy + ch * 0.56), cd["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 16, Color.WHITE)
           			var sr := Rect2(cx + 14, cy + ch * 0.65, cw - 28, 36)
-          			draw_rect(sr, Color(0.20, 0.68, 0.95))
+          			_draw_ui_button(sr, Color(0.20, 0.68, 0.95), false)
           			draw_string(ui_font, Vector2(sr.position.x, sr.position.y + 24), "< Skin >", HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 16, Color.WHITE)
           			var si := i
           			clickable_rects.append({"rect": sr, "cb": func():
@@ -1204,20 +1346,22 @@ jobs:
           				_play_sfx()
           			})
           			var rr := Rect2(cx + 14, cy + ch * 0.79, cw - 28, 40)
-          			draw_rect(rr, Color(0.24, 0.84, 0.34))
+          			if ready_tex != null:
+          				draw_texture_rect(ready_tex, rr, false)
+          			else:
+          				draw_rect(rr, Color(0.24, 0.84, 0.34))
           			draw_string(ui_font, Vector2(rr.position.x, rr.position.y + 26), "READY!", HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 18, Color.WHITE)
 
           	var st_r := Rect2(W * 0.36, H - 118.0, W * 0.28, 50.0)
-          	draw_rect(st_r, Color(0.20, 0.88, 0.42))
-          	draw_string(ui_font, Vector2(st_r.position.x, st_r.position.y + 33), "START MATCH!", HORIZONTAL_ALIGNMENT_CENTER, st_r.size.x, 22, Color.WHITE)
-          	clickable_rects.append({"rect": st_r, "cb": func(): _start_round()})
+          	_draw_ui_button(st_r, Color(0.20, 0.88, 0.42), true)
+          	draw_string(ui_font, Vector2(st_r.position.x, st_r.position.y + 33), "SPIN & START!", HORIZONTAL_ALIGNMENT_CENTER, st_r.size.x, 22, Color.WHITE)
+          	clickable_rects.append({"rect": st_r, "cb": func(): _begin_mutator_wheel()})
           	_draw_back_btn()
 
           func _draw_boxes() -> void:
           	draw_string(ui_font, Vector2(0, 50), "MYSTERY BOXES (Level Up to Earn Free Boxes!)", HORIZONTAL_ALIGNMENT_CENTER, W, 23, Color(1.0, 0.85, 0.2))
           	var brect := Rect2(W * 0.33, 130.0, W * 0.34, 150.0)
-          	draw_rect(brect, Color(0.95, 0.55, 0.15))
-          	draw_rect(brect, Color.WHITE, false, 4.0)
+          	_draw_ui_panel(brect, Color(0.95, 0.55, 0.15), Color.WHITE)
           	draw_string(ui_font, Vector2(brect.position.x, brect.position.y + 62), "OPEN MYSTERY BOX (%d Left)" % mystery_boxes, HORIZONTAL_ALIGNMENT_CENTER, brect.size.x, 22, Color.WHITE)
           	draw_string(ui_font, Vector2(brect.position.x, brect.position.y + 102), "Tap to Unbox Skins & Coins!", HORIZONTAL_ALIGNMENT_CENTER, brect.size.x, 17, Color.WHITE)
           	clickable_rects.append({"rect": brect, "cb": func():
@@ -1254,7 +1398,7 @@ jobs:
           		"Unlocked Skins: %d / %d" % [characters.filter(func(c): return c["unlocked"]).size(), characters.size()]
           	]
           	for i in range(rows.size()):
-          		draw_rect(Rect2(W * 0.24, 100.0 + i * 56.0, W * 0.52, 44.0), Color(0.12, 0.16, 0.28, 0.94))
+          		_draw_ui_panel(Rect2(W * 0.24, 100.0 + i * 56.0, W * 0.52, 44.0), Color(0.12, 0.16, 0.28, 0.94), Color(0.3, 0.6, 0.9))
           		draw_string(ui_font, Vector2(W * 0.24, 128.0 + i * 56.0), rows[i], HORIZONTAL_ALIGNMENT_CENTER, W * 0.52, 19, Color.WHITE)
           	_draw_back_btn()
 
@@ -1263,12 +1407,12 @@ jobs:
           	for i in range(friends_list.size()):
           		var fr: Dictionary = friends_list[i]
           		var r := Rect2(W * 0.22, 100.0 + i * 58.0, W * 0.56, 46.0)
-          		draw_rect(r, Color(0.14, 0.20, 0.34, 0.95))
+          		_draw_ui_panel(r, Color(0.14, 0.20, 0.34, 0.95), Color(0.3, 0.95, 0.75))
           		draw_string(ui_font, Vector2(r.position.x + 18, r.position.y + 29), "%s (Lv.%d) - %s  [Tap to Invite]" % [fr["name"], fr["level"], fr["status"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
           		var fn: String = fr["name"]
           		clickable_rects.append({"rect": r, "cb": func(): _notify("Sent Lobby Invite to " + fn + "!")})
           	var add_r := Rect2(W * 0.34, 340.0, W * 0.32, 46.0)
-          	draw_rect(add_r, Color(0.22, 0.72, 0.95))
+          	_draw_ui_button(add_r, Color(0.22, 0.72, 0.95), false)
           	draw_string(ui_font, Vector2(add_r.position.x, add_r.position.y + 30), "+ ADD RANDOM FRIEND", HORIZONTAL_ALIGNMENT_CENTER, add_r.size.x, 18, Color.WHITE)
           	clickable_rects.append({"rect": add_r, "cb": func():
           		var nf := "Player_" + str(randi_range(100, 999))
@@ -1280,7 +1424,7 @@ jobs:
           func _draw_mods() -> void:
           	draw_string(ui_font, Vector2(0, 48), "REAL MODS TRANSLATOR (Drop .png / .lua / .json in user://mods/)", HORIZONTAL_ALIGNMENT_CENTER, W, 20, Color(1.0, 0.75, 0.25))
           	var scan_r := Rect2(W * 0.32, 92.0, W * 0.36, 46.0)
-          	draw_rect(scan_r, Color(0.20, 0.80, 0.46))
+          	_draw_ui_button(scan_r, Color(0.20, 0.80, 0.46), false)
           	draw_string(ui_font, Vector2(scan_r.position.x, scan_r.position.y + 30), "RESCAN & TRANSLATE MODS", HORIZONTAL_ALIGNMENT_CENTER, scan_r.size.x, 18, Color.WHITE)
           	clickable_rects.append({"rect": scan_r, "cb": func(): _scan_translated_mods(); _notify("Scanned user://mods/ (%d active)" % translated_mods.size())})
           	if translated_mods.is_empty():
@@ -1292,7 +1436,7 @@ jobs:
           func _draw_store() -> void:
           	var max_p := maxi(1, int(ceil(float(characters.size()) / 8.0)))
           	store_page = clampi(store_page, 0, max_p - 1)
-          	draw_string(ui_font, Vector2(0, 44), "NOT-A-STORE (Unlock Skins for Online Mode!)", HORIZONTAL_ALIGNMENT_CENTER, W, 21, Color(1, 0.85, 0.2))
+          	draw_string(ui_font, Vector2(0, 44), "NOT-A-STORE (Page %d/%d - All %d Skins)" % [store_page + 1, max_p, characters.size()], HORIZONTAL_ALIGNMENT_CENTER, W, 21, Color(1, 0.85, 0.2))
           	var start_i := store_page * 8
           	for idx in range(start_i, mini(characters.size(), start_i + 8)):
           		var li := idx - start_i
@@ -1301,7 +1445,7 @@ jobs:
           		var cy := 90.0 + (li / 4) * 145.0
           		var cr := Rect2(cx, cy, cw, 130.0)
           		var cd: Dictionary = characters[idx]
-          		draw_rect(cr, Color(0.14, 0.18, 0.32, 0.94))
+          		_draw_ui_panel(cr, Color(0.14, 0.18, 0.32, 0.94), Color(0.35, 0.95, 0.45) if cd["unlocked"] else Color(0.5, 0.5, 0.7))
           		_draw_char(Vector2(cx + cw * 0.5, cy + 48.0), 56.0, cd, 1.0, 1.0, false, false, "happy")
           		draw_string(ui_font, Vector2(cx, cy + 94), cd["name"], HORIZONTAL_ALIGNMENT_CENTER, cw, 15, Color.WHITE)
           		draw_string(ui_font, Vector2(cx, cy + 116), "UNLOCKED" if cd["unlocked"] else ("%d Coins" % cd["price"]), HORIZONTAL_ALIGNMENT_CENTER, cw, 14, Color(0.35, 0.95, 0.45) if cd["unlocked"] else Color(1, 0.85, 0.2))
@@ -1313,17 +1457,22 @@ jobs:
           				_save_profile()
           				_notify("Unlocked " + characters[ci]["name"] + " for Online!")
           		})
+          	if max_p > 1:
+          		var np := Rect2(W * 0.64, H - 116.0, W * 0.16, 42.0)
+          		_draw_ui_button(np, Color(0.24, 0.64, 0.95), false)
+          		draw_string(ui_font, Vector2(np.position.x, np.position.y + 28), "NEXT PAGE >", HORIZONTAL_ALIGNMENT_CENTER, np.size.x, 17, Color.WHITE)
+          		clickable_rects.append({"rect": np, "cb": func(): store_page = (store_page + 1) % max_p})
           	_draw_back_btn()
 
           func _draw_online() -> void:
           	draw_string(ui_font, Vector2(0, 56), "ONLINE / LAN (Only Unlocked Skins Available)", HORIZONTAL_ALIGNMENT_CENTER, W, 22, Color(0.35, 0.85, 1.0))
           	draw_string(ui_font, Vector2(0, 120), "Status: " + net_status, HORIZONTAL_ALIGNMENT_CENTER, W, 19, Color.WHITE)
           	var hr := Rect2(W * 0.24, 170.0, W * 0.24, 50.0)
-          	draw_rect(hr, Color(0.20, 0.80, 0.46))
+          	_draw_ui_button(hr, Color(0.20, 0.80, 0.46), false)
           	draw_string(ui_font, Vector2(hr.position.x, hr.position.y + 32), "HOST ROOM", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 19, Color.WHITE)
           	clickable_rects.append({"rect": hr, "cb": func(): udp_peer.bind(27015); net_status = "Hosting UDP Port 27015"; state = "lobby"})
           	var jr := Rect2(W * 0.52, 170.0, W * 0.24, 50.0)
-          	draw_rect(jr, Color(0.25, 0.65, 0.96))
+          	_draw_ui_button(jr, Color(0.25, 0.65, 0.96), false)
           	draw_string(ui_font, Vector2(jr.position.x, jr.position.y + 32), "JOIN LAN", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 19, Color.WHITE)
           	clickable_rects.append({"rect": jr, "cb": func(): net_status = "Joined Local Room"; state = "lobby"})
           	_draw_back_btn()
@@ -1338,7 +1487,7 @@ jobs:
           	]
           	for i in range(opts.size()):
           		var r := Rect2(W * 0.22, 110.0 + i * 64.0, W * 0.56, 48.0)
-          		draw_rect(r, Color(0.20, 0.35, 0.58))
+          		_draw_ui_button(r, Color(0.20, 0.35, 0.58), false)
           		draw_string(ui_font, Vector2(r.position.x, r.position.y + 31), opts[i]["txt"], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 19, Color.WHITE)
           		clickable_rects.append({"rect": r, "cb": opts[i]["cb"]})
           	_draw_back_btn()
@@ -1356,15 +1505,27 @@ jobs:
           		draw_string(ui_font, Vector2(bx, by + 34), str(int(round(sl["anim_score"]))), HORIZONTAL_ALIGNMENT_CENTER, 105.0, 28, Color.WHITE)
           		_draw_char(Vector2(bx + 52.5, by - 54.0), 60.0, characters[sl["char_idx"] % characters.size()], 1.0, 1.0, false, round_winner_id == i, "happy" if round_winner_id == i else "idle")
           	var nr := Rect2(W * 0.35, H - 112.0, W * 0.30, 50.0)
-          	draw_rect(nr, Color(0.20, 0.85, 0.45))
-          	draw_string(ui_font, Vector2(nr.position.x, nr.position.y + 32), "CONTINUE ->", HORIZONTAL_ALIGNMENT_CENTER, nr.size.x, 20, Color.WHITE)
+          	_draw_ui_button(nr, Color(0.20, 0.85, 0.45), true)
+          	draw_string(ui_font, Vector2(nr.position.x, nr.position.y + 32), "SPIN NEXT ROUND ->", HORIZONTAL_ALIGNMENT_CENTER, nr.size.x, 20, Color.WHITE)
           	clickable_rects.append({"rect": nr, "cb": func(): _finish_podium_step()})
 
           func _draw_arena() -> void:
           	for plat in platforms:
           		if not plat["broken"]:
-          			draw_rect(Rect2(plat["x"], plat["y"], plat["w"], plat["h"]), plat["paint"])
-          			draw_rect(Rect2(plat["x"], plat["y"], plat["w"], 6.0), Color(0.45, 0.85, 1.0))
+          			var prect := Rect2(plat["x"], plat["y"], plat["w"], plat["h"])
+          			if current_tile_tex != null and current_mode["id"] != "color_craze":
+          				var step_w: float = maxf(24.0, plat["h"])
+          				var cx: float = plat["x"]
+          				while cx < plat["x"] + plat["w"]:
+          					var seg_w := minf(step_w, plat["x"] + plat["w"] - cx)
+          					draw_texture_rect(current_tile_tex, Rect2(cx, plat["y"], seg_w, plat["h"]), false)
+          					cx += step_w
+          				draw_rect(prect, Color(0.08, 0.10, 0.16), false, 2.5)
+          			else:
+          				draw_rect(prect, plat["paint"])
+          				draw_rect(Rect2(plat["x"], plat["y"], plat["w"], 6.0), Color(0.45, 0.85, 1.0))
+          				draw_rect(prect, Color(0.08, 0.10, 0.16), false, 2.5)
+
           	if sudden_death and sd_wall_x > 0.0:
           		draw_rect(Rect2(0, 0, sd_wall_x, H), Color(0.95, 0.15, 0.2, 0.75))
           		draw_rect(Rect2(W - sd_wall_x, 0, sd_wall_x, H), Color(0.95, 0.15, 0.2, 0.75))
@@ -1385,7 +1546,7 @@ jobs:
 
           func _draw_back_btn() -> void:
           	var br := Rect2(W * 0.40, H - 116.0, W * 0.20, 42.0)
-          	draw_rect(br, Color(0.92, 0.28, 0.36))
+          	_draw_ui_button(br, Color(0.92, 0.28, 0.36), false)
           	draw_string(ui_font, Vector2(br.position.x, br.position.y + 28), "BACK TO MENU", HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 18, Color.WHITE)
           	clickable_rects.append({"rect": br, "cb": func(): state = "menu"})
 
