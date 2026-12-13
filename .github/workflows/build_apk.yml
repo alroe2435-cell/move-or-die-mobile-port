@@ -74,7 +74,7 @@ jobs:
                       if m:
                           ind = m.group(1)
                           new_lines.append(f"{ind}if len(instructions) == 0:")
-                          new_lines.append(f"{ind}    return warp, 0")
+                          new_lines.append(f"{ind}    return None, 0")
                           new_lines.append(line)
                       else:
                           new_lines.append(line)
