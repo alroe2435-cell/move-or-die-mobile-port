@@ -65,17 +65,11 @@ jobs:
           import glob, ast
           for bpath in glob.glob("dec_py/**/builder.py", recursive=True):
               src = open(bpath, encoding="utf-8").read()
-              helper = (
-                  "class _SafeInsList(list):\n"
-                  "    def __getitem__(self, idx):\n"
-                  "        if isinstance(idx, int) and (idx < 0 or idx >= len(self)):\n"
-                  "            return self[-1] if len(self) > 0 else None\n"
-                  "        return super().__getitem__(idx)\n\n"
-              )
-              if "_SafeInsList" not in src:
-                  patched = helper + src.replace("instructions = []", "instructions = _SafeInsList()")
-                  ast.parse(patched)
-                  open(bpath, "w", encoding="utf-8").write(patched)
+              patched = src.replace("last = instructions[-1]", "last = instructions[-1] if len(instructions) > 0 else None")
+              patched = patched.replace("if last.opcode", "if last is not None and last.opcode")
+              patched = patched.replace("elif last.opcode", "elif last is not None and last.opcode")
+              ast.parse(patched)
+              open(bpath, "w", encoding="utf-8").write(patched)
           '
 
           cat << 'EOF' > convert_bc.py
