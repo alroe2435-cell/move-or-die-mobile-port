@@ -1,6 +1,6 @@
 # build_apk.yml
 
-name: Build Move or Die Godot 4.8 APK
+name: Build Move or Die Godot 4.8 APK (Full Assets v2)
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
           unzip -q templates.tpz -d templates_tmp
           mv templates_tmp/templates/* "$TDIR/"
           rm -rf godot.zip templates.tpz godot_bin templates_tmp
-      - name: Extract ALL Characters, Menu UI Sprites, Full Maps & Audio
+      - name: Extract Everything Possible From Every Folder in assets.zip
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
@@ -59,11 +59,11 @@ jobs:
 
           def clean_label(name):
               b = os.path.splitext(os.path.basename(name))[0]
-              b = re.sub(r"^(char|character|skin|player|avatar|body|face|eyes|mouth|map|level|arena|stage|bg|mode|tile)[_\-\s]*", "", b, flags=re.I)
+              b = re.sub(r"^(lib|src|char|character|skin|player|avatar|body|face|eyes|mouth|map|level|arena|stage|bg|mode|tile)[_\-\s]*", "", b, flags=re.I)
               b = re.sub(r"[_\-\s]*(idle|walk|run|jump|happy|scared|dead|sheet|sprite|preview|icon|full|body|1|01)$", "", b, flags=re.I)
               return b.replace("_", " ").replace("-", " ").strip().title() or "Fighter"
 
-          def extract_single_clean_sprite(im):
+          def slice_clean_frame(im):
               im = im.convert("RGBA")
               w, h = im.size
               if w < 16 or h < 16:
@@ -99,7 +99,7 @@ jobs:
 
           b_i = f_i = m_i = t_i = u_i = 0
           best_logo = best_bg = 0
-          bad_words = ("gibs", "gib", "splat", "splatter", "particle", "debris", "blood", "dust", "smoke", "trail", "mask", "shadow", "lut", "noise", "font", "cursor")
+          skip_noise = ("gibs", "gib", "splat", "splatter", "particle", "debris", "blood", "dust", "smoke", "trail", "mask", "shadow", "lut", "noise", "cursor")
           prio_keys = ("blue", "green", "yellow", "pink", "vamp", "dracula", "chicken", "hen", "rooster", "frank", "cynic", "blonde", "pilot", "cupcake", "skull", "brain", "zombi", "joe", "kiki", "ninja", "robot", "alien")
 
           for root, _, files in sorted(os.walk("raw_assets")):
@@ -107,10 +107,9 @@ jobs:
                   src = os.path.join(root, f)
                   rel = os.path.relpath(src, "raw_assets").replace("\\", "/")
                   low = rel.lower()
-                  if "encr" in low:
-                      continue
                   safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", rel)
 
+                  # 1. Audio from ALL folders
                   if low.endswith((".ogg", ".wav", ".mp3")):
                       try:
                           hdr = open(src, "rb").read(4)
@@ -129,6 +128,7 @@ jobs:
                                   manifest["sfx"].append(rp)
                       except Exception:
                           pass
+                  # 2. Fonts from ALL folders
                   elif low.endswith((".ttf", ".otf")):
                       try:
                           if open(src, "rb").read(4) in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
@@ -136,6 +136,7 @@ jobs:
                               manifest["fonts"].append("res://media/fonts/" + safe)
                       except Exception:
                           pass
+                  # 3. Valid PNG/JPG/WEBP from ALL folders
                   elif low.endswith((".png", ".jpg", ".jpeg", ".webp")):
                       try:
                           with Image.open(src) as ti:
@@ -145,19 +146,19 @@ jobs:
                           area = w * h
 
                           if any(k in low for k in ("explod", "explosion", "blast", "boom", "nuke")):
-                              fr = extract_single_clean_sprite(im)
+                              fr = slice_clean_frame(im)
                               if fr and (not manifest["explosion_tex"] or area > 4000):
                                   fr.save("project/media/props/explosion.png", "PNG")
                                   manifest["explosion_tex"] = "res://media/props/explosion.png"
                               continue
                           if "bomb" in low and not any(k in low for k in ("bg", "map", "mode", "level")):
-                              fr = extract_single_clean_sprite(im)
+                              fr = slice_clean_frame(im)
                               if fr and not manifest["bomb_tex"]:
                                   fr.save("project/media/props/bomb.png", "PNG")
                                   manifest["bomb_tex"] = "res://media/props/bomb.png"
                               continue
                           if ("crown" in low or "hat" in low) and not any(k in low for k in ("bg", "map", "mode", "level")):
-                              fr = extract_single_clean_sprite(im)
+                              fr = slice_clean_frame(im)
                               if fr and not manifest["crown_tex"]:
                                   fr.save("project/media/props/crown.png", "PNG")
                                   manifest["crown_tex"] = "res://media/props/crown.png"
@@ -168,7 +169,7 @@ jobs:
                               manifest["logo"] = "res://media/ui/game_logo.png"
                               continue
 
-                          # Platform & Ground Tiles
+                          # Platform & Level Tiles
                           if any(k in low for k in ("tile", "block", "brick", "ground", "floor", "plat", "wall", "crate")) and 24 <= w <= 512 and 24 <= h <= 512:
                               fn = f"tile_{t_i:03d}.png"
                               im.save(os.path.join("project/media/tiles", fn), "PNG")
@@ -176,8 +177,8 @@ jobs:
                               t_i += 1
                               continue
 
-                          # Full-size Stage / Map Backgrounds
-                          if any(k in low for k in ("map", "level", "arena", "stage", "world", "bg", "background", "mode")) and w >= 720 and h >= 400 and "small" not in low and "thumb" not in low and "icon" not in low:
+                          # Full-Screen Stage / Map Backgrounds
+                          if (any(k in low for k in ("map", "level", "arena", "stage", "world", "bg", "background", "mode")) or (w >= 960 and h >= 540)) and w >= 720 and h >= 400 and "small" not in low and "thumb" not in low and "icon" not in low:
                               fn = f"map_{m_i:03d}.png"
                               im.save(os.path.join("project/media/maps", fn), "PNG")
                               rp = "res://media/maps/" + fn
@@ -208,12 +209,12 @@ jobs:
                               u_i += 1
                               continue
 
-                          if any(bw in low for bw in bad_words):
+                          if any(bw in low for bw in skip_noise):
                               continue
 
                           # Face Expressions
                           if any(k in low for k in ("face", "eye", "eyes", "mouth", "expr", "emote", "blink", "wink")):
-                              fr = extract_single_clean_sprite(im)
+                              fr = slice_clean_frame(im)
                               if fr:
                                   fn = f"face_{f_i:03d}.png"
                                   fr.save(os.path.join("project/media/faces", fn), "PNG")
@@ -223,9 +224,9 @@ jobs:
                                   f_i += 1
                               continue
 
-                          # ALL Character Bodies (No artificial cap!)
-                          if any(k in low for k in ("char", "skin", "avatar", "player", "fighter") + prio_keys):
-                              fr = extract_single_clean_sprite(im)
+                          # ALL Character Skins from any folder
+                          if any(k in low for k in ("char", "skin", "avatar", "player", "fighter") + prio_keys) or (32 <= w <= 512 and 32 <= h <= 512):
+                              fr = slice_clean_frame(im)
                               if fr:
                                   fn = f"body_{b_i:03d}.png"
                                   fr.save(os.path.join("project/media/bodies", fn), "PNG")
@@ -245,7 +246,7 @@ jobs:
           if not manifest["announcer_packs"]:
               manifest["announcer_packs"]["Default"] = manifest["sfx"][:12]
           json.dump(manifest, open("project/media/manifest.json", "w", encoding="utf-8"), indent=2)
-          print(f"ALL ASSETS -> Bodies: {len(manifest['bodies'])}, UI: {u_i}, Maps: {len(manifest['maps'])}, Tiles: {len(manifest['tiles'])}, Announcers: {list(manifest['announcer_packs'].keys())}")
+          print(f"EXTRACTED ALL -> Bodies: {len(manifest['bodies'])}, UI: {u_i}, Maps: {len(manifest['maps'])}, Tiles: {len(manifest['tiles'])}, Announcers: {list(manifest['announcer_packs'].keys())}")
           EOF
           python3 organize_assets.py
 
@@ -299,13 +300,12 @@ jobs:
 
           var W: float = 1280.0
           var H: float = 720.0
-          var state: String = "menu" # menu, lobby, wheel, store, boxes, stats, friends, mods, online, settings, playing, podium
+          var state: String = "menu"
           var is_online_mode: bool = false
           var menu_idx: int = 0
           var store_page: int = 0
           var clickable_rects: Array = []
 
-          # XP, Levels, Mystery Boxes & Career Stats
           var coins: int = 600
           var player_level: int = 1
           var player_xp: int = 0
@@ -318,7 +318,6 @@ jobs:
           var goal_points: int = 50
           var selected_char: int = 0
 
-          # Friends & Mod Translator
           var friend_code: String = "MOD-" + str(randi_range(1000, 9999))
           var friends_list: Array = [
           	{"name": "Alex_MoD", "status": "In Lobby", "level": 14},
@@ -327,7 +326,6 @@ jobs:
           ]
           var translated_mods: Array = []
 
-          # Settings & Announcer
           var sfx_vol: float = 0.90
           var music_vol: float = 0.65
           var bots_count: int = 3
@@ -338,7 +336,6 @@ jobs:
           var voice_sample_idx: int = 0
           var screen_shake: float = 0.0
 
-          # Complete GameModes + Real Maps + Tile Textures
           var game_modes: Array = [
           	{"id": "explosion", "name": "EXPLOSION", "key": "explod"},
           	{"id": "falling_blocks", "name": "FALLING BLOCKS", "key": "fall"},
@@ -361,7 +358,6 @@ jobs:
           var current_tile_tex: Texture2D = null
           var current_map_name: String = "Arena"
 
-          # Animated Mutator Roulette Wheel
           var mutators: Array = [
           	{"id": "double_jump", "name": "Double Jump", "col": Color(0.20, 0.78, 1.0), "active": false},
           	{"id": "low_grav", "name": "Moon Gravity", "col": Color(0.65, 0.45, 0.98), "active": false},
@@ -388,7 +384,6 @@ jobs:
           	{"name": "A.I. BOT", "is_bot": true, "char_idx": 3, "ready": true, "score": 0, "anim_score": 0.0}
           ]
 
-          # Multi-Touch Controls
           var active_touches: Dictionary = {}
           var tc_l: bool = false
           var tc_r: bool = false
@@ -401,7 +396,6 @@ jobs:
           var just_esc: bool = false
           var tc_anim: Dictionary = {"l": 0.0, "r": 0.0, "d": 0.0, "j": 0.0, "act": 0.0, "esc": 0.0}
 
-          # Arena Entities & Sudden Death
           var bg_actors: Array = []
           var bg_confetti: Array = []
           var players: Array = []
@@ -423,7 +417,6 @@ jobs:
           var net_status: String = "Ready (Host or Join LAN)"
           var udp_peer: PacketPeerUDP = PacketPeerUDP.new()
 
-          # Media Streams & Menu/UI Textures
           var music_files: Array = []
           var sfx_files: Array = []
           var logo_tex: Texture2D = null
