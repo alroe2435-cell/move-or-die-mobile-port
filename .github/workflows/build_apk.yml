@@ -1575,7 +1575,6 @@ jobs:
           GRADLE_OPTS: "-Xmx4g -Dorg.gradle.jvmargs=-Xmx4g"
         run: |
           cd love-android
-          sed -i 's/applicationId .*/applicationId "com.awesome.moveordie"/' app/build.gradle || true
           find app/src -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Move or Die<\/string>/g' {} + || true
           echo "org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC" >> gradle.properties
           chmod +x gradlew
