@@ -21,6 +21,8 @@ env:
   # FILL: Replace with the direct release download URL for assets.zip
   DEFAULT_ASSETS_ZIP_URL: 'https://github.com/YOUR_USER/YOUR_REPO/releases/download/YOUR_TAG/assets.zip'
   DEFAULT_LOVE_ANDROID_BRANCH: 'main'
+  ANDROID_HOME: '/usr/local/lib/android/sdk'
+  ANDROID_SDK_ROOT: '/usr/local/lib/android/sdk'
 
 jobs:
   build-apk:
@@ -41,13 +43,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK and Build-Tools
+      - name: Ensure Android SDK platform and NDK are present
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+          SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null || true
+            "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+          fi
 
       - name: Clone love-android
         run: |
@@ -85,8 +87,11 @@ jobs:
 
       - name: Configure Gradle local.properties
         run: |
-          echo "sdk.dir=$ANDROID_HOME" > love-android/local.properties
-          echo "ndk.dir=$ANDROID_HOME/ndk/26.1.10909125" >> love-android/local.properties
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > love-android/local.properties
+          NDK_DIR=$(find "$ANDROID_SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$NDK_DIR" ]; then
+            echo "ndk.dir=$NDK_DIR" >> love-android/local.properties
+          fi
 
       - name: Build Debug APK
         working-directory: love-android
