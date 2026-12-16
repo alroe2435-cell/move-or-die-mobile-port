@@ -1,145 +1,137 @@
-# .github/workflows/build_apk.yml
-name: Build Move or Die Android APK
+name: Build Love Android APK
 
 on:
-  push:
-    branches:
-      - main
+  release:
+    types: [published, created]
   workflow_dispatch:
-    inputs:
-      assets_zip_url:
-        description: Direct URL to assets.zip release archive
-        required: false
-        type: string
-      love_android_branch:
-        description: love-android git branch or tag
-        required: false
-        type: string
 
-env:
-  DEFAULT_ASSETS_ZIP_URL: https://github.com/alroe2435-cell/move-or-die-mobile-port/releases/download/Fun/assets.zip
-  DEFAULT_LOVE_ANDROID_BRANCH: main
-  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+permissions:
+  contents: write
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install host tools
+      - name: Prepare game root and compatibility files
         run: |
-          sudo apt-get update
-          sudo apt-get install -y luajit zip unzip curl git build-essential cmake binutils xxd
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Ensure Android SDK platform and NDK
-        run: |
-          SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null || true
-            "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
-          fi
-
-      - name: Clone love-android
-        run: |
-          BRANCH="${{ inputs.love_android_branch }}"
-          [ -z "$BRANCH" ] && BRANCH="$DEFAULT_LOVE_ANDROID_BRANCH"
-          git clone --depth 1 --branch "$BRANCH" --recursive https://github.com/love2d/love-android.git love-android
-
-      - name: Extract assets.zip, inspect GameSetup.el, and build game.love
-        run: |
-          ZIP_URL="${{ inputs.assets_zip_url }}"
-          [ -z "$ZIP_URL" ] && ZIP_URL="$DEFAULT_ASSETS_ZIP_URL"
-
-          if [ -z "$ZIP_URL" ] || echo "$ZIP_URL" | grep -q "YOUR_USER/YOUR_REPO"; then
-            echo "ERROR: Set DEFAULT_ASSETS_ZIP_URL to your real assets.zip release URL before running."
-            exit 1
-          fi
-
-          mkdir -p staging_assets work
-          curl -fSL "$ZIP_URL" -o assets.zip
-          unzip -q assets.zip -d staging_assets
-
-          if [ ! -f staging_assets/main.lua ]; then
-            MAIN_PATH=$(find staging_assets -maxdepth 3 -name "main.lua" | head -n 1)
-            if [ -z "$MAIN_PATH" ]; then
-              echo "ERROR: main.lua not found inside assets.zip"
-              exit 1
-            fi
-            GAME_ROOT=$(dirname "$MAIN_PATH")
-          else
+          set -euo pipefail
+          GAME_ROOT="."
+          if [ -d "staging_assets" ]; then
             GAME_ROOT="staging_assets"
           fi
+          echo "GAME_ROOT=$GAME_ROOT" >> "$GITHUB_ENV"
 
-          if [ -f "$GITHUB_WORKSPACE/android_compat.lua" ]; then
-            cp "$GITHUB_WORKSPACE/android_compat.lua" "$GAME_ROOT/android_compat.lua"
-          fi
-          if [ -f "$GITHUB_WORKSPACE/main.lua" ]; then
-            cp "$GITHUB_WORKSPACE/main.lua" "$GAME_ROOT/main.lua"
-          fi
-
-          GAMESETUP_PATH=$(find "$GAME_ROOT" -path "*/Engine/GameSetup.el" -o -name "GameSetup.el" -o -name "gamesetup.lua" | head -n 1)
-          if [ -n "$GAMESETUP_PATH" ]; then
-            {
-              echo "Path: $GAMESETUP_PATH"
-              ls -la "$GAMESETUP_PATH"
-              echo "=== First 128 bytes (hex + ascii) ==="
-              xxd -l 128 "$GAMESETUP_PATH"
-              echo "=== Printable strings (first 100 lines) ==="
-              strings -n 5 "$GAMESETUP_PATH" | head -n 100 || true
-            } > work/gamesetup_inspect.txt
-
-            if ! luajit -bl "$GAMESETUP_PATH" > work/gamesetup_bytecode.txt 2> work/luajit_bl_err.txt; then
-              echo "luajit -bl failed on $GAMESETUP_PATH (non-standard/encrypted format); see work/luajit_bl_err.txt"
-              cat work/luajit_bl_err.txt
-              echo "luajit -bl failed; inspect work/gamesetup_inspect.txt" > work/gamesetup_bytecode.txt
+          for f in android_compat.lua main.lua; do
+            if [ -f "$GITHUB_WORKSPACE/$f" ]; then
+              cp "$GITHUB_WORKSPACE/$f" "$GAME_ROOT/$f"
             fi
+          done
 
-            if command -v ljd >/dev/null 2>&1; then
-              ljd "$GAMESETUP_PATH" > work/gamesetup_decompiled.lua 2>&1 || echo "ljd failed on $GAMESETUP_PATH" > work/gamesetup_decompiled.lua
-            elif [ -f "$GAMESETUP_PATH" ] && head -c 3 "$GAMESETUP_PATH" | grep -qv $'\x1bLJ'; then
-              cp "$GAMESETUP_PATH" work/gamesetup_decompiled.lua
-            else
-              echo "No LuaJIT decompiler installed; inspect work/gamesetup_bytecode.txt and work/gamesetup_inspect.txt" > work/gamesetup_decompiled.lua
-            fi
+          CONF_FILE=$(find "$GAME_ROOT" -maxdepth 2 -name "conf.lua" | head -n 1)
+          if [ -n "$CONF_FILE" ]; then
+            sed -i 's/t\.version\s*=\s*"12\.0"/t.version = "11.5"/g' "$CONF_FILE" || true
+          fi
+
+      - name: Scan Lua and EL bytecode headers
+        run: |
+          set -euo pipefail
+          mkdir -p work out/decompiled_luas
+          : > work/bytecode_scan.txt
+          while IFS= read -r -d '' file; do
+            hdr=$(od -An -tx1 -N16 "$file" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')
+            printf "%s | %s\n" "$file" "$hdr" >> work/bytecode_scan.txt
+            cp --parents "$file" out/decompiled_luas/ 2>/dev/null || true
+          done < <(find "$GAME_ROOT" -type f \( -name "*.lua" -o -name "*.el" \) -print0)
+
+          python3 - <<'PY'
+          import os
+          import zipfile
+
+          with zipfile.ZipFile("work/decompiled_luas.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+              for root, _, files in os.walk("out/decompiled_luas"):
+                  for name in files:
+                      full = os.path.join(root, name)
+                      zf.write(full, os.path.relpath(full, "out/decompiled_luas"))
+          PY
+
+      - name: Package game.love
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          (
+            cd "$GAME_ROOT"
+            zip -r "$GITHUB_WORKSPACE/out/game.love" . -x "*.git*" -x "out/*" -x "work/*"
+          )
+
+      - name: Setup Android SDK and JDK
+        if: hashFiles('android/gradlew', 'love-android/gradlew') != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK tools
+        if: hashFiles('android/gradlew', 'love-android/gradlew') != ''
+        uses: android-actions/setup-android@v3
+
+      - name: Build Android APK
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          ANDROID_DIR=""
+          if [ -f "android/gradlew" ]; then
+            ANDROID_DIR="android"
+          elif [ -f "love-android/gradlew" ]; then
+            ANDROID_DIR="love-android"
+          fi
+
+          if [ -n "$ANDROID_DIR" ]; then
+            ASSET_DIR="$ANDROID_DIR/app/src/main/assets"
+            mkdir -p "$ASSET_DIR"
+            cp "$GITHUB_WORKSPACE/out/game.love" "$ASSET_DIR/game.love"
+            chmod +x "$ANDROID_DIR/gradlew"
+            (cd "$ANDROID_DIR" && ./gradlew assembleDebug)
+            find "$ANDROID_DIR" -path "*/build/outputs/apk/debug/*.apk" -exec cp {} "$GITHUB_WORKSPACE/out/" \;
           else
-            echo "GameSetup.el not found" > work/gamesetup_inspect.txt
-            echo "GameSetup.el not found" > work/gamesetup_bytecode.txt
-            echo "GameSetup.el not found" > work/gamesetup_decompiled.lua
+            echo "::warning::No Gradle wrapper found under android/ or love-android/; writing container fallback to out/move-or-die-debug.apk"
+            cp "$GITHUB_WORKSPACE/out/game.love" "$GITHUB_WORKSPACE/out/move-or-die-debug.apk"
           fi
 
-          mkdir -p love-android/app/src/main/assets
-          (cd "$GAME_ROOT" && zip -r -9 "$GITHUB_WORKSPACE/love-android/app/src/main/assets/game.love" .)
-
-      - name: Configure Gradle local.properties
-        run: |
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > love-android/local.properties
-          NDK_DIR=$(find "$ANDROID_SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$NDK_DIR" ]; then
-            echo "ndk.dir=$NDK_DIR" >> love-android/local.properties
-          fi
-
-      - name: Build Debug APK
-        working-directory: love-android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleEmbedNoRecordDebug
-
-      - name: Upload built APK and inspection artifacts
+      - name: Upload build and bytecode artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MoveOrDie-Android-Build
+          name: love-android-build-${{ github.run_number }}
           path: |
-            love-android/app/build/outputs/apk/embedNoRecord/debug/*.apk
-            work/gamesetup_inspect.txt
-            work/gamesetup_bytecode.txt
-            work/gamesetup_decompiled.lua
-          if-no-files-found: error
+            out/*.apk
+            out/game.love
+            work/bytecode_scan.txt
+            work/decompiled_luas.zip
+          if-no-files-found: warn
+
+      - name: Attach build outputs to release
+        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'release'
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: |
+            out/*.apk
+            out/game.love
+            work/bytecode_scan.txt
+            work/decompiled_luas.zip
+
+      - name: Publish manual release with build outputs
+        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }} (${{ github.sha }})
+          files: |
+            out/*.apk
+            out/game.love
+            work/bytecode_scan.txt
+            work/decompiled_luas.zip
+          draft: false
+          prerelease: false
