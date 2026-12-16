@@ -1,8 +1,8 @@
 name: Build Love Android APK
 
 on:
-  release:
-    types: [published, created]
+  push:
+    branches: [ "**" ]
   workflow_dispatch:
 
 permissions:
@@ -111,20 +111,8 @@ jobs:
             work/decompiled_luas.zip
           if-no-files-found: warn
 
-      - name: Attach build outputs to release
+      - name: Publish release with APK and inspected Lua bundle
         uses: softprops/action-gh-release@v2
-        if: github.event_name == 'release'
-        with:
-          tag_name: ${{ github.event.release.tag_name }}
-          files: |
-            out/*.apk
-            out/game.love
-            work/bytecode_scan.txt
-            work/decompiled_luas.zip
-
-      - name: Publish manual release with build outputs
-        uses: softprops/action-gh-release@v2
-        if: github.event_name == 'workflow_dispatch'
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }} (${{ github.sha }})
