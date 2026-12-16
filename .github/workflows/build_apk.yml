@@ -31,7 +31,7 @@ jobs:
       - name: Install host tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y luajit zip unzip curl
+          sudo apt-get install -y luajit zip unzip curl git build-essential cmake
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -78,11 +78,19 @@ jobs:
             GAME_ROOT="staging_assets"
           fi
 
-          GAMESETUP_PATH=$(find "$GAME_ROOT" -path "*/Engine/GameSetup.el" -o -name "GameSetup.el" | head -n 1)
+          GAMESETUP_PATH=$(find "$GAME_ROOT" -path "*/Engine/GameSetup.el" -o -name "GameSetup.el" -o -name "gamesetup.lua" | head -n 1)
           if [ -n "$GAMESETUP_PATH" ]; then
             luajit -bl "$GAMESETUP_PATH" > work/gamesetup_bytecode.txt
+            if command -v ljd >/dev/null 2>&1; then
+              ljd "$GAMESETUP_PATH" > work/gamesetup_decompiled.lua 2>&1 || echo "ljd failed on $GAMESETUP_PATH" > work/gamesetup_decompiled.lua
+            elif [ -f "$GAMESETUP_PATH" ] && head -c 3 "$GAMESETUP_PATH" | grep -qv $'\x1bLJ'; then
+              cp "$GAMESETUP_PATH" work/gamesetup_decompiled.lua
+            else
+              echo "No LuaJIT decompiler installed; inspect work/gamesetup_bytecode.txt" > work/gamesetup_decompiled.lua
+            fi
           else
             echo "GameSetup.el not found" > work/gamesetup_bytecode.txt
+            echo "GameSetup.el not found" > work/gamesetup_decompiled.lua
           fi
 
           mkdir -p love-android/app/src/main/assets
@@ -109,4 +117,5 @@ jobs:
           path: |
             love-android/app/build/outputs/apk/embedNoRecord/debug/*.apk
             work/gamesetup_bytecode.txt
+            work/gamesetup_decompiled.lua
           if-no-files-found: error
