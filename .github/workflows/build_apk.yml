@@ -1,99 +1,112 @@
 name: Build Move or Die Android APK
-​on:
-push:
-branches:
-- main
-workflow_dispatch:
-inputs:
-assets_zip_url:
-description: 'Direct download URL to assets.zip from your GitHub release'
-required: false
-default: 'https://github.com/YOUR_USER/YOUR_REPO/releases/download/YOUR_TAG/assets.zip'
-type: string
-love_android_branch:
-description: 'love-android branch/tag (e.g. main or 11.5)'
-required: false
-default: 'main'
-type: string
-​env:
-​FILL: Replace with the direct release download URL for assets.zip
-​DEFAULT_ASSETS_ZIP_URL: 'https://github.com/YOUR_USER/YOUR_REPO/releases/download/YOUR_TAG/assets.zip'
-DEFAULT_LOVE_ANDROID_BRANCH: 'main'
-ANDROID_HOME: '/usr/local/lib/android/sdk'
-ANDROID_SDK_ROOT: '/usr/local/lib/android/sdk'
-​jobs:
-build-apk:
-runs-on: ubuntu-latest
-​steps:
-- name: Checkout repository
-uses: actions/checkout@v4
-​- name: Install host tools (LuaJIT, zip, unzip, curl)
-run: |
-sudo apt-get update
-sudo apt-get install -y luajit zip unzip curl
-​- name: Set up JDK 17
-uses: actions/setup-java@v4
-with:
-distribution: 'temurin'
-java-version: '17'
-​- name: Ensure Android SDK platform and NDK are present
-run: |
-SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | sort -V | tail -n 1)
-if [ -n "$SDKMANAGER" ]; then
-yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null || true
-"$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
-fi
-​- name: Clone love-android
-run: |
-BRANCH="${{ inputs.love_android_branch }}"
-[ -z "$BRANCH" ] && BRANCH="$DEFAULT_LOVE_ANDROID_BRANCH"
-git clone --depth 1 --branch "$BRANCH" --recursive https://github.com/love2d/love-android.git love-android
-​- name: Extract assets.zip, dump GameSetup.el bytecode, and build game.love
-run: |
-ZIP_URL="${{ inputs.assets_zip_url }}"
-[ -z "$ZIP_URL" ] && ZIP_URL="$DEFAULT_ASSETS_ZIP_URL"
-​if [ -z "$ZIP_URL" ] \vert{}\vert{} echo "$ZIP_URL" | grep -q "YOUR_USER/YOUR_REPO"; then
-echo "ERROR: Set DEFAULT_ASSETS_ZIP_URL to your real assets.zip release URL before running."
-exit 1
-fi
-​mkdir -p staging_assets work
-curl -fSL "$ZIP_URL" -o assets.zip
-unzip -q assets.zip -d staging_assets
-​if [ ! -f staging_assets/main.lua ]; then
-MAIN_PATH=$(find staging_assets -maxdepth 3 -name "main.lua" | head -n 1)
-if [ -z "MAIN_PATH" ]; then
-echo "ERROR: main.lua not found inside assets.zip"
-exit 1
-fi
-GAME_ROOT=(dirname "$MAIN_PATH")
-else
-GAME_ROOT="staging_assets"
-fi
-​GAMESETUP_PATH=$(find "$GAME_ROOT" -path "*/Engine/GameSetup.el" -o -name "GameSetup.el" | head -n 1)
-if [ -n "$GAMESETUP_PATH" ]; then
-luajit -bl "$GAMESETUP_PATH" > work/gamesetup_bytecode.txt
-else
-echo "GameSetup.el not found" > work/gamesetup_bytecode.txt
-fi
-​mkdir -p love-android/app/src/main/assets
-(cd "$GAME_ROOT" && zip -r -9 "$GITHUB_WORKSPACE/love-android/app/src/main/assets/game.love" .)
-​- name: Configure Gradle local.properties
-run: |
-echo "sdk.dir=ANDROID_SDK_ROOT" > love-android/local.properties
-NDK_DIR=(find "$ANDROID_SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
-if [ -n "$NDK_DIR" ]; then
-echo "ndk.dir=$NDK_DIR" >> love-android/local.properties
-fi
-​- name: Build Debug APK
-working-directory: love-android
-run: |
-chmod +x gradlew
-./gradlew assembleEmbedNoRecordDebug
-​- name: Upload built APK and bytecode listing
-uses: actions/upload-artifact@v4
-with:
-name: MoveOrDie-Android-Build
-path: |
-love-android/app/build/outputs/apk/embedNoRecord/debug/*.apk
-work/gamesetup_bytecode.txt
-if-no-files-found: error
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      assets_zip_url:
+        description: Direct URL to assets.zip release archive
+        required: false
+        type: string
+      love_android_branch:
+        description: love-android git branch or tag
+        required: false
+        type: string
+
+env:
+  DEFAULT_ASSETS_ZIP_URL: https://github.com/YOUR_USER/YOUR_REPO/releases/download/YOUR_TAG/assets.zip
+  DEFAULT_LOVE_ANDROID_BRANCH: main
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit zip unzip curl
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK platform and NDK
+        run: |
+          SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null || true
+            "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+          fi
+
+      - name: Clone love-android
+        run: |
+          BRANCH="${{ inputs.love_android_branch }}"
+          [ -z "$BRANCH" ] && BRANCH="$DEFAULT_LOVE_ANDROID_BRANCH"
+          git clone --depth 1 --branch "$BRANCH" --recursive https://github.com/love2d/love-android.git love-android
+
+      - name: Extract assets.zip and build game.love
+        run: |
+          ZIP_URL="${{ inputs.assets_zip_url }}"
+          [ -z "$ZIP_URL" ] && ZIP_URL="$DEFAULT_ASSETS_ZIP_URL"
+
+          if [ -z "$ZIP_URL" ] || echo "$ZIP_URL" | grep -q "YOUR_USER/YOUR_REPO"; then
+            echo "ERROR: Set DEFAULT_ASSETS_ZIP_URL to your real assets.zip release URL before running."
+            exit 1
+          fi
+
+          mkdir -p staging_assets work
+          curl -fSL "$ZIP_URL" -o assets.zip
+          unzip -q assets.zip -d staging_assets
+
+          if [ ! -f staging_assets/main.lua ]; then
+            MAIN_PATH=$(find staging_assets -maxdepth 3 -name "main.lua" | head -n 1)
+            if [ -z "$MAIN_PATH" ]; then
+              echo "ERROR: main.lua not found inside assets.zip"
+              exit 1
+            fi
+            GAME_ROOT=$(dirname "$MAIN_PATH")
+          else
+            GAME_ROOT="staging_assets"
+          fi
+
+          GAMESETUP_PATH=$(find "$GAME_ROOT" -path "*/Engine/GameSetup.el" -o -name "GameSetup.el" | head -n 1)
+          if [ -n "$GAMESETUP_PATH" ]; then
+            luajit -bl "$GAMESETUP_PATH" > work/gamesetup_bytecode.txt
+          else
+            echo "GameSetup.el not found" > work/gamesetup_bytecode.txt
+          fi
+
+          mkdir -p love-android/app/src/main/assets
+          (cd "$GAME_ROOT" && zip -r -9 "$GITHUB_WORKSPACE/love-android/app/src/main/assets/game.love" .)
+
+      - name: Configure Gradle local.properties
+        run: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > love-android/local.properties
+          NDK_DIR=$(find "$ANDROID_SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$NDK_DIR" ]; then
+            echo "ndk.dir=$NDK_DIR" >> love-android/local.properties
+          fi
+
+      - name: Build Debug APK
+        working-directory: love-android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleEmbedNoRecordDebug
+
+      - name: Upload built APK and bytecode listing
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Build
+          path: |
+            love-android/app/build/outputs/apk/embedNoRecord/debug/*.apk
+            work/gamesetup_bytecode.txt
+          if-no-files-found: error
