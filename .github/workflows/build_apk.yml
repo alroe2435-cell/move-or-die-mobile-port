@@ -1563,9 +1563,11 @@ jobs:
           '
 
           mkdir -p love-android/app/src/embed/assets love-android/app/src/main/assets
+          cp -rf game_bundle/* love-android/app/src/embed/assets/
+          cp -rf game_bundle/* love-android/app/src/main/assets/
           (cd game_bundle && zip -6 -r ../love-android/app/src/embed/assets/game.love .)
           cp -f love-android/app/src/embed/assets/game.love love-android/app/src/main/assets/game.love
-          ls -lh love-android/app/src/embed/assets/game.love
+          ls -la love-android/app/src/embed/assets/
       - name: Build & Sign Standalone LÖVE 11.5 MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
