@@ -1562,8 +1562,9 @@ jobs:
                       im.resize((192, 192)).save(os.path.join(d, fn), "PNG")
           '
 
-          mkdir -p love-android/app/src/embed/assets
-          (cd game_bundle && zip -0 -r ../love-android/app/src/embed/assets/game.love .)
+          mkdir -p love-android/app/src/embed/assets love-android/app/src/main/assets
+          (cd game_bundle && zip -6 -r ../love-android/app/src/embed/assets/game.love .)
+          cp -f love-android/app/src/embed/assets/game.love love-android/app/src/main/assets/game.love
           ls -lh love-android/app/src/embed/assets/game.love
       - name: Build & Sign Standalone LÖVE 11.5 MoveOrDie.apk
         env:
@@ -1575,7 +1576,6 @@ jobs:
           sed -i 's/applicationId .*/applicationId "com.awesome.moveordie"/' app/build.gradle || true
           find app/src -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Move or Die<\/string>/g' {} + || true
           echo "org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC" >> gradle.properties
-          sed -i 's/android {/android {\n    aaptOptions { noCompress "love" }/' app/build.gradle || true
           chmod +x gradlew
           ./gradlew assembleEmbedNoRecordRelease --no-daemon --max-workers=2
           cd ..
