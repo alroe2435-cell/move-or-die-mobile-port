@@ -1,6 +1,6 @@
 # build_apk.yml
 
-name: Build Move or Die Clean LÖVE 11.5 APK
+name: Build Move or Die Clean LÖVE 11.5a APK
 on:
   workflow_dispatch:
   push:
@@ -20,11 +20,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Clone LÖVE 11.5 Android & Install Pillow
+      - name: Clone LÖVE 11.5a Android & Install Pillow
         run: |
           pip install -q Pillow
           H="github.com"
-          git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5 "https://${H}/love2d/love-android.git" love-android
+          git clone --depth 1 --recurse-submodules --shallow-submodules --branch 11.5a "https://${H}/love2d/love-android.git" love-android
           find love-android -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.lua" \) -exec sed -i 's/Compatibility Warning/Bypassed Warning/g' {} + || true
       - name: Extract All Valid Unencrypted Assets & Build Clean Lua Game
         env:
@@ -1568,7 +1568,7 @@ jobs:
           (cd game_bundle && zip -6 -r ../love-android/app/src/embed/assets/game.love .)
           cp -f love-android/app/src/embed/assets/game.love love-android/app/src/main/assets/game.love
           ls -la love-android/app/src/embed/assets/
-      - name: Build & Sign Standalone LÖVE 11.5 MoveOrDie.apk
+      - name: Build & Sign Standalone LÖVE 11.5a MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
