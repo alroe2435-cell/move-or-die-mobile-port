@@ -31,7 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
         run: |
-          mkdir -p game_bundle/media/audio game_bundle/media/bodies game_bundle/media/faces game_bundle/media/maps game_bundle/media/tiles game_bundle/media/ui game_bundle/media/props game_bundle/media/fonts game_bundle/raw_assets download raw_assets
+          mkdir -p game_bundle/media/audio game_bundle/media/bodies game_bundle/media/faces game_bundle/media/maps game_bundle/media/tiles game_bundle/media/ui game_bundle/media/props game_bundle/media/fonts download raw_assets
           gh release download Fun -R "$REPO_NAME" -D download || true
           [ -f download/assets.zip ] && unzip -qn download/assets.zip -d raw_assets || true
 
@@ -45,7 +45,7 @@ jobs:
               "btn_tex": "", "panel_tex": "", "store_tex": "", "quick_tex": "",
               "explosion_tex": "", "bomb_tex": "", "crown_tex": "",
               "bodies": [], "faces": {"idle": [], "happy": [], "scared": [], "dead": []},
-              "maps": [], "tiles": [], "ui_icons": [], "all_files": [],
+              "maps": [], "tiles": [], "ui_icons": [], "total_scanned": 0,
               "announcer_packs": {}, "music": [], "sfx": [], "fonts": []
           }
 
@@ -102,7 +102,6 @@ jobs:
                   low = rel.lower()
                   safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", rel)
 
-                  # Skip PC binaries/executables and compiled LuaJIT bytecode (\x1bLJ) that would break Android draw
                   if low.endswith(pc_exec_exts):
                       continue
                   try:
@@ -112,15 +111,7 @@ jobs:
                   except Exception:
                       continue
 
-                  # Copy every unencrypted game data file (JSON, INI, XML, TXT, shaders, audio, images, etc.) into game_bundle/raw_assets
-                  if low not in ("main.lua", "conf.lua"):
-                      dst_raw = os.path.join("game_bundle/raw_assets", rel)
-                      os.makedirs(os.path.dirname(dst_raw), exist_ok=True)
-                      try:
-                          shutil.copy2(src, dst_raw)
-                          manifest["all_files"].append("raw_assets/" + rel)
-                      except Exception:
-                          pass
+                  manifest["total_scanned"] += 1
 
                   if low.endswith((".ogg", ".wav", ".mp3")):
                       try:
@@ -160,43 +151,45 @@ jobs:
 
                           if any(k in low for k in ("awesome", "thoseawesome", "studio", "splash", "tag_logo")) and area > best_studio:
                               best_studio = area
-                              im.save("game_bundle/media/ui/studio_logo.png", "PNG")
+                              im.save("game_bundle/media/ui/studio_logo.png", "PNG", optimize=True)
                               manifest["studio_logo"] = "media/ui/studio_logo.png"
                               continue
                           if any(k in low for k in ("explod", "explosion", "blast", "boom", "nuke")):
                               fr = slice_clean_frame(im)
                               if fr and (not manifest["explosion_tex"] or area > 4000):
-                                  fr.save("game_bundle/media/props/explosion.png", "PNG")
+                                  fr.save("game_bundle/media/props/explosion.png", "PNG", optimize=True)
                                   manifest["explosion_tex"] = "media/props/explosion.png"
                               continue
                           if "bomb" in low and not any(k in low for k in ("bg", "map", "mode", "level")):
                               fr = slice_clean_frame(im)
                               if fr and not manifest["bomb_tex"]:
-                                  fr.save("game_bundle/media/props/bomb.png", "PNG")
+                                  fr.save("game_bundle/media/props/bomb.png", "PNG", optimize=True)
                                   manifest["bomb_tex"] = "media/props/bomb.png"
                               continue
                           if ("crown" in low or "hat" in low) and not any(k in low for k in ("bg", "map", "mode", "level")):
                               fr = slice_clean_frame(im)
                               if fr and not manifest["crown_tex"]:
-                                  fr.save("game_bundle/media/props/crown.png", "PNG")
+                                  fr.save("game_bundle/media/props/crown.png", "PNG", optimize=True)
                                   manifest["crown_tex"] = "media/props/crown.png"
                               continue
                           if any(k in low for k in ("logo", "title", "moveordie")) and w >= 160 and w > h * 1.15 and area > best_logo:
                               best_logo = area
-                              im.save("game_bundle/media/ui/game_logo.png", "PNG")
+                              im.save("game_bundle/media/ui/game_logo.png", "PNG", optimize=True)
                               manifest["logo"] = "media/ui/game_logo.png"
                               continue
 
                           if any(k in low for k in ("tile", "block", "brick", "ground", "floor", "plat", "wall", "crate", "spike")) and 24 <= w <= 512 and 24 <= h <= 512:
                               fn = f"tile_{t_i:03d}.png"
-                              im.save(os.path.join("game_bundle/media/tiles", fn), "PNG")
+                              im.save(os.path.join("game_bundle/media/tiles", fn), "PNG", optimize=True)
                               manifest["tiles"].append({"name": clean_label(f), "path": "media/tiles/" + fn})
                               t_i += 1
                               continue
 
                           if (any(k in low for k in ("map", "level", "arena", "stage", "world", "bg", "background", "mode")) or (w >= 960 and h >= 540)) and w >= 720 and h >= 400 and "small" not in low and "thumb" not in low and "icon" not in low:
                               fn = f"map_{m_i:03d}.png"
-                              im.save(os.path.join("game_bundle/media/maps", fn), "PNG")
+                              if w > 1280 or h > 720:
+                                  im = im.resize((1280, 720), Image.Resampling.LANCZOS)
+                              im.save(os.path.join("game_bundle/media/maps", fn), "PNG", optimize=True)
                               rp = "media/maps/" + fn
                               if "menu" in low and area > best_bg:
                                   best_bg = area
@@ -208,7 +201,7 @@ jobs:
 
                           if any(k in low for k in ("ui/", "menu/", "hud/", "lobby/", "store/", "button", "btn", "panel", "banner", "ready", "online", "quick", "icon")):
                               fn = f"ui_{u_i:03d}.png"
-                              im.save(os.path.join("game_bundle/media/ui", fn), "PNG")
+                              im.save(os.path.join("game_bundle/media/ui", fn), "PNG", optimize=True)
                               rp = "media/ui/" + fn
                               if "online" in low and not manifest["online_tex"]:
                                   manifest["online_tex"] = rp
@@ -234,7 +227,7 @@ jobs:
                               fr = slice_clean_frame(im)
                               if fr:
                                   fn = f"face_{f_i:03d}.png"
-                                  fr.save(os.path.join("game_bundle/media/faces", fn), "PNG")
+                                  fr.save(os.path.join("game_bundle/media/faces", fn), "PNG", optimize=True)
                                   rp = "media/faces/" + fn
                                   grp = "dead" if any(k in low for k in ("dead", "die", "hurt", "pain", "ko", "sad")) else ("scared" if any(k in low for k in ("scare", "panic", "shock", "fear", "sweat")) else ("happy" if any(k in low for k in ("happy", "win", "joy", "smile")) else "idle"))
                                   manifest["faces"][grp].append(rp)
@@ -245,7 +238,7 @@ jobs:
                               fr = slice_clean_frame(im)
                               if fr:
                                   fn = f"body_{b_i:03d}.png"
-                                  fr.save(os.path.join("game_bundle/media/bodies", fn), "PNG")
+                                  fr.save(os.path.join("game_bundle/media/bodies", fn), "PNG", optimize=True)
                                   manifest["bodies"].append({
                                       "name": clean_label(f),
                                       "path": "media/bodies/" + fn,
@@ -277,7 +270,7 @@ jobs:
 
           with open("game_bundle/media_manifest.lua", "w", encoding="utf-8") as out:
               out.write("return " + to_lua(manifest) + "\n")
-          print(f"LÖVE ASSETS -> Total Copied: {len(manifest['all_files'])}, Bodies: {len(manifest['bodies'])}, UI: {u_i}, Maps: {len(manifest['maps'])}, StudioLaugh: {manifest['studio_laugh']}")
+          print(f"LÖVE ASSETS -> Scanned: {manifest['total_scanned']}, Bodies: {len(manifest['bodies'])}, UI: {u_i}, Maps: {len(manifest['maps'])}, StudioLaugh: {manifest['studio_laugh']}")
           EOF
           python3 organize_love_assets.py
 
@@ -298,7 +291,7 @@ jobs:
           local manifest = require("media_manifest")
 
           local W, H = 1280, 720
-          local state = "splash" -- splash, menu, lobby, wheel, piggy, store, boxes, stats, friends, mods, online, settings, playing, podium
+          local state = "splash"
           local splash_timer = 0
           local splash_dur = 3.2
           local is_online = false
@@ -306,7 +299,6 @@ jobs:
           local store_page = 1
           local click_rects = {}
 
-          -- Profile, XP, Levels, Daily Contribution (Piggy Bank), Mystery Boxes & Stats
           local coins = 255
           local piggy_coins = 150
           local piggy_goal = 500
@@ -317,7 +309,6 @@ jobs:
           local wins, losses, matches, kills = 0, 0, 0, 0
           local goal_points = 50
 
-          -- Friends & Mod Translator
           local friend_code = "MOD-" .. tostring(math.random(1000, 9999))
           local friends = {
             { name = "Alex_MoD", status = "In Lobby", level = 14 },
@@ -326,7 +317,6 @@ jobs:
           }
           local translated_mods = {}
 
-          -- Settings & Announcer
           local sfx_vol = 0.9
           local music_vol = 0.65
           local bots_count = 3
@@ -337,7 +327,6 @@ jobs:
           local screen_shake = 0
           local logo_pulse = 0
 
-          -- GameModes & Mutator Wheel
           local game_modes = {
             { id = "spike_floor", name = "SILVER SPIKES", key = "spike" },
             { id = "explosion", name = "EXPLOSION", key = "explod" },
@@ -366,7 +355,6 @@ jobs:
           }
           local wheel_angle, wheel_vel, wheel_tick, wheel_wait, wheel_picked = 0, 0, -1, 1.2, ""
 
-          -- Loaded Images & Audio
           local studio_logo_img, logo_img, menu_bg_img, online_img, ready_img, store_img, quick_img, btn_img, panel_img, exp_img
           local ui_icon_imgs = {}
           local characters = {}
@@ -385,13 +373,11 @@ jobs:
             { name = "A.I. BOT", is_bot = true, char_idx = 4, score = 0, anim_score = 0 }
           }
 
-          -- Multi-Touch Controls
           local touches = {}
           local tc = { l = false, r = false, d = false, j = false, act = false, esc = false }
           local just_j, just_act, just_esc = false, false, false
           local tc_anim = { l = 0, r = 0, d = 0, j = 0, act = 0, esc = 0 }
 
-          -- Arena & Entities
           local bg_actors, bg_confetti, players, platforms, particles, exp_zones, loot_coins = {}, {}, {}, {}, {}, {}, {}
           local round_timer, exp_cd, swap_timer = 22.0, 1.2, 5.0
           local sudden_death, sd_wall_x, winner_id = false, 0, -1
@@ -651,7 +637,6 @@ jobs:
               table.insert(bg_confetti, { x = math.random(0, W), y = math.random(0, H), vy = math.random(35, 85), sz = math.random(6, 10), col = slot_cols[(i % 4) + 1] })
             end
 
-            -- Play Those Awesome Guys startup laugh immediately on splash screen!
             play_studio_laugh()
           end
 
@@ -1156,7 +1141,6 @@ jobs:
           function love.draw()
             click_rects = {}
 
-            -- Those Awesome Guys Studio Startup Splash Screen with Signature Laugh!
             if state == "splash" then
               love.graphics.clear(0.05, 0.06, 0.11)
               local alpha = math.min(1.0, splash_timer * 2.5) * math.min(1.0, (splash_dur - splash_timer) * 2.5)
@@ -1170,7 +1154,7 @@ jobs:
                 draw_shadow_text("THOSE AWESOME GUYS", 0, H * 0.38, big_font, {1.0, 0.85, 0.20, alpha}, "center", W)
                 draw_shadow_text("PRESENTS", 0, H * 0.48, med_font, {0.30, 0.88, 1.0, alpha}, "center", W)
               end
-              draw_shadow_text(string.format("Loaded %d Game Files  |  Tap to Skip", #manifest.all_files), 0, H * 0.82, small_font, {0.7, 0.78, 0.9, alpha}, "center", W)
+              draw_shadow_text(string.format("Scanned %d Assets  |  Tap to Skip", manifest.total_scanned), 0, H * 0.82, small_font, {0.7, 0.78, 0.9, alpha}, "center", W)
               return
             end
 
@@ -1263,7 +1247,7 @@ jobs:
               love.graphics.setColor(0.05, 0.07, 0.12, 0.78)
               love.graphics.rectangle("fill", rx, ny, rw, 86, 8, 8)
               draw_shadow_text("THE MOVE OR DIE 5 YEAR ADVENTURE!", rx + 12, ny + 10, ui_font, {0.30, 0.88, 1.0})
-              draw_shadow_text(string.format("%d files packed! Valid skins, maps, silver spikes & mutator wheel active!", #manifest.all_files), rx + 12, ny + 38, small_font, {0.9, 0.92, 0.95}, "left", rw - 24)
+              draw_shadow_text("Valid skins, maps, silver spikes & mutator wheel active!", rx + 12, ny + 38, small_font, {0.9, 0.92, 0.95}, "left", rw - 24)
 
               local wr = math.floor((wins / math.max(1, matches)) * 100)
               local px, py, pw = W * 0.58, H * 0.68, W * 0.30
@@ -1546,7 +1530,6 @@ jobs:
             end
             love.graphics.pop()
 
-            -- Responsive Touch Buttons
             local btns_tc = {
               { x = W * 0.085, y = H * 0.78, r = H * 0.075, p = tc_anim.l, c = {0.25, 0.78, 1.0}, t = "<" },
               { x = W * 0.225, y = H * 0.78, r = H * 0.075, p = tc_anim.r, c = {0.25, 0.78, 1.0}, t = ">" },
@@ -1580,17 +1563,21 @@ jobs:
           '
 
           mkdir -p love-android/app/src/embed/assets
-          (cd game_bundle && zip -9 -r ../love-android/app/src/embed/assets/game.love .)
+          (cd game_bundle && zip -0 -r ../love-android/app/src/embed/assets/game.love .)
+          ls -lh love-android/app/src/embed/assets/game.love
       - name: Build & Sign Standalone LÖVE 11.5 MoveOrDie.apk
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.repository }}
+          GRADLE_OPTS: "-Xmx4g -Dorg.gradle.jvmargs=-Xmx4g"
         run: |
           cd love-android
           sed -i 's/applicationId .*/applicationId "com.awesome.moveordie"/' app/build.gradle || true
           find app/src -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Move or Die<\/string>/g' {} + || true
+          echo "org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC" >> gradle.properties
+          sed -i 's/android {/android {\n    aaptOptions { noCompress "love" }/' app/build.gradle || true
           chmod +x gradlew
-          ./gradlew assembleEmbedNoRecordRelease
+          ./gradlew assembleEmbedNoRecordRelease --no-daemon --max-workers=2
           cd ..
 
           APK_RAW=$(find love-android/app/build/outputs/apk -name "*.apk" | head -n 1)
