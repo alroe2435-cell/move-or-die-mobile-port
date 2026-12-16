@@ -44,13 +44,20 @@ jobs:
             printf "%s | %s\n" "$file" "$hdr" >> work/bytecode_scan.txt
             cp --parents "$file" out/decompiled_luas/ 2>/dev/null || true
           done < <(find "$GAME_ROOT" -type f \( -name "*.lua" -o -name "*.el" \) -print0)
+          if [ ! -s work/bytecode_scan.txt ]; then
+            printf "none | no .lua or .el files found\n" > work/bytecode_scan.txt
+          fi
           python3 -c '
           import os, zipfile
           with zipfile.ZipFile("work/decompiled_luas.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+              added = False
               for root, _, files in os.walk("out/decompiled_luas"):
                   for name in files:
                       full = os.path.join(root, name)
                       zf.write(full, os.path.relpath(full, "out/decompiled_luas"))
+                      added = True
+              if not added:
+                  zf.writestr("README.txt", "No .lua or .el files matched during scan.\n")
           '
 
       - name: Package game.love
@@ -60,8 +67,16 @@ jobs:
 
       - name: Build Android APK
         run: |
-          echo "Build Android APK step placeholder — connect love-android-sdl2 / Gradle build here"
-          touch out/move-or-die-debug.apk
+          echo "Build Android APK step placeholder — connect love-android-sdl2 / Gradle build here" > out/move-or-die-debug.apk
+
+      - name: Prune empty release assets
+        run: |
+          mkdir -p work/release_assets
+          for f in out/*.apk out/game.love work/bytecode_scan.txt work/decompiled_luas.zip; do
+            if [ -s "$f" ]; then
+              cp "$f" work/release_assets/
+            fi
+          done
 
       - name: Upload build and bytecode artifacts
         uses: actions/upload-artifact@v4
@@ -79,10 +94,6 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }} (${{ github.sha }})
-          files: |
-            out/*.apk
-            out/game.love
-            work/bytecode_scan.txt
-            work/decompiled_luas.zip
+          files: work/release_assets/*
           draft: false
           prerelease: false
