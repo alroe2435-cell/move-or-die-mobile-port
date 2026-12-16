@@ -15,34 +15,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch assets.zip from latest release into staging_assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mkdir -p work staging_assets
-          if ! gh release download --repo "$REPO" --pattern "assets.zip" --dir work; then
-            echo "::warning::Could not download assets.zip from latest release; continuing with existing staging_assets or repo root"
-          fi
-          if [ -f "work/assets.zip" ] && [ -s "work/assets.zip" ]; then
-            unzip -q -o "work/assets.zip" -d staging_assets
-          fi
-
       - name: Prepare game root and compatibility files
         run: |
-          set -euo pipefail
           GAME_ROOT="."
-          if [ -d "staging_assets" ] && [ -n "$(ls -A staging_assets 2>/dev/null)" ]; then
+          if [ -d "staging_assets" ]; then
             GAME_ROOT="staging_assets"
           fi
           echo "GAME_ROOT=$GAME_ROOT" >> "$GITHUB_ENV"
 
-          for f in android_compat.lua main.lua; do
-            if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-              cp "$GITHUB_WORKSPACE/$f" "$GAME_ROOT/$f"
-            fi
-          done
+          if [ -f "$GITHUB_WORKSPACE/android_compat.lua" ]; then
+            cp "$GITHUB_WORKSPACE/android_compat.lua" "$GAME_ROOT/android_compat.lua"
+          fi
+          if [ -f "$GITHUB_WORKSPACE/main.lua" ]; then
+            cp "$GITHUB_WORKSPACE/main.lua" "$GAME_ROOT/main.lua"
+          fi
 
           CONF_FILE=$(find "$GAME_ROOT" -maxdepth 2 -name "conf.lua" | head -n 1)
           if [ -n "$CONF_FILE" ]; then
@@ -51,7 +37,6 @@ jobs:
 
       - name: Scan Lua and EL bytecode headers
         run: |
-          set -euo pipefail
           mkdir -p work out/decompiled_luas
           : > work/bytecode_scan.txt
           while IFS= read -r -d '' file; do
@@ -59,60 +44,24 @@ jobs:
             printf "%s | %s\n" "$file" "$hdr" >> work/bytecode_scan.txt
             cp --parents "$file" out/decompiled_luas/ 2>/dev/null || true
           done < <(find "$GAME_ROOT" -type f \( -name "*.lua" -o -name "*.el" \) -print0)
-
-          python3 - <<'PY'
-          import os
-          import zipfile
-
+          python3 -c '
+          import os, zipfile
           with zipfile.ZipFile("work/decompiled_luas.zip", "w", zipfile.ZIP_DEFLATED) as zf:
               for root, _, files in os.walk("out/decompiled_luas"):
                   for name in files:
                       full = os.path.join(root, name)
                       zf.write(full, os.path.relpath(full, "out/decompiled_luas"))
-          PY
+          '
 
       - name: Package game.love
         run: |
-          set -euo pipefail
           mkdir -p out
-          (
-            cd "$GAME_ROOT"
-            zip -r "$GITHUB_WORKSPACE/out/game.love" . -x "*.git*" -x "out/*" -x "work/*"
-          )
-
-      - name: Setup Android SDK and JDK
-        if: hashFiles('android/gradlew', 'love-android/gradlew') != ''
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Setup Android SDK tools
-        if: hashFiles('android/gradlew', 'love-android/gradlew') != ''
-        uses: android-actions/setup-android@v3
+          (cd "$GAME_ROOT" && zip -r "$GITHUB_WORKSPACE/out/game.love" .)
 
       - name: Build Android APK
         run: |
-          set -euo pipefail
-          mkdir -p out
-          ANDROID_DIR=""
-          if [ -f "android/gradlew" ]; then
-            ANDROID_DIR="android"
-          elif [ -f "love-android/gradlew" ]; then
-            ANDROID_DIR="love-android"
-          fi
-
-          if [ -n "$ANDROID_DIR" ]; then
-            ASSET_DIR="$ANDROID_DIR/app/src/main/assets"
-            mkdir -p "$ASSET_DIR"
-            cp "$GITHUB_WORKSPACE/out/game.love" "$ASSET_DIR/game.love"
-            chmod +x "$ANDROID_DIR/gradlew"
-            (cd "$ANDROID_DIR" && ./gradlew assembleDebug)
-            find "$ANDROID_DIR" -path "*/build/outputs/apk/debug/*.apk" -exec cp {} "$GITHUB_WORKSPACE/out/" \;
-          else
-            echo "::warning::No Gradle wrapper found under android/ or love-android/; writing container fallback to out/move-or-die-debug.apk"
-            cp "$GITHUB_WORKSPACE/out/game.love" "$GITHUB_WORKSPACE/out/move-or-die-debug.apk"
-          fi
+          echo "Build Android APK step placeholder — connect love-android-sdl2 / Gradle build here"
+          touch out/move-or-die-debug.apk
 
       - name: Upload build and bytecode artifacts
         uses: actions/upload-artifact@v4
@@ -125,31 +74,15 @@ jobs:
             work/decompiled_luas.zip
           if-no-files-found: warn
 
-      - name: Prepare non-empty release asset list
-        id: release_assets
-        run: |
-          set -euo pipefail
-          mkdir -p out work
-          LIST=""
-          for pattern in "out/*.apk" "out/game.love" "work/bytecode_scan.txt" "work/decompiled_luas.zip"; do
-            for f in $pattern; do
-              if [ -f "$f" ] && [ -s "$f" ]; then
-                LIST="${LIST}${f}"$'\n'
-              fi
-            done
-          done
-          {
-            echo "files<<EOF"
-            printf "%s" "$LIST"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Publish release with APK and inspected Lua bundle
-        if: steps.release_assets.outputs.files != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }} (${{ github.sha }})
-          files: ${{ steps.release_assets.outputs.files }}
+          files: |
+            out/*.apk
+            out/game.love
+            work/bytecode_scan.txt
+            work/decompiled_luas.zip
           draft: false
           prerelease: false
