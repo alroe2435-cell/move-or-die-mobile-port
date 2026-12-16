@@ -1,17 +1,26 @@
 name: Build Move or Die Android APK
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       assets_zip_url:
         description: 'Direct download URL to assets.zip from your GitHub release'
-        required: true
+        required: false
+        default: 'https://github.com/YOUR_USER/YOUR_REPO/releases/download/YOUR_TAG/assets.zip'
         type: string
       love_android_branch:
         description: 'love-android branch/tag (e.g. main or 11.5)'
         required: false
         default: 'main'
         type: string
+
+env:
+  # FILL: Replace with the direct release download URL for assets.zip
+  DEFAULT_ASSETS_ZIP_URL: 'https://github.com/YOUR_USER/YOUR_REPO/releases/download/YOUR_TAG/assets.zip'
+  DEFAULT_LOVE_ANDROID_BRANCH: 'main'
 
 jobs:
   build-apk:
@@ -42,12 +51,17 @@ jobs:
 
       - name: Clone love-android
         run: |
-          git clone --depth 1 --branch "${{ inputs.love_android_branch }}" --recursive https://github.com/love2d/love-android.git love-android
+          BRANCH="${{ inputs.love_android_branch }}"
+          [ -z "$BRANCH" ] && BRANCH="$DEFAULT_LOVE_ANDROID_BRANCH"
+          git clone --depth 1 --branch "$BRANCH" --recursive https://github.com/love2d/love-android.git love-android
 
       - name: Extract assets.zip, dump GameSetup.el bytecode, and build game.love
         run: |
+          ZIP_URL="${{ inputs.assets_zip_url }}"
+          [ -z "$ZIP_URL" ] && ZIP_URL="$DEFAULT_ASSETS_ZIP_URL"
+
           mkdir -p staging_assets
-          curl -fL "${{ inputs.assets_zip_url }}" -o assets.zip
+          curl -fL "$ZIP_URL" -o assets.zip
           unzip -q assets.zip -d staging_assets
 
           if [ ! -f staging_assets/main.lua ]; then
