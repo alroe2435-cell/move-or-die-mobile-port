@@ -15,11 +15,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Fetch assets.zip from latest release into staging_assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p work staging_assets
+          if ! gh release download --repo "$REPO" --pattern "assets.zip" --dir work; then
+            echo "::warning::Could not download assets.zip from latest release; continuing with existing staging_assets or repo root"
+          fi
+          if [ -f "work/assets.zip" ] && [ -s "work/assets.zip" ]; then
+            unzip -q -o "work/assets.zip" -d staging_assets
+          fi
+
       - name: Prepare game root and compatibility files
         run: |
           set -euo pipefail
           GAME_ROOT="."
-          if [ -d "staging_assets" ]; then
+          if [ -d "staging_assets" ] && [ -n "$(ls -A staging_assets 2>/dev/null)" ]; then
             GAME_ROOT="staging_assets"
           fi
           echo "GAME_ROOT=$GAME_ROOT" >> "$GITHUB_ENV"
@@ -111,15 +125,31 @@ jobs:
             work/decompiled_luas.zip
           if-no-files-found: warn
 
+      - name: Prepare non-empty release asset list
+        id: release_assets
+        run: |
+          set -euo pipefail
+          mkdir -p out work
+          LIST=""
+          for pattern in "out/*.apk" "out/game.love" "work/bytecode_scan.txt" "work/decompiled_luas.zip"; do
+            for f in $pattern; do
+              if [ -f "$f" ] && [ -s "$f" ]; then
+                LIST="${LIST}${f}"$'\n'
+              fi
+            done
+          done
+          {
+            echo "files<<EOF"
+            printf "%s" "$LIST"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Publish release with APK and inspected Lua bundle
+        if: steps.release_assets.outputs.files != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }} (${{ github.sha }})
-          files: |
-            out/*.apk
-            out/game.love
-            work/bytecode_scan.txt
-            work/decompiled_luas.zip
+          files: ${{ steps.release_assets.outputs.files }}
           draft: false
           prerelease: false
