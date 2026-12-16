@@ -15,6 +15,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Download assets.zip from Fun release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work staging_assets
+          gh release download Fun \
+            --repo "${{ github.repository }}" \
+            --pattern "assets.zip" \
+            --dir work
+          unzip -o work/assets.zip -d staging_assets
+
+      - name: Clone love-android with submodules
+        run: |
+          rm -rf work/love-android
+          git clone --recurse-submodules --depth 1 https://github.com/love2d/love-android.git work/love-android
+
       - name: Prepare game root and compatibility files
         run: |
           GAME_ROOT="."
