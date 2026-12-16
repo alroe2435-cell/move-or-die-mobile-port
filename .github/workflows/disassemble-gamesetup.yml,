@@ -1,0 +1,40 @@
+name: Disassemble GameSetup.el
+
+on:
+  workflow_dispatch:
+    inputs:
+      assets_zip_url:
+        description: 'Direct download URL to assets.zip from your release'
+        required: true
+        type: string
+
+jobs:
+  disassemble:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit unzip curl
+
+      - name: Extract and locate Engine/GameSetup.el
+        run: |
+          mkdir -p staging
+          curl -fL "${{ inputs.assets_zip_url }}" -o assets.zip
+          unzip -q assets.zip -d staging
+
+          TARGET_FILE=$(find staging -path "*/Engine/GameSetup.el" -o -name "GameSetup.el" | head -n 1)
+          if [ -z "$TARGET_FILE" ]; then
+            echo "ERROR: GameSetup.el not found in assets.zip"
+            exit 1
+          fi
+
+          luajit -bl "$TARGET_FILE" > gamesetup_bytecode.txt
+
+      - name: Upload bytecode listing
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamesetup-bytecode-listing
+          path: gamesetup_bytecode.txt
+          if-no-files-found: error
