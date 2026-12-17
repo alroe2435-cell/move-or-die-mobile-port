@@ -358,7 +358,7 @@ jobs:
                   continue
 
               # LuaJIT 2.0 bytecode header: ESC 'L' 'J' version 1.
-              if signature != b"\\x1bLJ\\x01":
+              if signature != bytes([0x1b, 0x4c, 0x4a, 0x01]):
                   continue
 
               candidates.append(path)
@@ -403,7 +403,7 @@ jobs:
               "FAILURES:",
               *failures,
           ]
-          report.write_text("\\n".join(lines) + "\\n")
+          report.write_text(chr(10).join(lines) + chr(10))
           print(report.read_text())
 
           if not candidates:
