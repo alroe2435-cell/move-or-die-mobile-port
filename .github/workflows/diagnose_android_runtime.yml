@@ -74,7 +74,8 @@ jobs:
           if [[ "$INSTALL_STATUS" -eq 0 ]]; then
             adb shell monkey -p com.alroe2435.moveordie 1 > diagnostics/launch.txt 2>&1
             echo "LAUNCH_EXIT_CODE=$?" >> diagnostics/result.txt
-            sleep 8
+            # Observe long enough to catch the reported delayed startup crash.
+            sleep 20
             adb exec-out screencap -p > diagnostics/screen.png 2> diagnostics/screenshot_error.txt
             SCREENSHOT_STATUS=$?
             {
