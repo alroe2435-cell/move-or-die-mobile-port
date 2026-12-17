@@ -14,6 +14,7 @@ on:
     types:
       - completed
     branches:
+      - main
       - fix/lua-bytecode-compatibility
 
 permissions:
@@ -119,6 +120,44 @@ jobs:
           disable-linux-hw-accel: auto
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
           script: bash diagnostics/test.sh
+
+      - name: Fail when the game does not stay running
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s diagnostics/result.txt || { echo "::error::Emulator test did not produce a result."; exit 1; }
+          grep -q '^INSTALL_EXIT_CODE=0
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Diagnostics
+          path: |
+            diagnostics/*.txt
+            diagnostics/*.png
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 6
+ diagnostics/result.txt || { echo "::error::APK failed to install in Android emulator."; exit 1; }
+          grep -q '^LAUNCH_EXIT_CODE=0
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Diagnostics
+          path: |
+            diagnostics/*.txt
+            diagnostics/*.png
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 6
+ diagnostics/result.txt || { echo "::error::Game launch failed in Android emulator."; exit 1; }
+          test -s diagnostics/app_pid.txt || { echo "::error::Game process exited before the runtime check."; exit 1; }
+          grep -q 'SCREENSHOT_VALID=YES' diagnostics/screenshot_check.txt || { echo "::error::No valid game screenshot was captured."; exit 1; }
+          if grep -qiE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime.*(FATAL|Exception)|LuaError|stack traceback|UnsatisfiedLinkError' diagnostics/errors.txt; then
+            echo "::error::Android runtime crash detected."
+            exit 1
+          fi
+          echo "APK installed, launched, remained alive, and produced a valid screenshot."
 
       - name: Upload compact diagnostic evidence
         if: always()
