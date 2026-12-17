@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - fix/lua-bytecode-compatibility
 
 permissions:
   contents: read
@@ -190,6 +191,13 @@ jobs:
             --dir work/downloads \
             --clobber
 
+          # The release notes identify src+engine as the original source/engine archive.
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "src+engine" \
+            --dir work/downloads \
+            --clobber
+
           gh release download "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --pattern "main.lua" \
@@ -214,6 +222,30 @@ jobs:
 
           unzip -oq work/downloads/assets.zip -d "$ROOT"
           unzip -oq work/downloads/Decrypted_MoD_Code.zip -d "$ROOT"
+
+          # Inspect and unpack the separately supplied original source/engine archive.
+          mkdir -p work/src_engine
+          SOURCE_ARCHIVE="work/downloads/src+engine"
+          echo "Original source/engine archive:"
+          file "$SOURCE_ARCHIVE"
+          if unzip -tq "$SOURCE_ARCHIVE" >/dev/null 2>&1; then
+            unzip -oq "$SOURCE_ARCHIVE" -d work/src_engine
+          elif tar -tf "$SOURCE_ARCHIVE" >/dev/null 2>&1; then
+            tar -xf "$SOURCE_ARCHIVE" -C work/src_engine
+          else
+            echo "::error::src+engine is neither a supported ZIP nor TAR archive."
+            exit 1
+          fi
+
+          echo "Searching original source/engine for GlobalVariables.lua..."
+          SOURCE_GLOBALS=$(find work/src_engine -type f -path '*/Engine/GlobalVariables.lua' -print -quit)
+          if [ -n "$SOURCE_GLOBALS" ] && grep -Iq . "$SOURCE_GLOBALS"; then
+            mkdir -p "$ROOT/Engine"
+            cp "$SOURCE_GLOBALS" "$ROOT/Engine/GlobalVariables.lua"
+            echo "Using readable original source: $SOURCE_GLOBALS"
+          else
+            echo "No readable Engine/GlobalVariables.lua source found in src+engine; retaining extracted game file."
+          fi
 
           cp work/downloads/main.lua "$ROOT/main.lua"
           cp work/downloads/conf.lua "$ROOT/conf.lua"
