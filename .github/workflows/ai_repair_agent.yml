@@ -16,6 +16,7 @@ on:
   workflow_run:
     workflows:
       - "Build Original Move or Die Android"
+      - "Diagnose Move or Die Android Runtime"
     types:
       - completed
     branches:
