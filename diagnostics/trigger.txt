@@ -1,0 +1,1 @@
+Run Android emulator test for the latest published Move or Die APK. TCG software acceleration enabled. Trigger 2026-12-17 fix-1.
