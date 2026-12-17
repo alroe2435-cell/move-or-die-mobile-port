@@ -414,9 +414,9 @@ jobs:
                   temporary.unlink(missing_ok=True)
 
           lines = [
-              "MOVE OR DIE - LUAJIT 2.0 BYTECODE CONVERSION",
+              "MOVE OR DIE - LUAJIT BYTECODE CONVERSION (v1 + v2)",
               "Target runtime: LuaJIT 2.1 bundled with LÖVE Android 11.5a",
-              f"LuaJIT 2.0 bytecode files found: {len(candidates)}",
+              f"LuaJIT bytecode files found (v1 + v2): {len(candidates)}",
               f"Successfully decompiled and LuaJIT 2.1 compile-checked: {len(converted)}",
               f"Failures: {len(failures)}",
               "",
@@ -749,6 +749,11 @@ jobs:
           name: move-or-die-build-diagnostics
           path: |
             work/gamesetup_inspect.txt
+            work/luajit20_conversion_report.txt
+            work/decompiler_rejections/
+            work/globalvariables_candidates.txt
+            work/assets_zip_inventory.txt
+            work/src_engine_inventory.txt
             love-android/app/build/reports/
             love-android/app/build/outputs/logs/
           if-no-files-found: ignore
