@@ -1,0 +1,108 @@
+name: Diagnose Move or Die Android Runtime
+
+on:
+  workflow_dispatch:
+  # Automatically simulate the newly published APK after a successful build.
+  workflow_run:
+    workflows:
+      - "Build Original Move or Die Android"
+    types:
+      - completed
+    branches:
+      - fix/lua-bytecode-compatibility
+
+permissions:
+  contents: read
+
+jobs:
+  android-runtime-simulation:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    name: Run existing APK in Android emulator (no build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Download the already-built Build 201 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          gh release download Fun \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "MoveOrDie.apk" \
+            --dir diagnostics
+          APK="diagnostics/MoveOrDie.apk"
+          test -s "$APK"
+          echo "Using existing release APK; this workflow does not build an APK."
+          ls -lh "$APK"
+          sha256sum "$APK" | tee diagnostics/apk_sha256.txt
+          echo "===== APK native libraries / ABIs =====" | tee diagnostics/apk_abis.txt
+          unzip -Z1 "$APK" | grep -E '^lib/[^/]+/.*\.so$' | tee -a diagnostics/apk_abis.txt || true
+          echo "APK manifest will be identified by Android package manager during install." > diagnostics/apk_manifest.txt
+
+      - name: Boot Android emulator and run the existing game
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set +e
+            mkdir -p diagnostics
+            adb wait-for-device
+            adb shell getprop > diagnostics/emulator_properties.txt
+            adb shell getprop ro.product.cpu.abilist > diagnostics/emulator_abis.txt
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            adb logcat -c
+
+            echo "===== INSTALL =====" > diagnostics/runtime_summary.txt
+            adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1
+            INSTALL_STATUS=$?
+            cat diagnostics/install.txt >> diagnostics/runtime_summary.txt
+
+            if [ "$INSTALL_STATUS" -eq 0 ]; then
+              echo "===== LAUNCH =====" >> diagnostics/runtime_summary.txt
+              adb shell monkey -p com.alroe2435.moveordie 1 > diagnostics/launch.txt 2>&1
+              sleep 3
+              adb exec-out screencap -p > diagnostics/screen_03s.png
+              adb shell 'screenrecord --time-limit 45 /sdcard/moveordie-runtime.mp4 >/dev/null 2>&1 &' 
+              sleep 7
+              adb exec-out screencap -p > diagnostics/screen_10s.png
+              sleep 10
+              adb exec-out screencap -p > diagnostics/screen_20s.png
+              sleep 15
+              adb exec-out screencap -p > diagnostics/screen_35s.png
+              sleep 15
+              adb exec-out screencap -p > diagnostics/screen_50s.png
+              adb shell pidof com.alroe2435.moveordie > diagnostics/app_pid.txt 2>&1
+              adb shell dumpsys activity activities > diagnostics/activities.txt 2>&1
+              adb shell dumpsys window windows > diagnostics/windows.txt 2>&1
+              adb pull /sdcard/moveordie-runtime.mp4 diagnostics/runtime.mp4 > diagnostics/video_pull.txt 2>&1
+            else
+              echo "Install failed; launch skipped." >> diagnostics/runtime_summary.txt
+            fi
+
+            adb logcat -d -v threadtime > diagnostics/logcat.txt
+            echo "===== CRASH / LUA / LOVE ERROR MATCHES =====" > diagnostics/crash_matches.txt
+            grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|Error:|stack traceback|love\.|MoveOrDie|liblove|UnsatisfiedLinkError' diagnostics/logcat.txt | tail -n 400 >> diagnostics/crash_matches.txt || true
+            echo "===== PROCESS =====" >> diagnostics/runtime_summary.txt
+            cat diagnostics/app_pid.txt >> diagnostics/runtime_summary.txt 2>&1 || true
+            echo "===== CRASH MATCHES =====" >> diagnostics/runtime_summary.txt
+            cat diagnostics/crash_matches.txt >> diagnostics/runtime_summary.txt
+            echo "Emulator diagnostic run completed. Review screenshots, video and logcat."
+            exit 0
+
+      - name: Upload emulator evidence (screenshots, video, logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Runtime-Diagnostics
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
