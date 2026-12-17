@@ -1,13 +1,7 @@
-name: Decompile GameSetup.el
+name: Decompile GameSetup
 
 on:
-  push:
-    paths-ignore:
-      - "decompiled_out/**"
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   decompile:
@@ -15,73 +9,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends unzip p7zip-full binutils file xxd
-
-      - name: Locate and extract assets.zip
+      - name: Download and extract assets.zip from release tag Fun
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          rm -rf staging_assets work decompiled_out
-          mkdir -p staging_assets work decompiled_out
-          ZIP_PATH=""
-          if gh release download Fun --pattern "*assets*.zip" --dir work --clobber; then
-            ZIP_PATH=$(find work -maxdepth 2 -type f -iname "*assets*.zip" | head -n 1)
-          fi
-          if [ -z "$ZIP_PATH" ]; then
-            ZIP_PATH=$(find . -maxdepth 4 -type f -iname "*assets*.zip" ! -path "./.git/*" | head -n 1 || true)
-          fi
-          if [ -z "$ZIP_PATH" ]; then
-            echo "::error::assets.zip not found in release tag 'Fun' or repo."
-            exit 1
-          fi
-          echo "Using archive: $ZIP_PATH"
-          unzip -qo "$ZIP_PATH" -d staging_assets
+        run: mkdir -p staging_assets && if gh release download Fun --pattern "assets.zip" --dir work --clobber; then unzip -qo work/assets.zip -d staging_assets && rm -f work/assets.zip; elif [ -f "assets.zip" ]; then unzip -qo assets.zip -d staging_assets; else echo "::error::assets.zip not found in release tag 'Fun' or repo root." && exit 1; fi
 
-      - name: Dump GameSetup and GlobalVariables info
-        run: |
-          : > work/gamesetup_inspect.txt
-          : > work/gamesetup_bytecode.txt
-          : > work/gamesetup_decompiled.lua
-          find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \) | sort > work/gamesetup_inspect.txt
-          for f in staging_assets/Engine/GameSetup.luac staging_assets/Engine/GlobalVariables.luac staging_assets/Engine/GameSetup.el staging_assets/Engine/GlobalVariables.el; do
-            if [ -f "$f" ]; then
-              echo "=== $f ($(wc -c < "$f") bytes) ===" >> work/gamesetup_inspect.txt
-              file "$f" >> work/gamesetup_inspect.txt || true
-              xxd -l 128 "$f" >> work/gamesetup_inspect.txt || true
-              strings -n 3 "$f" >> work/gamesetup_inspect.txt || true
-              echo "=== $f ===" >> work/gamesetup_bytecode.txt
-              xxd "$f" >> work/gamesetup_bytecode.txt || true
-            fi
-          done
-          cp -f work/gamesetup_inspect.txt decompiled_out/gamesetup_inspect.txt
-          cp -f work/gamesetup_bytecode.txt decompiled_out/gamesetup_bytecode.txt
-          cp -f work/gamesetup_decompiled.lua decompiled_out/gamesetup_decompiled.lua
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit binutils
 
-      - name: Upload artifacts
+      - name: Locate GameSetup and dump bytecode inline
+        run: mkdir -p work && TARGET="$(find staging_assets -maxdepth 4 -type f \( -name 'GameSetup.luac' -o -name 'GameSetup.el' -o -name 'GameSetup.lua' \) | head -n 1)" && if [ -n "$TARGET" ]; then { echo "Target: $TARGET"; echo "=== strings (first 60) ==="; strings "$TARGET" | head -n 60; echo "=== luajit -bl ==="; echo "[C.C.]"; luajit -bl "$TARGET" 2>&1 || echo "luajit -bl failed"; echo "[C.C.]"; } > work/gamesetup_inspect.txt; else echo "No GameSetup.luac, GameSetup.el, or GameSetup.lua found" > work/gamesetup_inspect.txt; fi
+
+      - name: Upload inspection artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gamesetup-decompiled-artifacts
-          path: |
-            work/gamesetup_inspect.txt
-            work/gamesetup_bytecode.txt
-            work/gamesetup_decompiled.lua
-          if-no-files-found: error
-
-      - name: Commit and push results
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f decompiled_out/gamesetup_inspect.txt decompiled_out/gamesetup_bytecode.txt decompiled_out/gamesetup_decompiled.lua
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-          else
-            git commit -m "chore: dump GameSetup and GlobalVariables hex and strings"
-            BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
-            git push origin "HEAD:${BRANCH_NAME}"
-          fi
+          name: gamesetup-inspect
+          path: work/gamesetup_inspect.txt
