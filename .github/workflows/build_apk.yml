@@ -6,6 +6,9 @@ on:
     branches:
       - main
       - fix/lua-bytecode-compatibility
+    # Editing/running emulator diagnostics must never trigger a fresh APK build.
+    paths-ignore:
+      - ".github/workflows/diagnose_android_runtime.yml"
 
 permissions:
   contents: write
