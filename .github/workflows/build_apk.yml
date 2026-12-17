@@ -8,7 +8,7 @@ on:
       - fix/lua-bytecode-compatibility
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: move-or-die-android-${{ github.ref }}
@@ -264,6 +264,32 @@ jobs:
           cp work/downloads/main.lua "$ROOT/main.lua"
           cp work/downloads/conf.lua "$ROOT/conf.lua"
 
+          echo "Original LÖVE compatibility declaration:"
+          grep -nE 't\\.version|version[[:space:]]*=' "$ROOT/conf.lua" || true
+          # The Android runtime bundled in this APK is LÖVE 11.5.
+          # Update only the compatibility declaration; keep the original game config otherwise.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("work/game_root/conf.lua")
+          s = p.read_text()
+          updated, n = re.subn(r'(t\\.version\\s*=\\s*)["\\'][^"\\']+["\\']', r'\\1"11.5"', s, count=1)
+          if n != 1:
+              raise SystemExit("Could not safely locate t.version in original conf.lua")
+          p.write_text(updated)
+          print("Updated t.version to 11.5 for bundled LÖVE 11.5.")
+          PY
+          grep -n 't.version' "$ROOT/conf.lua"
+
+          echo "Inventory of the complete original assets.zip:"
+          unzip -Z1 work/downloads/assets.zip > work/assets_zip_inventory.txt
+          echo "Total archive entries: $(wc -l < work/assets_zip_inventory.txt)"
+          echo "File extensions:"
+          awk -F. 'NF>1 {print tolower($NF)}' work/assets_zip_inventory.txt | sort | uniq -c | sort -nr | head -n 50
+          echo "Top-level directories:"
+          awk -F/ 'NF>1 {print $1}' work/assets_zip_inventory.txt | sort -u | head -n 100
+          echo "Asset inventory saved to work/assets_zip_inventory.txt"
+
           echo "Game source inventory:"
 
           find "$ROOT" -maxdepth 4 -type f \
@@ -351,6 +377,7 @@ jobs:
             work/gamesetup_inspect.txt
             work/src_engine_inventory.txt
             work/globalvariables_candidates.txt
+            work/assets_zip_inventory.txt
           if-no-files-found: warn
           retention-days: 14
 
@@ -425,7 +452,7 @@ jobs:
 
           if grep -q '^app.version_code=' "$FILE"; then
             sed -i \
-              's/^app.version_code=.*/app.version_code=1/' \
+              's/^app.version_code=.*/app.version_code=2/' \
               "$FILE"
           else
             echo 'app.version_code=1' >> "$FILE"
@@ -433,7 +460,7 @@ jobs:
 
           if grep -q '^app.version_name=' "$FILE"; then
             sed -i \
-              's/^app.version_name=.*/app.version_name=1.0.0/' \
+              's/^app.version_name=.*/app.version_name=1.0.1/' \
               "$FILE"
           else
             echo 'app.version_name=1.0.0' >> "$FILE"
@@ -505,6 +532,17 @@ jobs:
           ls -lh output/MoveOrDie.apk
 
           sha256sum output/MoveOrDie.apk
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" output/MoveOrDie.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          echo "Published Release asset: MoveOrDie.apk"
 
       - name: Upload Move or Die Android APK
         uses: actions/upload-artifact@v4
