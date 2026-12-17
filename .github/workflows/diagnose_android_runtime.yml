@@ -2,6 +2,12 @@ name: Diagnose Move or Die Android Runtime
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - fix/lua-bytecode-compatibility
+    paths:
+      - "diagnostics/trigger.txt"
   # Automatically simulate the newly published APK after a successful build.
   workflow_run:
     workflows:
@@ -19,7 +25,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     name: Run existing APK in Android emulator (no build)
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Download the already-built Build 201 APK
         env:
@@ -43,13 +49,17 @@ jobs:
 
       - name: Boot Android emulator and run the existing game
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub hosted Linux runners lack KVM; permit software CPU emulation.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
           script: |
             set +e
             mkdir -p diagnostics
