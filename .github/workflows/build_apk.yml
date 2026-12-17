@@ -43,12 +43,36 @@ jobs:
           cmdline-tools-version: 11076708
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
-          packages: platform-tools
+          packages: |
+            platform-tools
 
       - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::Android SDK root was not configured."
+            exit 1
+          fi
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" \
+              -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          fi
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager executable not found."
+            find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "Using SDK manager: $SDKMANAGER"
+          echo "SDK root: $SDK_ROOT"
 
           PACKAGES=(
             "platforms;android-${ANDROID_PLATFORM}"
@@ -57,26 +81,46 @@ jobs:
             "cmake;${CMAKE_VERSION}"
           )
 
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "Accepting Android SDK licenses..."
+
+          set +o pipefail
+          yes | "$SDKMANAGER" \
+            --sdk_root="$SDK_ROOT" \
+            --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "::error::Could not accept Android SDK licenses."
+            exit "$LICENSE_STATUS"
+          fi
+
+          echo "Installing Android SDK packages..."
+
+          INSTALLED=false
 
           for attempt in 1 2 3; do
-            if yes | "$SDKMANAGER" \
-              --sdk_root="$ANDROID_HOME" \
+            if "$SDKMANAGER" \
+              --sdk_root="$SDK_ROOT" \
               --install "${PACKAGES[@]}"; then
+              INSTALLED=true
               break
             fi
 
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::Android SDK installation failed."
-              exit 1
-            fi
+            echo "SDK installation attempt $attempt failed."
 
-            echo "Retrying SDK installation..."
-            sleep 20
+            if [ "$attempt" -lt 3 ]; then
+              sleep 20
+            fi
           done
 
+          if [ "$INSTALLED" != "true" ]; then
+            echo "::error::Android SDK installation failed after 3 attempts."
+            exit 1
+          fi
+
           "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
+            --sdk_root="$SDK_ROOT" \
             --list_installed
 
       - name: Verify Android environment
@@ -84,20 +128,37 @@ jobs:
         run: |
           set -euo pipefail
 
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
           java -version
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" \
+              -type f -name sdkmanager -print -quit)"
+          fi
+
+          "$SDKMANAGER" --version
           adb version
 
-          test -d "$ANDROID_HOME/platforms/android-34"
-          test -d "$ANDROID_HOME/ndk/$ANDROID_NDK"
-          test -d "$ANDROID_HOME/cmake/$CMAKE_VERSION"
+          test -d "$SDK_ROOT/platforms/android-${ANDROID_PLATFORM}"
+          test -d "$SDK_ROOT/build-tools/${ANDROID_BUILD_TOOLS}"
+          test -d "$SDK_ROOT/ndk/${ANDROID_NDK}"
+          test -d "$SDK_ROOT/cmake/${CMAKE_VERSION}"
 
           echo "Android environment ready."
 
       - name: Install Lua inspection tools
+        shell: bash
         run: |
+          set -euo pipefail
+
           sudo apt-get update
           sudo apt-get install -y unzip zip binutils luajit
+
+          luajit -v
+          unzip -v | head -n 2
 
       - name: Download original Move or Die release
         env:
@@ -176,6 +237,7 @@ jobs:
 
       - name: Inspect GameSetup Lua bytecode
         if: always()
+        continue-on-error: true
         shell: bash
         run: |
           mkdir -p work
@@ -189,37 +251,47 @@ jobs:
             echo "Date: $(date -u)"
             echo
 
-            TARGET=$(find "$ROOT" \
-              -maxdepth 4 \
-              -type f \
-              \( -name "GameSetup.luac" \
-              -o -name "GameSetup.el" \
-              -o -name "GameSetup.lua" \) \
-              -print -quit 2>/dev/null)
-
-            if [ -z "$TARGET" ]; then
-              echo "GameSetup file not found."
+            if [ ! -d "$ROOT" ]; then
+              echo "Game root does not exist."
             else
-              echo "TARGET: $TARGET"
+              TARGET=$(find "$ROOT" \
+                -maxdepth 4 \
+                -type f \
+                \( -name "GameSetup.luac" \
+                -o -name "GameSetup.el" \
+                -o -name "GameSetup.lua" \) \
+                -print -quit 2>/dev/null || true)
+
+              if [ -z "$TARGET" ]; then
+                echo "GameSetup file not found."
+              else
+                echo "TARGET: $TARGET"
+                echo
+                echo "===== FILE INFORMATION ====="
+                file "$TARGET" || true
+
+                echo
+                echo "===== STRINGS ====="
+                strings "$TARGET" | head -n 60 || true
+
+                echo
+                echo "===== LUAJIT BYTECODE ====="
+                if command -v luajit >/dev/null 2>&1; then
+                  luajit -bl "$TARGET" 2>&1 || \
+                    echo "LuaJIT could not disassemble this file."
+                else
+                  echo "LuaJIT is unavailable."
+                fi
+              fi
+
               echo
-              echo "===== STRINGS ====="
-
-              strings "$TARGET" | head -n 60 || true
+              echo "===== MAIN LUA ====="
+              sed -n '1,100p' "$ROOT/main.lua" 2>/dev/null || true
 
               echo
-              echo "===== LUAJIT BYTECODE ====="
-
-              luajit -bl "$TARGET" 2>&1
-              echo "LuaJIT exit code: $?"
+              echo "===== GAME FILES ====="
+              find "$ROOT" -maxdepth 3 -type f | head -n 200
             fi
-
-            echo
-            echo "===== MAIN LUA ====="
-            sed -n '1,100p' "$ROOT/main.lua" 2>/dev/null || true
-
-            echo
-            echo "===== GAME FILES ====="
-            find "$ROOT" -maxdepth 3 -type f | head -n 200
 
           } > "$REPORT" 2>&1
 
@@ -256,7 +328,7 @@ jobs:
           test -f gradlew
           test -f app/build.gradle
 
-          grep -n "ndkVersion" app/build.gradle
+          grep -n "ndkVersion" app/build.gradle || true
 
       - name: Package original game as game.love
         shell: bash
@@ -295,17 +367,29 @@ jobs:
             '/^app.name=/d; /^app.name_byte_array=/d' \
             "$FILE"
 
-          sed -i \
-            's/^app.application_id=.*/app.application_id=com.alroe2435.moveordie/' \
-            "$FILE"
+          if grep -q '^app.application_id=' "$FILE"; then
+            sed -i \
+              's/^app.application_id=.*/app.application_id=com.alroe2435.moveordie/' \
+              "$FILE"
+          else
+            echo 'app.application_id=com.alroe2435.moveordie' >> "$FILE"
+          fi
 
-          sed -i \
-            's/^app.version_code=.*/app.version_code=1/' \
-            "$FILE"
+          if grep -q '^app.version_code=' "$FILE"; then
+            sed -i \
+              's/^app.version_code=.*/app.version_code=1/' \
+              "$FILE"
+          else
+            echo 'app.version_code=1' >> "$FILE"
+          fi
 
-          sed -i \
-            's/^app.version_name=.*/app.version_name=1.0.0/' \
-            "$FILE"
+          if grep -q '^app.version_name=' "$FILE"; then
+            sed -i \
+              's/^app.version_name=.*/app.version_name=1.0.0/' \
+              "$FILE"
+          else
+            echo 'app.version_name=1.0.0' >> "$FILE"
+          fi
 
           cat >> "$FILE" <<'EOF'
 
