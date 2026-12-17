@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - main
+    # Diagnostics-only changes must never start a new APK build.
+    paths-ignore:
+      - ".github/workflows/diagnose_android_runtime.yml"
+      - ".github/workflows/build_apk.yml"
+      - "diagnostics/**"
 
 permissions:
   contents: read
