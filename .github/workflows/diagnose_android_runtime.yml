@@ -47,11 +47,23 @@ jobs:
           unzip -Z1 "$APK" | grep -E '^lib/[^/]+/.*\.so$' | tee -a diagnostics/apk_abis.txt || true
           echo "APK manifest will be identified by Android package manager during install." > diagnostics/apk_manifest.txt
 
+      - name: Enable KVM hardware acceleration for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            echo "KVM device found; enabling access for the runner."
+            sudo chmod 666 /dev/kvm
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM hardware acceleration is available."
+          else
+            echo "KVM is unavailable; allowing Android Emulator TCG fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
       - name: Boot Android emulator and run the existing game
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # GitHub hosted Linux runners lack KVM; permit software CPU emulation.
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: google_apis
@@ -59,7 +71,8 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
+          disable-linux-hw-accel: auto
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
           script: |
             set +e
             mkdir -p diagnostics
