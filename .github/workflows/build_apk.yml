@@ -306,6 +306,120 @@ jobs:
           echo "Game root size:"
           du -sh "$ROOT"
 
+      - name: Convert original LuaJIT 2.0 bytecode for the Android LuaJIT 2.1 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION="v0.6.0"
+          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+
+          mkdir -p work/tools work/decompiler
+          curl --fail --location --retry 3 "$URL" -o work/tools/lua-decompiler.tar.gz
+          echo "$EXPECTED_SHA256  work/tools/lua-decompiler.tar.gz" | sha256sum --check
+          tar -xzf work/tools/lua-decompiler.tar.gz -C work/decompiler
+
+          DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+          if [ -z "$DECODER" ]; then
+            echo "::error::Pinned LuaJIT decompiler executable was not found."
+            find work/decompiler -maxdepth 3 -type f -print
+            exit 1
+          fi
+          chmod +x "$DECODER"
+          "$DECODER" --help || true
+
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          REPORT="$GITHUB_WORKSPACE/work/luajit20_conversion_report.txt"
+          export ROOT DECODER REPORT
+
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          root = Path(os.environ["ROOT"])
+          decoder = os.environ["DECODER"]
+          report = Path(os.environ["REPORT"])
+          extensions = {".lua", ".luac", ".el"}
+          candidates = []
+          failures = []
+          converted = []
+
+          for path in sorted(root.rglob("*")):
+              if not path.is_file() or path.suffix.lower() not in extensions:
+                  continue
+              try:
+                  with path.open("rb") as stream:
+                      signature = stream.read(4)
+              except OSError as exc:
+                  failures.append(f"{path}: cannot read: {exc}")
+                  continue
+
+              # LuaJIT 2.0 bytecode header: ESC 'L' 'J' version 1.
+              if signature != b"\\x1bLJ\\x01":
+                  continue
+
+              candidates.append(path)
+              temporary = path.with_name(path.name + ".decompiled.tmp")
+              try:
+                  result = subprocess.run(
+                      [decoder, str(path), str(temporary), "--decompile"],
+                      text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                  )
+                  if result.returncode != 0 or not temporary.is_file() or temporary.stat().st_size == 0:
+                      failures.append(f"{path}: decompiler exit={result.returncode}; {result.stdout[-2000:]}")
+                      temporary.unlink(missing_ok=True)
+                      continue
+
+                  # Compile-check the recovered source with the LuaJIT 2.1 toolchain
+                  # used by this build before replacing the staged copy.
+                  check = subprocess.run(
+                      ["luajit", "-b", str(temporary), os.devnull],
+                      text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                  )
+                  if check.returncode != 0:
+                      failures.append(f"{path}: recovered source failed LuaJIT 2.1 syntax/compile check: {check.stdout[-2000:]}")
+                      temporary.unlink(missing_ok=True)
+                      continue
+
+                  os.replace(temporary, path)
+                  converted.append(path)
+              except Exception as exc:
+                  temporary.unlink(missing_ok=True)
+                  failures.append(f"{path}: {type(exc).__name__}: {exc}")
+
+          lines = [
+              "MOVE OR DIE - LUAJIT 2.0 BYTECODE CONVERSION",
+              "Target runtime: LuaJIT 2.1 bundled with LÖVE Android 11.5a",
+              f"LuaJIT 2.0 bytecode files found: {len(candidates)}",
+              f"Successfully decompiled and LuaJIT 2.1 compile-checked: {len(converted)}",
+              f"Failures: {len(failures)}",
+              "",
+              "CONVERTED FILES:",
+              *[str(p.relative_to(root)) for p in converted],
+              "",
+              "FAILURES:",
+              *failures,
+          ]
+          report.write_text("\\n".join(lines) + "\\n")
+          print(report.read_text())
+
+          if not candidates:
+              print("::error::No LuaJIT 2.0 bytecode was found; refusing to produce an unverified APK.")
+              sys.exit(1)
+          if failures:
+              print("::error::Some original LuaJIT 2.0 bytecode files could not be safely converted.")
+              sys.exit(1)
+          if not converted:
+              print("::error::No bytecode files were converted.")
+              sys.exit(1)
+          PY
+
+          echo "Converted staged game files in place; original release archives remain untouched."
+          cat "$REPORT"
+
       - name: Audit all game code for Android Lua compatibility
         shell: bash
         run: |
@@ -429,6 +543,7 @@ jobs:
             work/globalvariables_candidates.txt
             work/assets_zip_inventory.txt
             work/lua_android_compatibility_audit.txt
+            work/luajit20_conversion_report.txt
           if-no-files-found: warn
           retention-days: 14
 
