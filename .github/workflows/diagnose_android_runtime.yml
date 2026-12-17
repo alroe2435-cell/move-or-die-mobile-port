@@ -75,13 +75,37 @@ jobs:
             echo "LAUNCH_EXIT_CODE=$?" >> diagnostics/result.txt
             sleep 8
             adb exec-out screencap -p > diagnostics/screen.png 2> diagnostics/screenshot_error.txt
+            SCREENSHOT_STATUS=$?
+            {
+              echo "SCREENSHOT_EXIT_CODE=$SCREENSHOT_STATUS"
+              if [[ -s diagnostics/screen.png ]]; then
+                echo "SCREENSHOT_BYTES=$(stat -c %s diagnostics/screen.png)"
+                python3 - <<'PY'
+import struct
+p = "diagnostics/screen.png"
+with open(p, "rb") as f:
+    header = f.read(24)
+if len(header) != 24 or header[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+    raise SystemExit("SCREENSHOT_VALID=NO")
+width, height = struct.unpack(">II", header[16:24])
+print(f"SCREENSHOT_VALID=YES")
+print(f"SCREENSHOT_DIMENSIONS={width}x{height}")
+PY
+              else
+                echo "SCREENSHOT_VALID=NO"
+              fi
+            } > diagnostics/screenshot_check.txt 2>&1
+            if [[ -f diagnostics/screen.png && $(stat -c %s diagnostics/screen.png) -gt 20000000 ]]; then
+              echo "Screenshot exceeded 20 MB; discarded to keep artifact downloadable." >> diagnostics/screenshot_check.txt
+              rm -f diagnostics/screen.png
+            fi
             adb shell pidof com.alroe2435.moveordie > diagnostics/app_pid.txt 2>&1
             adb shell dumpsys activity activities > diagnostics/activity.txt 2>&1
           else
             echo "Launch skipped because installation failed." > diagnostics/launch.txt
           fi
 
-          adb logcat -d -v brief > diagnostics/logcat.txt 2>&1
+          adb logcat -d -v brief 2>&1 | tail -c 2097152 > diagnostics/logcat.txt
           grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|UnsatisfiedLinkError|MoveOrDie' diagnostics/logcat.txt | tail -n 180 > diagnostics/errors.txt || true
           echo "Diagnostic script finished." 
           exit 0
