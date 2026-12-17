@@ -1,28 +1,239 @@
-name: Build APK
+
+name: Build Move or Die Android
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: move-or-die-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  build-apk:
+    name: Package Original Move or Die
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    env:
+      RELEASE_TAG: Fun
+      GAME_NAME: Move or Die
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download and extract assets.zip from release tag Fun
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build dependencies
+        run: |
+          sdkmanager --install \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;26.1.10909125" \
+            "cmake;3.22.1"
+
+      - name: Install inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip zip binutils luajit
+
+      - name: Download original game files
         env:
           GH_TOKEN: ${{ github.token }}
-        run: mkdir -p staging_assets && if gh release download Fun --pattern 'assets.zip' --dir work --clobber; then unzip -qo work/assets.zip -d staging_assets && rm -f work/assets.zip; elif [ -f 'assets.zip' ]; then unzip -qo assets.zip -d staging_assets; else echo '::error::assets.zip not found in release tag Fun or repo root.' && exit 1; fi
+        run: |
+          mkdir -p work/game_source
 
-      - name: Install LuaJIT
-        run: sudo apt-get update && sudo apt-get install -y luajit binutils
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "assets.zip" \
+            --pattern "Decrypted_MoD_Code.zip" \
+            --dir work \
+            --clobber
 
-      - name: Locate GameSetup and dump bytecode inline
-        run: mkdir -p work && TARGET=$(find staging_assets -maxdepth 4 -type f \( -name 'GameSetup.luac' -o -name 'GameSetup.el' -o -name 'GameSetup.lua' \) | head -n 1) && if [ -n "$TARGET" ]; then { echo "Target: $TARGET"; echo "=== strings (first 60) ==="; strings "$TARGET" | head -n 60; echo "=== luajit -bl ==="; echo "[C.C.]"; luajit -bl "$TARGET" 2>&1 || echo "luajit -bl failed"; echo "[C.C.]"; } > work/gamesetup_inspect.txt; else echo "No GameSetup.luac, GameSetup.el, or GameSetup.lua found" > work/gamesetup_inspect.txt; fi
+          test -s work/assets.zip
+          test -s work/Decrypted_MoD_Code.zip
 
-      - name: Upload inspection artifact
+      - name: Extract original game and assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p work/game_source
+
+          unzip -oq work/assets.zip \
+            -d work/game_source
+
+          unzip -oq work/Decrypted_MoD_Code.zip \
+            -d work/game_source
+
+          echo "Extracted game files:"
+          du -sh work/game_source
+
+          echo "Searching for main.lua..."
+          find work/game_source \
+            -maxdepth 5 \
+            -type f \
+            -name main.lua \
+            -print
+
+          if [ ! -f work/game_source/main.lua ]; then
+            echo "::error::main.lua is not at the game source root."
+            echo "Candidate locations:"
+            find work/game_source \
+              -maxdepth 5 \
+              -type f \
+              -name main.lua
+            exit 1
+          fi
+
+      - name: Inspect GameSetup Lua files
+        shell: bash
+        run: |
+          set +e
+
+          REPORT="$GITHUB_WORKSPACE/work/gamesetup_inspect.txt"
+          mkdir -p work
+
+          {
+            echo "MOVE OR DIE - GAMESETUP INSPECTION"
+            echo "Release: $RELEASE_TAG"
+            echo "Date: $(date -u)"
+            echo
+
+            find work/game_source \
+              -maxdepth 4 \
+              -type f \
+              \( -name "GameSetup.luac" \
+              -o -name "GameSetup.el" \
+              -o -name "GameSetup.lua" \) \
+              -print
+
+            TARGET=$(find work/game_source \
+              -maxdepth 4 \
+              -type f \
+              \( -name "GameSetup.luac" \
+              -o -name "GameSetup.el" \
+              -o -name "GameSetup.lua" \) \
+              -print -quit)
+
+            if [ -z "$TARGET" ]; then
+              echo "GameSetup not found."
+            else
+              echo
+              echo "TARGET: $TARGET"
+              echo
+              echo "===== STRINGS ====="
+              strings "$TARGET" | head -n 60
+
+              echo
+              echo "===== LUAJIT BYTECODE ====="
+              luajit -bl "$TARGET" 2>&1
+              echo "LuaJIT exit code: ${PIPESTATUS[0]}"
+            fi
+          } > "$REPORT" 2>&1
+
+          cat "$REPORT"
+          exit 0
+
+      - name: Upload inspection report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gamesetup-inspect
           path: work/gamesetup_inspect.txt
+          if-no-files-found: warn
+
+      - name: Checkout LÖVE Android 11.5
+        uses: actions/checkout@v4
+        with:
+          repository: love2d/love-android
+          ref: 11.5a
+          path: love-android
+          submodules: recursive
+
+      - name: Configure Move or Die Android package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          EMBED="love-android/app/src/embed/assets"
+
+          mkdir -p "$EMBED"
+
+          cp -a work/game_source/. "$EMBED/"
+
+          test -f "$EMBED/main.lua"
+
+          sed -i \
+            's/^app.name=.*/app.name=Move or Die/' \
+            love-android/gradle.properties
+
+          sed -i \
+            's/^app.application_id=.*/app.application_id=com.alroe2435.moveordie/' \
+            love-android/gradle.properties
+
+          sed -i \
+            's/^app.version_code=.*/app.version_code=1/' \
+            love-android/gradle.properties
+
+          sed -i \
+            's/^app.version_name=.*/app.version_name=1.0/' \
+            love-android/gradle.properties
+
+          echo "Game package configured."
+          du -sh "$EMBED"
+
+      - name: Build Move or Die APK
+        working-directory: love-android
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon \
+            assembleEmbedNoRecordRelease
+
+      - name: Locate APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK=$(find love-android/app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            -print -quit)
+
+          if [ -z "$APK" ]; then
+            echo "::error::APK build produced no APK."
+            exit 1
+          fi
+
+          mkdir -p output
+          cp "$APK" output/MoveOrDie.apk
+
+          echo "path=output/MoveOrDie.apk" >> "$GITHUB_OUTPUT"
+
+          ls -lh output/MoveOrDie.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android
+          path: output/MoveOrDie.apk
+          if-no-files-found: error
+          retention-days: 30
