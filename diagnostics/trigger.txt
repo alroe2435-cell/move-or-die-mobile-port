@@ -1,1 +1,1 @@
-Run Android emulator test for the latest published Move or Die APK. KVM hardware acceleration enabled; TCG only as fallback. Trigger 2026-12-17 fix-2.
+Run Android emulator test for the latest published Move or Die APK. Bash diagnostic script is now executed as one process. Trigger 2026-12-17 fix-3.
