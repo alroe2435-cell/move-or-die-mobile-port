@@ -265,7 +265,7 @@ jobs:
           cp work/downloads/conf.lua "$ROOT/conf.lua"
 
           echo "Original LÖVE compatibility declaration:"
-          grep -nE 't\\.version|version[[:space:]]*=' "$ROOT/conf.lua" || true
+          grep -nE 't\.version|version[[:space:]]*=' "$ROOT/conf.lua" || true
           # The Android runtime bundled in this APK is LÖVE 11.5.
           # Update only the compatibility declaration; keep the original game config otherwise.
           python3 - <<'PY'
@@ -273,7 +273,7 @@ jobs:
           import re
           p = Path("work/game_root/conf.lua")
           s = p.read_text()
-          updated, n = re.subn(r'(t\\.version\\s*=\\s*)["\\'][^"\\']+["\\']', r'\\1"11.5"', s, count=1)
+          updated, n = re.subn(r'(t\.version\s*=\s*)["\'][^"\']+["\']', r'\1"11.5"', s, count=1)
           if n != 1:
               raise SystemExit("Could not safely locate t.version in original conf.lua")
           p.write_text(updated)
