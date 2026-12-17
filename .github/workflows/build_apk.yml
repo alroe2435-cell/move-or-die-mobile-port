@@ -15,48 +15,92 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download and extract assets.zip from release tag Fun
+      - name: Locate and extract assets.zip from release tag Fun or repo
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p staging_assets work
-          if gh release download Fun --pattern "assets.zip" --dir work --clobber; then
-            unzip -qo work/assets.zip -d staging_assets
-            rm -f work/assets.zip
-          elif [ -f "assets.zip" ]; then
-            unzip -qo assets.zip -d staging_assets
-          else
-            echo "::error::assets.zip not found in release tag 'Fun' or repo root."
+          rm -rf staging_assets work decompiled_out
+          mkdir -p staging_assets work decompiled_out
+
+          ZIP_PATH=""
+          if gh release download Fun --pattern "*assets*.zip" --dir work --clobber; then
+            ZIP_PATH=$(find work -maxdepth 2 -type f -iname "*assets*.zip" | head -n 1)
+          fi
+
+          if [ -z "$ZIP_PATH" ]; then
+            ZIP_PATH=$(find . -maxdepth 4 -type f -iname "*assets*.zip" ! -path "./.git/*" | head -n 1 || true)
+          fi
+
+          if [ -z "$ZIP_PATH" ]; then
+            echo "::error::assets.zip not found in release tag 'Fun' or repository."
             exit 1
           fi
 
-      - name: Inspect and probe GameSetup and GlobalVariables
+          echo "Using archive: $ZIP_PATH"
+          unzip -qo "$ZIP_PATH" -d staging_assets
+
+          python3 -c '
+          import os, zipfile
+
+          def unpack_nested(root_dir):
+              while True:
+                  extracted = 0
+                  for current_root, _, files in os.walk(root_dir):
+                      for name in files:
+                          if name.lower().endswith((".zip", ".love")):
+                              archive_file = os.path.join(current_root, name)
+                              target_dir = archive_file + "_unpacked"
+                              if os.path.exists(target_dir):
+                                  continue
+                              try:
+                                  if zipfile.is_zipfile(archive_file):
+                                      os.makedirs(target_dir, exist_ok=True)
+                                      with zipfile.ZipFile(archive_file, "r") as zf:
+                                          zf.extractall(target_dir)
+                                      print(f"Extracted nested archive: {archive_file} -> {target_dir}")
+                                      extracted += 1
+                              except Exception as exc:
+                                  print(f"Failed nested archive {archive_file}: {exc}")
+                  if extracted == 0:
+                      break
+
+          unpack_nested("staging_assets")
+          '
+
+      - name: Locate GameSetup and GlobalVariables inside extracted assets
         run: |
-          mkdir -p work decompiled_out
           {
-            echo "=== Found GameSetup / GlobalVariables files ==="
-            find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \)
+            echo "=== Archive file count ==="
+            find staging_assets -type f | wc -l
             echo ""
+            echo "=== All matching GameSetup / GlobalVariables / .el files ==="
+            find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" -o -iname "*.el" \) | sort
+            echo ""
+            echo "=== Sample directory tree (top 120 entries) ==="
+            find staging_assets -maxdepth 4 | sort | head -n 120
           } > work/gamesetup_inspect.txt
 
-          TARGET=$(find staging_assets -type f -iname "GameSetup.el" | head -n 1)
-          if [ -z "$TARGET" ]; then
-            TARGET=$(find staging_assets -type f -iname "GameSetup.lua" | head -n 1)
-          fi
+          TARGET=$(find staging_assets -type f \( -iname "GameSetup.el" -o -iname "GameSetup.lua" -o -iname "*gamesetup*" \) | head -n 1)
 
           if [ -n "$TARGET" ]; then
-            echo "=== Target: $TARGET ===" >> work/gamesetup_inspect.txt
-            ls -la "$TARGET" >> work/gamesetup_inspect.txt
-            od -An -tx1 -N 64 "$TARGET" >> work/gamesetup_inspect.txt
-            echo "=== strings (first 60) ===" >> work/gamesetup_inspect.txt
-            strings "$TARGET" | head -n 60 >> work/gamesetup_inspect.txt
-            echo "=== luajit -bl ===" >> work/gamesetup_inspect.txt
-            luajit -bl "$TARGET" > work/gamesetup_bytecode.txt 2>&1 || echo "luajit -bl failed" >> work/gamesetup_bytecode.txt
+            {
+              echo ""
+              echo "=== Target: $TARGET ==="
+              ls -la "$TARGET"
+              echo "=== First 64 bytes (hex) ==="
+              od -An -tx1 -N 64 "$TARGET"
+              echo "=== ASCII strings (first 60) ==="
+              strings "$TARGET" | head -n 60
+            } >> work/gamesetup_inspect.txt
+            luajit -bl "$TARGET" > work/gamesetup_bytecode.txt 2>&1 || echo "luajit -bl failed on $TARGET" > work/gamesetup_bytecode.txt
           else
-            echo "No GameSetup.el or GameSetup.lua found" >> work/gamesetup_inspect.txt
-            echo "No target found" > work/gamesetup_bytecode.txt
+            echo "" >> work/gamesetup_inspect.txt
+            echo "No GameSetup file found anywhere under staging_assets." >> work/gamesetup_inspect.txt
+            echo "No GameSetup target found." > work/gamesetup_bytecode.txt
           fi
 
+      - name: Probe encodings and attempt LuaJIT decompilation
+        run: |
           python3 -c '
           import os, shutil, struct, subprocess, tempfile, zlib
 
@@ -82,9 +126,7 @@ jobs:
                   rc_bl, out_bl, _ = run_tool(["luajit", "-bl", bc_path])
                   if rc_bl != 0 or not out_bl.strip():
                       return None
-                  lines = [
-                      f"-- Candidate ({label}, offset {idx}, {len(slice_blob)} bytes) luajit -bl OK:",
-                  ]
+                  lines = [f"-- Candidate ({label}, offset {idx}, {len(slice_blob)} bytes) luajit -bl OK:"]
                   lines.extend("-- " + l for l in out_bl.splitlines()[:120])
                   ljd_path = shutil.which("ljd")
                   if ljd_path:
@@ -135,7 +177,8 @@ jobs:
           decompiled_chunks = []
           for root, _, files in os.walk("staging_assets"):
               for f in files:
-                  if f.lower() in ("gamesetup.el", "gamesetup.lua", "globalvariables.lua"):
+                  low = f.lower()
+                  if "gamesetup" in low or "globalvariables" in low or low.endswith(".el"):
                       p = os.path.join(root, f)
                       data = open(p, "rb").read()
                       findings.append(f"FILE: {p} ({len(data)} bytes) HEAD: {data[:16].hex()}")
@@ -187,7 +230,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: update GameSetup inspection outputs"
+            git commit -m "chore: locate and inspect GameSetup inside assets.zip"
             BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
