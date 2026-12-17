@@ -369,32 +369,49 @@ jobs:
 
               candidates.append(path)
               temporary = path.with_name(path.name + ".decompiled.tmp")
+              accepted = False
+              diagnostics = []
               try:
-                  result = subprocess.run(
-                      [decoder, str(path), str(temporary), "--decompile"],
-                      text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-                  )
-                  if result.returncode != 0 or not temporary.is_file() or temporary.stat().st_size == 0:
-                      failures.append(f"{path}: decompiler exit={result.returncode}; {result.stdout[-2000:]}")
+                  # Some protected/obfuscated chunks need the deobfuscation pipeline
+                  # rather than the plain decompiler. Never trust exit code alone:
+                  # only accept output that LuaJIT 2.1 can compile.
+                  for mode in ("--decompile", "--deobfuscate"):
                       temporary.unlink(missing_ok=True)
-                      continue
+                      result = subprocess.run(
+                          [decoder, str(path), str(temporary), mode],
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                      )
+                      if result.returncode != 0 or not temporary.is_file() or temporary.stat().st_size == 0:
+                          diagnostics.append(f"{mode}: exit={result.returncode}; {result.stdout[-1500:]}")
+                          continue
 
-                  # Compile-check the recovered source with the LuaJIT 2.1 toolchain
-                  # used by this build before replacing the staged copy.
-                  check = subprocess.run(
-                      ["luajit", "-b", str(temporary), os.devnull],
-                      text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-                  )
-                  if check.returncode != 0:
-                      failures.append(f"{path}: recovered source failed LuaJIT 2.1 syntax/compile check: {check.stdout[-2000:]}")
-                      temporary.unlink(missing_ok=True)
-                      continue
+                      check = subprocess.run(
+                          ["luajit", "-b", str(temporary), os.devnull],
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                      )
+                      if check.returncode == 0:
+                          os.replace(temporary, path)
+                          converted.append(path)
+                          accepted = True
+                          break
 
-                  os.replace(temporary, path)
-                  converted.append(path)
+                      diagnostics.append(f"{mode}: LuaJIT 2.1 compile check failed: {check.stdout[-1500:]}")
+
+                  if not accepted:
+                      rejection_dir = Path(os.environ["GITHUB_WORKSPACE"]) / "work" / "decompiler_rejections"
+                      rejection_dir.mkdir(parents=True, exist_ok=True)
+                      rejected = rejection_dir / (str(path.relative_to(root)).replace("/", "__") + ".txt")
+                      rejected.write_text(
+                          "SOURCE FILE: " + str(path.relative_to(root)) + "\\n"
+                          + "\\n".join(diagnostics) + "\\n"
+                          + ("\\n--- LAST GENERATED OUTPUT ---\\n" + temporary.read_text(errors="replace")[:20000]
+                             if temporary.is_file() else "")
+                      )
+                      failures.append(f"{path}: neither --decompile nor --deobfuscate produced LuaJIT 2.1-compilable source; diagnostics: {rejected}")
               except Exception as exc:
-                  temporary.unlink(missing_ok=True)
                   failures.append(f"{path}: {type(exc).__name__}: {exc}")
+              finally:
+                  temporary.unlink(missing_ok=True)
 
           lines = [
               "MOVE OR DIE - LUAJIT 2.0 BYTECODE CONVERSION",
@@ -550,6 +567,7 @@ jobs:
             work/assets_zip_inventory.txt
             work/lua_android_compatibility_audit.txt
             work/luajit20_conversion_report.txt
+            work/decompiler_rejections/
           if-no-files-found: warn
           retention-days: 14
 
