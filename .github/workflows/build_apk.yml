@@ -636,6 +636,12 @@ jobs:
           -- Move or Die legacy desktop LÖVE 0.9.1 -> Android LÖVE 11.5 adapter.
           -- Loaded before the original game modules; original game/assets remain intact.
           local love = assert(_G.love, "LÖVE runtime is not initialized")
+
+          -- LÖVE 0.9 exposed love._os. Modern LÖVE exposes love.system.getOS().
+          if love._os == nil and love.system and type(love.system.getOS) == "function" then
+              love._os = love.system.getOS()
+          end
+
           local function log(message)
               if love and love.filesystem and love.filesystem.getSaveDirectory then
                   print("[AndroidCompatibility] " .. message)
@@ -714,6 +720,34 @@ jobs:
 
           if love.graphics then
               local g = love.graphics
+
+              -- love.graphics.isSupported was removed in LÖVE 0.10.0.
+              -- Move or Die's original startup still calls it for canvas, shader and DXT.
+              if type(g.isSupported) ~= "function" and type(g.getSupported) == "function" then
+                  function g.isSupported(...)
+                      local optionalFeatures = g.getSupported()
+                      local imageFormats
+                      for i = 1, select("#", ...) do
+                          local feature = select(i, ...)
+                          local supported
+                          if feature == "canvas" or feature == "shader" then
+                              -- These capabilities are guaranteed by LÖVE 11.x.
+                              supported = true
+                          elseif feature == "dxt" then
+                              imageFormats = imageFormats or (g.getImageFormats and g.getImageFormats() or {})
+                              supported = imageFormats.DXT1 == true
+                                  or imageFormats.DXT3 == true
+                                  or imageFormats.DXT5 == true
+                                  or imageFormats.DXT1a == true
+                          else
+                              supported = optionalFeatures and optionalFeatures[feature] == true
+                          end
+                          if not supported then return false end
+                      end
+                      return true
+                  end
+              end
+
               for _, name in ipairs({"setColor", "setBackgroundColor"}) do
                   if type(g[name]) == "function" then
                       local original = g[name]
