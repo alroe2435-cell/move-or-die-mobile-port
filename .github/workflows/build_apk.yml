@@ -387,6 +387,7 @@ jobs:
 
           python3 - <<'PY'
           import os
+          import shutil
           import subprocess
           import sys
           from pathlib import Path
@@ -395,28 +396,28 @@ jobs:
           decoder = os.environ["DECODER"]
           report = Path(os.environ["REPORT"])
           extensions = {".lua", ".luac", ".el"}
+          headers = {b"\x1bLJ\x01", b"\x1bLJ\x02"}
           candidates = []
           failures = []
           converted = []
+          rescued = []
+
+          def compile_check(path):
+              return subprocess.run(
+                  ["luajit", "-b", str(path), os.devnull],
+                  text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+              )
 
           for path in sorted(root.rglob("*")):
               if not path.is_file() or path.suffix.lower() not in extensions:
                   continue
               try:
-                  with path.open("rb") as stream:
-                      signature = stream.read(4)
+                  signature = path.read_bytes()[:4]
               except OSError as exc:
-                  failures.append(f"{path}: cannot read: {exc}")
+                  failures.append((path, f"cannot read: {exc}"))
                   continue
 
-              # Accept both LuaJIT bytecode header revisions found in this release:
-              # version 1 (LuaJIT 2.0) and version 2 (LuaJIT 2.1).
-              # The Android runtime still rejects some v2 files due to build/ABI flags,
-              # so decompile and recompile them for the target runtime as well.
-              if signature not in (
-                  bytes([0x1b, 0x4c, 0x4a, 0x01]),
-                  bytes([0x1b, 0x4c, 0x4a, 0x02]),
-              ):
+              if signature not in headers:
                   continue
 
               candidates.append(path)
@@ -424,9 +425,6 @@ jobs:
               accepted = False
               diagnostics = []
               try:
-                  # Some protected/obfuscated chunks need the deobfuscation pipeline
-                  # rather than the plain decompiler. Never trust exit code alone:
-                  # only accept output that LuaJIT 2.1 can compile.
                   for mode in ("--decompile", "--deobfuscate"):
                       temporary.unlink(missing_ok=True)
                       result = subprocess.run(
@@ -437,16 +435,12 @@ jobs:
                           diagnostics.append(f"{mode}: exit={result.returncode}; {result.stdout[-1500:]}")
                           continue
 
-                      check = subprocess.run(
-                          ["luajit", "-b", str(temporary), os.devnull],
-                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-                      )
+                      check = compile_check(temporary)
                       if check.returncode == 0:
                           os.replace(temporary, path)
                           converted.append(path)
                           accepted = True
                           break
-
                       diagnostics.append(f"{mode}: LuaJIT 2.1 compile check failed: {check.stdout[-1500:]}")
 
                   if not accepted:
@@ -454,41 +448,76 @@ jobs:
                       rejection_dir.mkdir(parents=True, exist_ok=True)
                       rejected = rejection_dir / (str(path.relative_to(root)).replace("/", "__") + ".txt")
                       rejected.write_text(
-                          "SOURCE FILE: " + str(path.relative_to(root)) + "\\n"
-                          + "\\n".join(diagnostics) + "\\n"
-                          + ("\\n--- LAST GENERATED OUTPUT ---\\n" + temporary.read_text(errors="replace")[:20000]
+                          "SOURCE FILE: " + str(path.relative_to(root)) + "\n"
+                          + "\n".join(diagnostics) + "\n"
+                          + ("\n--- LAST GENERATED OUTPUT ---\n" + temporary.read_text(errors="replace")[:20000]
                              if temporary.is_file() else "")
                       )
-                      failures.append(f"{path}: neither --decompile nor --deobfuscate produced LuaJIT 2.1-compilable source; diagnostics: {rejected}")
+                      failures.append((path, f"no valid source from decompiler; diagnostics: {rejected}"))
               except Exception as exc:
-                  failures.append(f"{path}: {type(exc).__name__}: {exc}")
+                  failures.append((path, f"{type(exc).__name__}: {exc}"))
               finally:
                   temporary.unlink(missing_ok=True)
 
+          # The release contains paired .lua (LuaJIT 2.1) and .luac (LuaJIT 2.0)
+          # builds of many modules. The decompiler can reject the .lua variant while
+          # successfully recovering its matching .luac variant. LÖVE's require()
+          # loads the .lua path first, so copy only compile-checked recovered source
+          # from the matching sibling into that runtime path.
+          remaining = []
+          for path, reason in failures:
+              sibling = path.with_suffix(".luac" if path.suffix.lower() == ".lua" else ".lua")
+              if sibling.is_file() and sibling.read_bytes()[:4] not in headers:
+                  sibling_check = compile_check(sibling)
+                  if sibling_check.returncode == 0:
+                      path.write_bytes(sibling.read_bytes())
+                      target_check = compile_check(path)
+                      if target_check.returncode == 0:
+                          rescued.append((path, sibling))
+                          continue
+              remaining.append((path, reason))
+          failures = remaining
+
+          # Never package a LuaJIT binary under a .lua name: that is the exact
+          # startup failure previously seen at Engine/GlobalVariables.lua.
+          unresolved = []
+          for path in sorted(root.rglob("*.lua")):
+              if not path.is_file():
+                  continue
+              if path.read_bytes()[:4] in headers:
+                  unresolved.append(f"{path.relative_to(root)}: still contains LuaJIT bytecode")
+                  continue
+              check = compile_check(path)
+              if check.returncode != 0:
+                  unresolved.append(f"{path.relative_to(root)}: source compile check failed: {check.stdout[-500:]}")
+          for item in unresolved:
+              failures.append((root / item.split(":", 1)[0], item))
+
           lines = [
-              "MOVE OR DIE - LUAJIT 2.0 BYTECODE CONVERSION",
+              "MOVE OR DIE - LUAJIT BYTECODE COMPATIBILITY CONVERSION",
               "Target runtime: LuaJIT 2.1 bundled with LÖVE Android 11.5a",
-              f"LuaJIT 2.0 bytecode files found: {len(candidates)}",
-              f"Successfully decompiled and LuaJIT 2.1 compile-checked: {len(converted)}",
-              f"Failures: {len(failures)}",
+              f"LuaJIT bytecode files found: {len(candidates)}",
+              f"Directly decompiled and compile-checked: {len(converted)}",
+              f"Recovered from matching .luac/.lua sibling: {len(rescued)}",
+              f"Unresolved failures: {len(failures)}",
               "",
-              "CONVERTED FILES:",
+              "DIRECTLY CONVERTED FILES:",
               *[str(p.relative_to(root)) for p in converted],
               "",
-              "FAILURES:",
-              *failures,
+              "PAIRED SOURCE RECOVERIES:",
+              *[f"{p.relative_to(root)} <= {q.relative_to(root)}" for p, q in rescued],
+              "",
+              "UNRESOLVED FAILURES:",
+              *[f"{p}: {reason}" for p, reason in failures],
           ]
-          report.write_text(chr(10).join(lines) + chr(10))
+          report.write_text("\n".join(lines) + "\n")
           print(report.read_text())
 
           if not candidates:
-              print("::error::No LuaJIT 2.0 bytecode was found; refusing to produce an unverified APK.")
+              print("::error::No LuaJIT bytecode was found; refusing to produce an unverified APK.")
               sys.exit(1)
           if failures:
-              print("::error::Some original LuaJIT 2.0 bytecode files could not be safely converted.")
-              sys.exit(1)
-          if not converted:
-              print("::error::No bytecode files were converted.")
+              print("::error::Some Lua modules remain incompatible with the Android LuaJIT runtime.")
               sys.exit(1)
           PY
 
