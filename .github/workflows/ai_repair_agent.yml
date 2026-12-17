@@ -1,0 +1,129 @@
+name: AI repair assistant for failed Android builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Optional failed Build Original Move or Die Android run ID"
+        required: false
+        type: string
+  workflow_run:
+    workflows:
+      - "Build Original Move or Die Android"
+    types:
+      - completed
+    branches:
+      - main
+      - fix/lua-bytecode-compatibility
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: move-or-die-ai-repair
+  cancel-in-progress: false
+
+jobs:
+  analyze-and-propose:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.run_attempt >= 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out trusted default branch only
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Select failed build run
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            RUN_ID="$EVENT_RUN_ID"
+          elif [[ -n "$INPUT_RUN_ID" ]]; then
+            RUN_ID="$INPUT_RUN_ID"
+          else
+            RUN_ID="$(gh run list --workflow build_apk.yml --status failure --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          fi
+          if [[ -z "$RUN_ID" ]]; then
+            echo "::error::No failed build run was found. Supply run_id when dispatching manually."
+            exit 1
+          fi
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "Selected failed build run: $RUN_ID"
+
+      - name: Download failed build logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.target.outputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --log-failed > diagnostics/failed-build.log
+          test -s diagnostics/failed-build.log
+          # Keep the artifact small and avoid accidentally publishing unrelated files.
+          tail -c 300000 diagnostics/failed-build.log > diagnostics/failed-build.trimmed.log
+          mv diagnostics/failed-build.trimmed.log diagnostics/failed-build.log
+
+      - name: Create isolated repair branch
+        env:
+          RUN_ID: ${{ steps.target.outputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git switch -c "ai-repair/run-$RUN_ID"
+
+      - name: Ask OpenAI to diagnose and propose a constrained patch
+        id: ai
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ai_repair_agent.py | tee diagnostics/agent-output.txt
+          if grep -q '^PATCH_READY=true$' diagnostics/agent-output.txt; then
+            echo "patch_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "patch_ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open a review-only pull request
+        if: steps.ai.outputs.patch_ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.target.outputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/build_apk.yml
+          git commit -m "Propose AI-assisted Android build repair for run $RUN_ID"
+          git push origin "HEAD:ai-repair/run-$RUN_ID"
+          gh pr create             --repo "$GITHUB_REPOSITORY"             --base main             --head "ai-repair/run-$RUN_ID"             --title "AI-proposed Android build repair (run $RUN_ID)"             --body-file diagnostics/ai-repair-summary.md
+          echo "A pull request was opened. It is not merged automatically."
+
+      - name: Upload diagnosis report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-or-die-ai-repair-analysis
+          path: |
+            diagnostics/ai-repair-summary.md
+            diagnostics/agent-output.txt
+            diagnostics/failed-build.log
+          if-no-files-found: warn
+          retention-days: 14
