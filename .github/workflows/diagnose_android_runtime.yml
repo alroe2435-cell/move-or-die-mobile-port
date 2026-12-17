@@ -30,8 +30,7 @@ jobs:
           sha256sum "$APK" | tee diagnostics/apk_sha256.txt
           echo "===== APK native libraries / ABIs =====" | tee diagnostics/apk_abis.txt
           unzip -Z1 "$APK" | grep -E '^lib/[^/]+/.*\.so$' | tee -a diagnostics/apk_abis.txt || true
-          echo "===== Manifest package and launchable activity =====" > diagnostics/apk_manifest.txt
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" >> diagnostics/apk_manifest.txt 2>&1 || true
+          echo "APK manifest will be identified by Android package manager during install." > diagnostics/apk_manifest.txt
 
       - name: Boot Android emulator and run the existing game
         uses: reactivecircus/android-emulator-runner@v2
