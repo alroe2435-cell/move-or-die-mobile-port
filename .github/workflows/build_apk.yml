@@ -1,128 +1,373 @@
 
-name: Build Move or Die Android APK
+name: Build Original Move or Die Android
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    paths:
-      - ".github/workflows/build_apk.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: move-or-die-android-build
-  cancel-in-progress: false
+  group: move-or-die-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE_TAG: Fun
+  ANDROID_PLATFORM: "34"
+  ANDROID_BUILD_TOOLS: "34.0.0"
+  ANDROID_NDK: "25.2.9519653"
+  CMAKE_VERSION: "3.22.1"
 
 jobs:
-  build:
-    name: Build Android APK
+  build-apk:
+    name: Build Move or Die APK
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
 
     steps:
-      - name: Checkout repository
+      - name: Checkout game repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Download original game archives
+      - name: Setup Android SDK tools
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: 11076708
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PACKAGES=(
+            "platforms;android-${ANDROID_PLATFORM}"
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+            "ndk;${ANDROID_NDK}"
+            "cmake;${CMAKE_VERSION}"
+          )
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          for attempt in 1 2 3; do
+            if yes | "$SDKMANAGER" \
+              --sdk_root="$ANDROID_HOME" \
+              --install "${PACKAGES[@]}"; then
+              break
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android SDK installation failed."
+              exit 1
+            fi
+
+            echo "Retrying SDK installation..."
+            sleep 20
+          done
+
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --list_installed
+
+      - name: Verify Android environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          java -version
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+          adb version
+
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/ndk/$ANDROID_NDK"
+          test -d "$ANDROID_HOME/cmake/$CMAKE_VERSION"
+
+          echo "Android environment ready."
+
+      - name: Install Lua inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip zip binutils luajit
+
+      - name: Download original Move or Die release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          mkdir -p downloads game dist android-res
+          set -euo pipefail
 
-          gh release download Fun \
-            --repo "${GITHUB_REPOSITORY}" \
+          mkdir -p work/downloads work/game_root
+
+          echo "Downloading release: $RELEASE_TAG"
+
+          if ! gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             --pattern "assets.zip" \
-            --dir downloads
+            --dir work/downloads \
+            --clobber; then
 
-          gh release download Fun \
-            --repo "${GITHUB_REPOSITORY}" \
+            if [ -f assets.zip ]; then
+              cp assets.zip work/downloads/assets.zip
+            else
+              echo "::error::assets.zip unavailable."
+              exit 1
+            fi
+          fi
+
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             --pattern "Decrypted_MoD_Code.zip" \
-            --dir downloads
+            --dir work/downloads \
+            --clobber
 
-      - name: Extract original game files
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "main.lua" \
+            --pattern "conf.lua" \
+            --dir work/downloads \
+            --clobber
+
+          echo "Downloaded files:"
+          ls -lh work/downloads
+
+          test -s work/downloads/assets.zip
+          test -s work/downloads/Decrypted_MoD_Code.zip
+          test -s work/downloads/main.lua
+          test -s work/downloads/conf.lua
+
+      - name: Extract original game source and assets
+        shell: bash
         run: |
           set -euo pipefail
 
-          unzip -q downloads/assets.zip -d game
-          unzip -oq downloads/Decrypted_MoD_Code.zip -d game
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
 
-          echo "Extracted game files:"
-          find game -maxdepth 3 -type f | head -100
+          unzip -oq work/downloads/assets.zip -d "$ROOT"
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d "$ROOT"
 
-          echo "Checking main.lua..."
-          if [ ! -f game/main.lua ]; then
-            echo "::error::main.lua not found at game root."
-            echo "Searching for possible game entry points:"
-            find game -iname main.lua -o -iname conf.lua
-            exit 1
-          fi
+          cp work/downloads/main.lua "$ROOT/main.lua"
+          cp work/downloads/conf.lua "$ROOT/conf.lua"
 
-          echo "Checking conf.lua..."
-          if [ ! -f game/conf.lua ]; then
-            echo "::warning::conf.lua not found at game root."
-          fi
+          echo "Game source inventory:"
 
-          echo "Original game files extracted successfully."
+          find "$ROOT" -maxdepth 4 -type f \
+            \( -name "GameSetup.lua" \
+            -o -name "GameSetup.luac" \
+            -o -name "GameSetup.el" \
+            -o -name "main.lua" \
+            -o -name "conf.lua" \) \
+            -print
 
-      - name: Create LÖVE game package
+          test -s "$ROOT/main.lua"
+          test -s "$ROOT/conf.lua"
+
+          echo "Game root size:"
+          du -sh "$ROOT"
+
+      - name: Inspect GameSetup Lua bytecode
+        if: always()
+        shell: bash
         run: |
-          set -euo pipefail
-          cd game
-          zip -qr ../game.love .
-          cd ..
+          mkdir -p work
 
-          test -s game.love
-          echo "Game package size:"
-          du -h game.love
+          REPORT="work/gamesetup_inspect.txt"
+          ROOT="work/game_root"
 
-      - name: Build Android APK with LÖVE 11.5
-        id: build
-        uses: love-actions/love-actions-android@v2
+          {
+            echo "MOVE OR DIE - GAMESETUP INSPECTION"
+            echo "Release: $RELEASE_TAG"
+            echo "Date: $(date -u)"
+            echo
+
+            TARGET=$(find "$ROOT" \
+              -maxdepth 4 \
+              -type f \
+              \( -name "GameSetup.luac" \
+              -o -name "GameSetup.el" \
+              -o -name "GameSetup.lua" \) \
+              -print -quit 2>/dev/null)
+
+            if [ -z "$TARGET" ]; then
+              echo "GameSetup file not found."
+            else
+              echo "TARGET: $TARGET"
+              echo
+              echo "===== STRINGS ====="
+
+              strings "$TARGET" | head -n 60 || true
+
+              echo
+              echo "===== LUAJIT BYTECODE ====="
+
+              luajit -bl "$TARGET" 2>&1
+              echo "LuaJIT exit code: $?"
+            fi
+
+            echo
+            echo "===== MAIN LUA ====="
+            sed -n '1,100p' "$ROOT/main.lua" 2>/dev/null || true
+
+            echo
+            echo "===== GAME FILES ====="
+            find "$ROOT" -maxdepth 3 -type f | head -n 200
+
+          } > "$REPORT" 2>&1
+
+          cat "$REPORT"
+
+      - name: Upload GameSetup inspection
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          app-name: "Move or Die"
-          bundle-id: "com.alroe.moveordie"
-          love-ref: "11.5"
-          love-package: "./game.love"
-          resource-path: "./android-res"
-          product-name: "MoveOrDie"
-          version-string: "2.0.${{ github.run_number }}"
-          version-code: ${{ github.run_number }}
-          output-folder: "./dist"
+          name: gamesetup-inspect
+          path: work/gamesetup_inspect.txt
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: Verify APK output
+      - name: Checkout LÖVE Android 11.5a
+        uses: actions/checkout@v4
+        with:
+          repository: love2d/love-android
+          ref: 11.5a
+          path: love-android
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Verify LÖVE Android source
+        shell: bash
         run: |
           set -euo pipefail
-          find dist -type f -name "*.apk" -print
 
-          if ! find dist -type f -name "*.apk" | grep -q .; then
+          cd love-android
+
+          git submodule sync --recursive
+          git submodule update --init --force --recursive
+
+          test -f gradlew
+          test -f app/build.gradle
+
+          grep -n "ndkVersion" app/build.gradle
+
+      - name: Package original game as game.love
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          EMBED="$GITHUB_WORKSPACE/love-android/app/src/embed/assets"
+
+          mkdir -p "$EMBED"
+
+          rm -f "$EMBED/game.love"
+
+          (
+            cd "$ROOT"
+            zip -qr "$EMBED/game.love" .
+          )
+
+          test -s "$EMBED/game.love"
+
+          echo "Packaged original game:"
+          ls -lh "$EMBED/game.love"
+
+          echo "Checking archive entry point:"
+          unzip -l "$EMBED/game.love" | grep -E 'main.lua|conf.lua'
+
+      - name: Configure Move or Die Android identity
+        shell: bash
+        working-directory: love-android
+        run: |
+          set -euo pipefail
+
+          FILE="gradle.properties"
+
+          sed -i \
+            '/^app.name=/d; /^app.name_byte_array=/d' \
+            "$FILE"
+
+          sed -i \
+            's/^app.application_id=.*/app.application_id=com.alroe2435.moveordie/' \
+            "$FILE"
+
+          sed -i \
+            's/^app.version_code=.*/app.version_code=1/' \
+            "$FILE"
+
+          sed -i \
+            's/^app.version_name=.*/app.version_name=1.0.0/' \
+            "$FILE"
+
+          cat >> "$FILE" <<'EOF'
+
+          app.name=Move or Die
+          EOF
+
+          echo "Configured Android package:"
+          grep -E '^app\.(name|application_id|version_code|version_name)=' "$FILE"
+
+      - name: Build installable Android APK
+        working-directory: love-android
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          chmod +x gradlew
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            assembleEmbedNoRecordDebug
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK=$(find love-android/app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            -print -quit)
+
+          if [ -z "$APK" ]; then
             echo "::error::No APK was generated."
             exit 1
           fi
 
-      - name: Upload new APK
+          mkdir -p output
+
+          cp "$APK" output/MoveOrDie.apk
+
+          echo "APK information:"
+          ls -lh output/MoveOrDie.apk
+
+          sha256sum output/MoveOrDie.apk
+
+      - name: Upload Move or Die Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: MoveOrDie-Android-${{ github.run_number }}
-          path: dist/*.apk
+          name: MoveOrDie-Android
+          path: output/MoveOrDie.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload build diagnostics
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: MoveOrDie-Build-Logs-${{ github.run_number }}
+          name: move-or-die-build-diagnostics
           path: |
-            downloads/
-            game.love
+            work/gamesetup_inspect.txt
+            love-android/app/build/reports/
+            love-android/app/build/outputs/logs/
           if-no-files-found: ignore
           retention-days: 7
