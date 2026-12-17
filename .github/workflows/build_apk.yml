@@ -478,6 +478,39 @@ jobs:
               remaining.append((path, reason))
           failures = remaining
 
+          # The decompiler can return a syntactically valid no-op stub for a
+          # protected module. GlobalVariables.lua was recovered as repeated
+          # "({})()" expressions, while its paired .luac is readable Lua source.
+          # LÖVE prefers the .lua path, so promote the verified sibling source.
+          global_lua = root / "Engine" / "GlobalVariables.lua"
+          global_luac = root / "Engine" / "GlobalVariables.luac"
+          if global_lua.is_file() and global_luac.is_file():
+              current = global_lua.read_text(errors="replace")
+              meaningful = [line.strip() for line in current.splitlines()
+                             if line.strip() and line.strip() != ";"]
+              is_noop_stub = bool(meaningful) and all(
+                  line == "({})()" for line in meaningful
+              )
+              sibling_bytes = global_luac.read_bytes()
+              sibling_is_bytecode = sibling_bytes[:4] in headers
+              if is_noop_stub and not sibling_is_bytecode:
+                  sibling_check = compile_check(global_luac)
+                  if sibling_check.returncode != 0:
+                      print("::error::GlobalVariables.luac is not valid Lua source; refusing unsafe replacement.")
+                      print(sibling_check.stdout)
+                      sys.exit(1)
+                  global_lua.write_bytes(sibling_bytes)
+                  promoted_check = compile_check(global_lua)
+                  if promoted_check.returncode != 0:
+                      print("::error::Promoted GlobalVariables source failed LuaJIT compile check.")
+                      print(promoted_check.stdout)
+                      sys.exit(1)
+                  rescued.append((global_lua, global_luac))
+                  print("Recovered Engine/GlobalVariables.lua from its verified readable .luac sibling.")
+              elif is_noop_stub:
+                  print("::error::GlobalVariables.lua is a no-op stub, but its .luac sibling is bytecode; refusing to package.")
+                  sys.exit(1)
+
           # Never package a LuaJIT binary under a .lua name: that is the exact
           # startup failure previously seen at Engine/GlobalVariables.lua.
           unresolved = []
