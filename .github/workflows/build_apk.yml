@@ -357,8 +357,14 @@ jobs:
                   failures.append(f"{path}: cannot read: {exc}")
                   continue
 
-              # LuaJIT 2.0 bytecode header: ESC 'L' 'J' version 1.
-              if signature != bytes([0x1b, 0x4c, 0x4a, 0x01]):
+              # Accept both LuaJIT bytecode header revisions found in this release:
+              # version 1 (LuaJIT 2.0) and version 2 (LuaJIT 2.1).
+              # The Android runtime still rejects some v2 files due to build/ABI flags,
+              # so decompile and recompile them for the target runtime as well.
+              if signature not in (
+                  bytes([0x1b, 0x4c, 0x4a, 0x01]),
+                  bytes([0x1b, 0x4c, 0x4a, 0x02]),
+              ):
                   continue
 
               candidates.append(path)
