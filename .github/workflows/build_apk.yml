@@ -511,6 +511,25 @@ jobs:
                   print("::error::GlobalVariables.lua is a no-op stub, but its .luac sibling is bytecode; refusing to package.")
                   sys.exit(1)
 
+          # slam.lua is the next startup dependency after GlobalVariables.
+          # The release also ships a readable-source .luac sibling; prefer it
+          # over a decompiler-recovered .lua when both exist and compile cleanly.
+          slam_lua = root / "Engine" / "slam.lua"
+          slam_luac = root / "Engine" / "slam.luac"
+          if slam_lua.is_file() and slam_luac.is_file():
+              sibling_bytes = slam_luac.read_bytes()
+              if sibling_bytes[:4] not in headers:
+                  sibling_check = compile_check(slam_luac)
+                  if sibling_check.returncode == 0:
+                      slam_lua.write_bytes(sibling_bytes)
+                      check = compile_check(slam_lua)
+                      if check.returncode != 0:
+                          print("::error::Recovered Engine/slam.lua failed LuaJIT compile check.")
+                          print(check.stdout)
+                          sys.exit(1)
+                      rescued.append((slam_lua, slam_luac))
+                      print("Recovered Engine/slam.lua from its verified readable .luac sibling.")
+
           # Never package a LuaJIT binary under a .lua name: that is the exact
           # startup failure previously seen at Engine/GlobalVariables.lua.
           unresolved = []
