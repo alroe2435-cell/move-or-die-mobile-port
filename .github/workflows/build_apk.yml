@@ -1,10 +1,10 @@
-name: Decompile GameSetup
+name: Build APK
 
 on:
   workflow_dispatch:
 
 jobs:
-  decompile:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -13,13 +13,13 @@ jobs:
       - name: Download and extract assets.zip from release tag Fun
         env:
           GH_TOKEN: ${{ github.token }}
-        run: mkdir -p staging_assets && if gh release download Fun --pattern "assets.zip" --dir work --clobber; then unzip -qo work/assets.zip -d staging_assets && rm -f work/assets.zip; elif [ -f "assets.zip" ]; then unzip -qo assets.zip -d staging_assets; else echo "::error::assets.zip not found in release tag 'Fun' or repo root." && exit 1; fi
+        run: "mkdir -p staging_assets && if gh release download Fun --pattern 'assets.zip' --dir work --clobber; then unzip -qo work/assets.zip -d staging_assets && rm -f work/assets.zip; elif [ -f 'assets.zip' ]; then unzip -qo assets.zip -d staging_assets; else echo '::error::assets.zip not found in release tag Fun or repo root.' && exit 1; fi"
 
       - name: Install LuaJIT
-        run: sudo apt-get update && sudo apt-get install -y luajit binutils
+        run: "sudo apt-get update && sudo apt-get install -y luajit binutils"
 
       - name: Locate GameSetup and dump bytecode inline
-        run: mkdir -p work && TARGET="$(find staging_assets -maxdepth 4 -type f \( -name 'GameSetup.luac' -o -name 'GameSetup.el' -o -name 'GameSetup.lua' \) | head -n 1)" && if [ -n "$TARGET" ]; then { echo "Target: $TARGET"; echo "=== strings (first 60) ==="; strings "$TARGET" | head -n 60; echo "=== luajit -bl ==="; echo "[C.C.]"; luajit -bl "$TARGET" 2>&1 || echo "luajit -bl failed"; echo "[C.C.]"; } > work/gamesetup_inspect.txt; else echo "No GameSetup.luac, GameSetup.el, or GameSetup.lua found" > work/gamesetup_inspect.txt; fi
+        run: "mkdir -p work && TARGET=$(find staging_assets -maxdepth 4 -type f \\( -name 'GameSetup.luac' -o -name 'GameSetup.el' -o -name 'GameSetup.lua' \\) | head -n 1) && if [ -n \"$TARGET\" ]; then { echo \"Target: $TARGET\"; echo '=== strings (first 60) ==='; strings \"$TARGET\" | head -n 60; echo '=== luajit -bl ==='; echo '[C.C.]'; luajit -bl \"$TARGET\" 2>&1 || echo 'luajit -bl failed'; echo '[C.C.]'; } > work/gamesetup_inspect.txt; else echo 'No GameSetup.luac, GameSetup.el, or GameSetup.lua found' > work/gamesetup_inspect.txt; fi"
 
       - name: Upload inspection artifact
         uses: actions/upload-artifact@v4
