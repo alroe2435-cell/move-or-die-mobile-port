@@ -626,6 +626,146 @@ jobs:
           } > "$REPORT" 2>&1
           cat "$REPORT"
 
+      - name: Install centralized LÖVE 0.9 to 11.5 Android compatibility layer
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+
+          cat > "$ROOT/AndroidCompatibility.lua" <<'LUA'
+          -- Move or Die legacy desktop LÖVE 0.9.1 -> Android LÖVE 11.5 adapter.
+          -- Loaded before the original game modules; original game/assets remain intact.
+          local love = assert(_G.love, "LÖVE runtime is not initialized")
+          local function log(message)
+              if love and love.filesystem and love.filesystem.getSaveDirectory then
+                  print("[AndroidCompatibility] " .. message)
+              end
+          end
+
+          -- LÖVE 0.9 filesystem names were removed in newer releases.
+          if love.filesystem then
+              local fs = love.filesystem
+              if not fs.exists and fs.getInfo then
+                  function fs.exists(path)
+                      return fs.getInfo(path) ~= nil
+                  end
+              end
+              if not fs.isDirectory and fs.getInfo then
+                  function fs.isDirectory(path)
+                      local info = fs.getInfo(path)
+                      return info ~= nil and info.type == "directory"
+                  end
+              end
+              if not fs.enumerate and fs.getDirectoryItems then
+                  function fs.enumerate(path)
+                      return fs.getDirectoryItems(path)
+                  end
+              end
+          end
+
+          -- Window functions moved from love.graphics to love.window.
+          if love.window and love.graphics then
+              local graphics, window = love.graphics, love.window
+              if not graphics.setMode and window.setMode then
+                  function graphics.setMode(width, height, fullscreen, vsync, fsaa)
+                      return window.setMode(width, height, {
+                          fullscreen = not not fullscreen,
+                          vsync = vsync == nil and 1 or vsync,
+                          msaa = fsaa or 0
+                      })
+                  end
+              end
+              if not graphics.setCaption and window.setTitle then
+                  function graphics.setCaption(title)
+                      return window.setTitle(title)
+                  end
+              end
+          end
+
+          -- LÖVE 0.9 used 0..255 color channels; LÖVE 11 uses 0..1.
+          local function normalizeColor(...)
+              local n = select("#", ...)
+              if n == 1 then
+                  local c = (...)
+                  if type(c) == "table" then
+                      local r, g, b, a = c[1] or c.r, c[2] or c.g, c[3] or c.b, c[4] or c.a
+                      if type(r) == "number" and type(g) == "number" and type(b) == "number"
+                          and (r > 1 or g > 1 or b > 1 or (type(a) == "number" and a > 1)) then
+                          return {r / 255, g / 255, b / 255, a == nil and nil or a / 255}
+                      end
+                  end
+                  return c
+              end
+              local values = {...}
+              local legacy = false
+              for i = 1, math.min(n, 4) do
+                  if type(values[i]) == "number" and values[i] > 1 then
+                      legacy = true
+                      break
+                  end
+              end
+              if legacy then
+                  for i = 1, math.min(n, 4) do
+                      if type(values[i]) == "number" then values[i] = values[i] / 255 end
+                  end
+              end
+              return unpack(values, 1, n)
+          end
+
+          if love.graphics then
+              local g = love.graphics
+              for _, name in ipairs({"setColor", "setBackgroundColor"}) do
+                  if type(g[name]) == "function" then
+                      local original = g[name]
+                      g[name] = function(...)
+                          return original(normalizeColor(...))
+                      end
+                  end
+              end
+
+              -- SpriteBatch:setColor also changed to normalized channels.
+              if type(g.newSpriteBatch) == "function" then
+                  local originalNewSpriteBatch = g.newSpriteBatch
+                  g.newSpriteBatch = function(...)
+                      local batch = originalNewSpriteBatch(...)
+                      local mt = getmetatable(batch)
+                      local methods = mt and mt.__index
+                      if type(methods) == "table" and type(methods.setColor) == "function"
+                          and not methods.__moveOrDieLegacyColor then
+                          local originalSetColor = methods.setColor
+                          methods.setColor = function(self, ...)
+                              return originalSetColor(self, normalizeColor(...))
+                          end
+                          methods.__moveOrDieLegacyColor = true
+                      end
+                      return batch
+                  end
+              end
+          end
+
+          log("LÖVE " .. tostring(love._version or "11.x") .. " compatibility shims installed")
+          LUA
+
+          # Insert the adapter before the first original engine require, without
+          # rewriting the game's original modules or removing its source notice.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("work/game_root/main.lua")
+          source = p.read_text()
+          entry = 'require("Engine/GlobalVariables")'
+          if entry not in source:
+              raise SystemExit("Could not find the original main.lua engine entry point")
+          if 'require("AndroidCompatibility")' not in source:
+              source = source.replace(entry, 'require("AndroidCompatibility"); -- Android LÖVE API bridge\n\n' + entry, 1)
+          p.write_text(source)
+          print("Installed AndroidCompatibility before Engine/GlobalVariables.")
+          PY
+
+          luajit -b "$ROOT/AndroidCompatibility.lua" /dev/null
+          grep -n -E 'AndroidCompatibility|Engine/GlobalVariables' "$ROOT/main.lua"
+          echo "Compatibility layer syntax check passed."
+          echo "Original game modules were not bulk-edited."
+
       - name: Capture recovered GlobalVariables source
         if: always()
         shell: bash
