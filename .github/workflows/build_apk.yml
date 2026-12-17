@@ -535,42 +535,40 @@ jobs:
                       rescued.append((slam_lua, slam_luac))
                       print("Recovered Engine/slam.lua from its verified readable .luac sibling.")
 
-          # Recover additional decompiler no-op stubs from their paired readable
-          # source only after the sibling passes the bundled LuaJIT syntax check.
-          # This specifically covers Engine/Events.lua, which was the next
-          # runtime startup failure reported by the Android emulator.
-          for stub in sorted((root / "Engine").glob("*.lua")):
+          # Recover decompiler stubs across the entire game tree. Some broken outputs
+          # contain inline expressions such as "local fixer = ({})()", not a line
+          # consisting solely of "({})()". Such an expression always attempts to call
+          # a table and crashes at module load. Restore only from a paired readable
+          # sibling that independently passes LuaJIT 2.1 compilation.
+          import re
+          suspicious_stub_call = re.compile(r"\\(\\s*\\{\\s*\\}\\s*\\)\\s*\\(\\s*\\)")
+          for stub in sorted(root.rglob("*.lua")):
               if not stub.is_file():
                   continue
               current = stub.read_text(errors="replace")
-              meaningful = [line.strip() for line in current.splitlines()
-                             if line.strip() and line.strip() != ";"]
-              is_noop_stub = bool(meaningful) and all(
-                  line == "({})()" for line in meaningful
-              )
-              if not is_noop_stub:
+              if not suspicious_stub_call.search(current):
                   continue
               sibling = stub.with_suffix(".luac")
               if not sibling.is_file():
-                  print(f"NO_RECOVERY_SOURCE: {stub.relative_to(root)} has no .luac sibling")
-                  continue
+                  print(f"::error::NO_RECOVERY_SOURCE: {stub.relative_to(root)} contains a decompiler stub and has no .luac sibling")
+                  sys.exit(1)
               sibling_bytes = sibling.read_bytes()
               if sibling_bytes[:4] in headers:
-                  print(f"NO_RECOVERY_SOURCE: {sibling.relative_to(root)} is binary bytecode")
-                  continue
+                  print(f"::error::NO_RECOVERY_SOURCE: {sibling.relative_to(root)} is binary bytecode")
+                  sys.exit(1)
               sibling_check = compile_check(sibling)
               if sibling_check.returncode != 0:
-                  print(f"NO_RECOVERY_SOURCE: {sibling.relative_to(root)} failed LuaJIT validation")
-                  print(sibling_check.stdout[-500:])
-                  continue
+                  print(f"::error::NO_RECOVERY_SOURCE: {sibling.relative_to(root)} failed LuaJIT validation")
+                  print(sibling_check.stdout[-1000:])
+                  sys.exit(1)
               stub.write_bytes(sibling_bytes)
               recovered_check = compile_check(stub)
               if recovered_check.returncode != 0:
                   print(f"::error::Recovered {stub.relative_to(root)} failed validation")
-                  print(recovered_check.stdout)
+                  print(recovered_check.stdout[-1000:])
                   sys.exit(1)
               rescued.append((stub, sibling))
-              print(f"Recovered {stub.relative_to(root)} from verified readable {sibling.name}.")
+              print(f"Recovered suspicious decompiler stub: {stub.relative_to(root)} from verified readable {sibling.name}.")
 
           # Never package a LuaJIT binary under a .lua name: that is the exact
           # startup failure previously seen at Engine/GlobalVariables.lua.
