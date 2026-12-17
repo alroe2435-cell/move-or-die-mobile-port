@@ -18,6 +18,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install LuaJIT and ljd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends luajit git python3
+          if ! command -v ljd >/dev/null 2>&1; then
+            rm -rf /tmp/ljd
+            git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd
+            printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
+            chmod +x /usr/local/bin/ljd
+          fi
+          luajit -v
+
       - name: Locate and extract assets.zip from release tag Fun or repo
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,24 +82,9 @@ jobs:
           unpack_nested("staging_assets")
           '
 
-      - name: Install LuaJIT decompiler tool (ljd) if available
+      - name: Dump luajit bytecode and ljd output for GameSetup.luac and GlobalVariables.luac
         run: |
-          if ! command -v ljd >/dev/null 2>&1; then
-            git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd || true
-            if [ -d /tmp/ljd/ljd ]; then
-              printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
-              chmod +x /usr/local/bin/ljd
-            fi
-          fi
-
-      - name: Dump GameSetup.luac, GlobalVariables.luac, and inspect .el wrappers
-        run: |
-          {
-            echo "=== Found GameSetup / GlobalVariables files ==="
-            find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \) | sort
-            echo ""
-          } > work/gamesetup_inspect.txt
-
+          : > work/gamesetup_inspect.txt
           : > work/gamesetup_bytecode.txt
           : > work/gamesetup_decompiled.lua
 
@@ -101,14 +98,15 @@ jobs:
               {
                 echo "=========================================="
                 echo "FILE: $f ($(wc -c < "$f") bytes)"
-                echo "HEAD HEX: $(od -An -tx1 -N 64 "$f" | tr -s ' ')"
-                echo "STRINGS (first 80):"
-                strings "$f" | head -n 80
+                echo "STRINGS:"
+                strings "$f"
                 echo ""
               } >> work/gamesetup_inspect.txt
 
               {
-                echo "=== luajit -bl: $f ==="
+                echo "=========================================="
+                echo "BYTECODE: $f"
+                echo "=========================================="
                 luajit -bl "$f" 2>&1 || true
                 echo ""
               } >> work/gamesetup_bytecode.txt
@@ -118,44 +116,12 @@ jobs:
                   echo "-- =========================================="
                   echo "-- ljd decompile: $f"
                   echo "-- =========================================="
-                  ljd "$f" 2>&1 || true
+                  ljd -f "$f" -o - 2>&1 || ljd "$f" 2>&1 || true
                   echo ""
                 } >> work/gamesetup_decompiled.lua
               fi
             fi
           done
-
-          python3 -c '
-          import os, struct, zlib
-
-          targets = [
-              "staging_assets/Engine/GameSetup.el",
-              "staging_assets/Engine/GlobalVariables.el",
-              "staging_assets/Engine/GameSetup.luac",
-              "staging_assets/Engine/GlobalVariables.luac",
-          ]
-          notes = []
-          for p in targets:
-              if not os.path.isfile(p):
-                  continue
-              data = open(p, "rb").read()
-              notes.append(f"FILE: {p} len={len(data)} head={data[:32].hex()}")
-              if len(data) >= 16:
-                  u32s = struct.unpack_from("<4I", data, 0)
-                  notes.append(f"  u32_le[0..3]: {[hex(x) for x in u32s]}")
-              for off in (0, 4, 8, 12, 16, 20, 24, 32):
-                  if off < len(data):
-                      try:
-                          dec = zlib.decompress(data[off:])
-                          notes.append(f"  zlib@{off} -> {len(dec)} bytes head={dec[:16].hex()}")
-                      except Exception:
-                          pass
-          txt = "\n".join(notes) + "\n"
-          with open("work/gamesetup_inspect.txt", "a", encoding="utf-8") as fp:
-              fp.write("\n=== Binary Header & Zlib Probe ===\n" + txt)
-          with open("work/gamesetup_decompiled.lua", "a", encoding="utf-8") as fp:
-              fp.write("\n" + "\n".join("-- " + l for l in notes) + "\n")
-          '
 
           cp -f work/gamesetup_inspect.txt decompiled_out/gamesetup_inspect.txt
           cp -f work/gamesetup_bytecode.txt decompiled_out/gamesetup_bytecode.txt
@@ -179,14 +145,14 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: dump GameSetup.luac and GlobalVariables.luac bytecode/decompile"
+            git commit -m "chore: dump GameSetup.luac and GlobalVariables.luac bytecode and decompilation"
             BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
 
-      - name: Print inspection summary in job log
+      - name: Print summary in job log
         run: |
-          echo "=== gamesetup_bytecode.txt (first 120 lines) ==="
-          head -n 120 work/gamesetup_bytecode.txt || true
-          echo "=== gamesetup_decompiled.lua (first 160 lines) ==="
-          head -n 160 work/gamesetup_decompiled.lua || true
+          echo "=== gamesetup_bytecode.txt ==="
+          cat work/gamesetup_bytecode.txt || true
+          echo "=== gamesetup_decompiled.lua ==="
+          cat work/gamesetup_decompiled.lua || true
