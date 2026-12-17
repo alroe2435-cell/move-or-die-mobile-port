@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/ai_repair_agent.yml"
       - "scripts/ai_repair_agent.py"
+      - ".github/workflows/diagnose_android_runtime.yml"
   workflow_dispatch:
     inputs:
       run_id:
@@ -43,7 +44,9 @@ jobs:
       - name: Validate Python syntax
         run: python3 -m py_compile scripts/ai_repair_agent.py
       - name: Validate workflow YAML syntax
-        run: ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/ai_repair_agent.yml"); puts "Workflow YAML syntax passed."'
+        run: |
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/ai_repair_agent.yml"); puts "AI workflow YAML syntax passed."'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/diagnose_android_runtime.yml"); puts "Android runtime workflow YAML syntax passed."'
 
   analyze-and-propose:
     if: >-
