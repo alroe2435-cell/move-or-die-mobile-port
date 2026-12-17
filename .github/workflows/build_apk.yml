@@ -662,6 +662,8 @@ jobs:
               self.paused = false
           end
 
+          nativeMethods.__index = nativeMethods
+
           love = {
               audio = {
                   newSource = function(target, how)
@@ -670,7 +672,7 @@ jobs:
                           how = how,
                           playing = false,
                           stopped = false
-                      }, { __index = nativeMethods })
+                      }, nativeMethods)
                   end,
                   stop = function() end
               },
