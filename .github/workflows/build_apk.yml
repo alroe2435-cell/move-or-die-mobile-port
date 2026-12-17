@@ -321,10 +321,10 @@ jobs:
             echo
             echo "File counts by code extension:"
             find "$ROOT" -type f | awk '
-              tolower($0) ~ /\\.lua$/ {lua++}
-              tolower($0) ~ /\\.luac$/ {luac++}
-              tolower($0) ~ /\\.el$/ {el++}
-              END {printf "Lua source: %d\\nLua bytecode: %d\\nEL files: %d\\n",lua,luac,el}'
+              tolower($0) ~ /\.lua$/ {lua++}
+              tolower($0) ~ /\.luac$/ {luac++}
+              tolower($0) ~ /\.el$/ {el++}
+              END {printf "Lua source: %d\nLua bytecode: %d\nEL files: %d\n",lua,luac,el}'
             echo
             echo "===== READABLE LUA SOURCE SYNTAX CHECK ====="
             while IFS= read -r -d '' f; do
@@ -352,7 +352,7 @@ jobs:
             done < <(find "$ROOT" -type f -iname '*.el' -print0)
             echo
             echo "===== COMMON LEGACY LÖVE API REFERENCES ====="
-            grep -RInE --include='*.lua' 'love\\.graphics\\.(setMode|newScreenshot|setCaption)|love\\.filesystem\\.(enumerate|exists|isDirectory)|love\\.audio\\.(play|stop)|setColor\\([^)]*[0-9]{2,}' "$ROOT" || true
+            grep -RInE --include='*.lua' 'love\.graphics\.(setMode|newScreenshot|setCaption)|love\.filesystem\.(enumerate|exists|isDirectory)|love\.audio\.(play|stop)|setColor\([^)]*[0-9]{2,}' "$ROOT" || true
           } > "$REPORT" 2>&1
           cat "$REPORT"
 
