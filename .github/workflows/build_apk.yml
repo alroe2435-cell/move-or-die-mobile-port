@@ -245,36 +245,21 @@ jobs:
           echo "GlobalVariables candidates (case-insensitive):"
           find work/src_engine "$ROOT" -type f -iname '*globalvariables*' -print | tee work/globalvariables_candidates.txt
 
-          echo "Inspecting each GlobalVariables candidate and validating it as Lua source..."
-          SOURCE_GLOBALS=""
-          while IFS= read -r candidate; do
+          echo "Inspecting the actual GlobalVariables.lua bytecode and related files..."
+          echo "LuaJIT toolchain:"
+          luajit -v
+          for candidate in "$ROOT/Engine/GlobalVariables.lua" "$ROOT/Engine/GlobalVariables.luac" "$ROOT/Engine/GlobalVariables.el"; do
             [ -f "$candidate" ] || continue
             echo "===== Candidate: $candidate ====="
             file "$candidate" || true
             ls -l "$candidate"
             od -An -tx1 -N32 "$candidate" || true
-            strings -n 5 "$candidate" | head -n 12 || true
-
-            if grep -Iq . "$candidate" && luajit -e 'local f,e=loadfile(arg[1]); if not f then io.stderr:write(e or "loadfile failed"); os.exit(1) end' "$candidate"; then
-              SOURCE_GLOBALS="$candidate"
-              echo "Validated readable Lua source: $candidate"
-              break
-            else
-              echo "Candidate is not directly loadable Lua source; leaving it unchanged."
-            fi
-          done < <(find work/src_engine "$ROOT" -type f \( -iname 'GlobalVariables.lua' -o -iname 'GlobalVariables.el' \) -print | sort)
-
-          if [ -n "$SOURCE_GLOBALS" ]; then
-            mkdir -p "$ROOT/Engine"
-            cp "$SOURCE_GLOBALS" "$ROOT/Engine/GlobalVariables.lua"
-            echo "Using validated GlobalVariables source: $SOURCE_GLOBALS"
-            echo "First 20 source lines:"
-            sed -n '1,20p' "$ROOT/Engine/GlobalVariables.lua"
-          else
-            echo "No candidate passed Lua source validation."
-            cat work/globalvariables_candidates.txt || true
-            echo "Retaining existing extracted file; this APK is diagnostic and is not expected to fix the bytecode crash."
-          fi
+            strings -n 5 "$candidate" | head -n 20 || true
+            echo "LuaJIT bytecode validation/disassembly:"
+            luajit -bl "$candidate" 2>&1 | head -n 80 || true
+          done
+          echo "The original GlobalVariables.lua is preserved byte-for-byte; do not replace it with the .el data file."
+          sha256sum "$ROOT/Engine/GlobalVariables.lua" || true
 
           cp work/downloads/main.lua "$ROOT/main.lua"
           cp work/downloads/conf.lua "$ROOT/conf.lua"
@@ -479,10 +464,23 @@ jobs:
 
           chmod +x gradlew
 
+          # Produce the actual optimized Release variant, signed with the CI debug key
+          # so the APK remains directly installable without private signing secrets.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          s = p.read_text()
+          old = "        release {\n            minifyEnabled true"
+          new = "        release {\n            signingConfig signingConfigs.debug\n            minifyEnabled true"
+          if old not in s:
+              raise SystemExit("Could not locate Android release buildType block")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
           ./gradlew \
             --no-daemon \
             --stacktrace \
-            assembleEmbedNoRecordDebug
+            assembleEmbedNoRecordRelease
 
       - name: Collect APK
         shell: bash
@@ -511,7 +509,7 @@ jobs:
       - name: Upload Move or Die Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: MoveOrDie-Android
+          name: MoveOrDie-Android-Release
           path: output/MoveOrDie.apk
           if-no-files-found: error
           retention-days: 30
