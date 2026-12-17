@@ -80,17 +80,12 @@ jobs:
               echo "SCREENSHOT_EXIT_CODE=$SCREENSHOT_STATUS"
               if [[ -s diagnostics/screen.png ]]; then
                 echo "SCREENSHOT_BYTES=$(stat -c %s diagnostics/screen.png)"
-                python3 - <<'PY'
-import struct
-p = "diagnostics/screen.png"
-with open(p, "rb") as f:
-    header = f.read(24)
-if len(header) != 24 or header[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
-    raise SystemExit("SCREENSHOT_VALID=NO")
-width, height = struct.unpack(">II", header[16:24])
-print(f"SCREENSHOT_VALID=YES")
-print(f"SCREENSHOT_DIMENSIONS={width}x{height}")
-PY
+                file diagnostics/screen.png
+                if file diagnostics/screen.png | grep -q "PNG image data"; then
+                  echo "SCREENSHOT_VALID=YES"
+                else
+                  echo "SCREENSHOT_VALID=NO"
+                fi
               else
                 echo "SCREENSHOT_VALID=NO"
               fi
