@@ -18,178 +18,52 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Python and ljd
+      - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends git python3
-          if ! command -v ljd >/dev/null 2>&1; then
-            rm -rf /tmp/ljd
-            if GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd 2>/dev/null; then
-              if [ -d /tmp/ljd/ljd ]; then
-                printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
-                chmod +x /usr/local/bin/ljd
-              fi
-            fi
-          fi
+          sudo apt-get install -y --no-install-recommends unzip p7zip-full binutils file xxd
 
-      - name: Locate and extract assets.zip from release tag Fun or repo
+      - name: Locate and extract assets.zip
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rm -rf staging_assets work decompiled_out
           mkdir -p staging_assets work decompiled_out
-
           ZIP_PATH=""
           if gh release download Fun --pattern "*assets*.zip" --dir work --clobber; then
             ZIP_PATH=$(find work -maxdepth 2 -type f -iname "*assets*.zip" | head -n 1)
           fi
-
           if [ -z "$ZIP_PATH" ]; then
             ZIP_PATH=$(find . -maxdepth 4 -type f -iname "*assets*.zip" ! -path "./.git/*" | head -n 1 || true)
           fi
-
           if [ -z "$ZIP_PATH" ]; then
-            echo "::error::assets.zip not found in release tag 'Fun' or repository."
+            echo "::error::assets.zip not found in release tag 'Fun' or repo."
             exit 1
           fi
-
           echo "Using archive: $ZIP_PATH"
           unzip -qo "$ZIP_PATH" -d staging_assets
 
-          python3 -c '
-          import os, zipfile
-
-          def unpack_nested(root_dir):
-              while True:
-                  extracted = 0
-                  for current_root, _, files in os.walk(root_dir):
-                      for name in files:
-                          if name.lower().endswith((".zip", ".love")):
-                              archive_file = os.path.join(current_root, name)
-                              target_dir = archive_file + "_unpacked"
-                              if os.path.exists(target_dir):
-                                  continue
-                              try:
-                                  if zipfile.is_zipfile(archive_file):
-                                      os.makedirs(target_dir, exist_ok=True)
-                                      with zipfile.ZipFile(archive_file, "r") as zf:
-                                          zf.extractall(target_dir)
-                                      print(f"Extracted nested archive: {archive_file} -> {target_dir}")
-                                      extracted += 1
-                              except Exception as exc:
-                                  print(f"Failed nested archive {archive_file}: {exc}")
-                  if extracted == 0:
-                      break
-
-          unpack_nested("staging_assets")
-          '
-
-      - name: Decompile with ljd and parse LuaJIT bytecode metadata/strings
+      - name: Dump GameSetup and GlobalVariables info
         run: |
           : > work/gamesetup_inspect.txt
           : > work/gamesetup_bytecode.txt
           : > work/gamesetup_decompiled.lua
-
-          for f in \
-            "staging_assets/Engine/GameSetup.luac" \
-            "staging_assets/Engine/GlobalVariables.luac"
-          do
+          find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \) | sort > work/gamesetup_inspect.txt
+          for f in staging_assets/Engine/GameSetup.luac staging_assets/Engine/GlobalVariables.luac staging_assets/Engine/GameSetup.el staging_assets/Engine/GlobalVariables.el; do
             if [ -f "$f" ]; then
-              {
-                echo "=========================================="
-                echo "FILE: $f ($(wc -c < "$f") bytes)"
-                echo "STRINGS:"
-                strings -n 3 "$f" | sort -u
-                echo ""
-              } >> work/gamesetup_inspect.txt
-
-              if command -v ljd >/dev/null 2>&1; then
-                {
-                  echo "-- =========================================="
-                  echo "-- ljd output: $f"
-                  echo "-- =========================================="
-                  TARGET_FILE="$f" python3 - <<'PY'
-import os, sys
-sys.path.insert(0, "/tmp/ljd")
-try:
-    from ljd.main import main as ljd_main
-    sys.argv = ["ljd", "-f", os.environ["TARGET_FILE"], "-o", "-"]
-    ljd_main()
-except SystemExit:
-    pass
-except Exception as exc:
-    print(f"-- ljd python error: {exc}")
-PY
-                  echo ""
-                } >> work/gamesetup_decompiled.lua
-              fi
+              echo "=== $f ($(wc -c < "$f") bytes) ===" >> work/gamesetup_inspect.txt
+              file "$f" >> work/gamesetup_inspect.txt || true
+              xxd -l 128 "$f" >> work/gamesetup_inspect.txt || true
+              strings -n 3 "$f" >> work/gamesetup_inspect.txt || true
+              echo "=== $f ===" >> work/gamesetup_bytecode.txt
+              xxd "$f" >> work/gamesetup_bytecode.txt || true
             fi
           done
-
-          python3 - <<'PY'
-import os, re, struct
-
-def read_uleb128(buf, pos):
-    val = 0
-    shift = 0
-    while pos < len(buf):
-        b = buf[pos]
-        pos += 1
-        val |= (b & 0x7F) << shift
-        if (b & 0x80) == 0:
-            return val, pos
-        shift += 7
-    raise ValueError("Truncated ULEB128")
-
-def scan_lj(path):
-    data = open(path, "rb").read()
-    out = [f"=== LuaJIT Bytecode Scan: {path} ({len(data)} bytes) ==="]
-    if data[:3] != b"\x1bLJ":
-        out.append("Not \\x1bLJ bytecode.")
-        return "\n".join(out)
-    ver = data[3]
-    flags = data[4]
-    out.append(f"Header: magic=\\x1bLJ version={ver} flags=0x{flags:02x}")
-    pos = 5
-    if ver >= 2 and (flags & 0x04):
-        try:
-            slen, pos = read_uleb128(data, pos)
-            chunk = data[pos : pos + slen]
-            pos += slen
-            out.append(f"Chunk name: {chunk!r}")
-        except Exception as exc:
-            out.append(f"Chunk read note: {exc}")
-
-    ascii_hits = sorted(set(m.decode("ascii", errors="ignore") for m in re.findall(rb"[A-Za-z_][A-Za-z0-9_./:-]{2,63}", data)))
-    out.append(f"Identifier/path tokens ({len(ascii_hits)}):")
-    for tok in ascii_hits:
-        out.append(f"  {tok}")
-
-    ins_candidates = 0
-    total_words = max(1, (len(data) - 5) // 4)
-    for off in range(5, len(data) - 4, 4):
-        word = struct.unpack_from("<I", data, off)[0]
-        if (word & 0xFF) <= 88:
-            ins_candidates += 1
-    out.append(f"Aligned word slots matching LJ opcode range [0..88]: {ins_candidates}/{total_words}")
-    return "\n".join(out)
-
-bc_chunks = []
-for p in ("staging_assets/Engine/GameSetup.luac", "staging_assets/Engine/GlobalVariables.luac"):
-    if os.path.isfile(p):
-        bc_chunks.append(scan_lj(p))
-bc_text = "\n\n".join(bc_chunks) + "\n"
-with open("work/gamesetup_bytecode.txt", "w", encoding="utf-8") as fp:
-    fp.write(bc_text)
-with open("work/gamesetup_decompiled.lua", "a", encoding="utf-8") as fp:
-    fp.write("\n" + "\n".join("-- " + l for l in bc_text.splitlines()) + "\n")
-PY
-
           cp -f work/gamesetup_inspect.txt decompiled_out/gamesetup_inspect.txt
           cp -f work/gamesetup_bytecode.txt decompiled_out/gamesetup_bytecode.txt
           cp -f work/gamesetup_decompiled.lua decompiled_out/gamesetup_decompiled.lua
 
-      - name: Upload decompiled and bytecode artifacts
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: gamesetup-decompiled-artifacts
@@ -199,7 +73,7 @@ PY
             work/gamesetup_decompiled.lua
           if-no-files-found: error
 
-      - name: Commit and push results back to branch
+      - name: Commit and push results
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -207,14 +81,7 @@ PY
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: extract ljd output and LuaJIT bytecode tokens"
+            git commit -m "chore: dump GameSetup and GlobalVariables hex and strings"
             BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
-
-      - name: Print summary in job log
-        run: |
-          echo "=== gamesetup_bytecode.txt ==="
-          cat work/gamesetup_bytecode.txt || true
-          echo "=== gamesetup_decompiled.lua ==="
-          cat work/gamesetup_decompiled.lua || true
