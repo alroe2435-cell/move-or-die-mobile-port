@@ -290,6 +290,58 @@ jobs:
           awk -F/ 'NF>1 {print $1}' work/assets_zip_inventory.txt | sort -u | head -n 100
           echo "Asset inventory saved to work/assets_zip_inventory.txt"
 
+          echo "Auditing src+engine for usable Lua source and matching game files..."
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+
+          source = Path("work/src_engine")
+          root = Path("work/game_root")
+          report = Path("work/src_engine_source_audit.txt")
+          rows = []
+          source_files = sorted(p for p in source.rglob("*") if p.is_file())
+          lua_files = [p for p in source_files if p.suffix.lower() in {".lua", ".luac", ".el"}]
+          usable = []
+          matches = []
+          for p in lua_files:
+              data = p.read_bytes()
+              rel = p.relative_to(source)
+              is_bytecode = data.startswith(b"\\x1bLua") or data.startswith(b"\\x1bLJ")
+              if p.suffix.lower() == ".lua" and not is_bytecode:
+                  check = subprocess.run(
+                      ["luajit", "-b", str(p), "/dev/null"],
+                      text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                  )
+                  if check.returncode == 0:
+                      usable.append((rel, hashlib.sha256(data).hexdigest()))
+                      target = root / rel
+                      if target.is_file():
+                          matches.append((str(rel), "MATCH", hashlib.sha256(target.read_bytes()).hexdigest()))
+                  else:
+                      rows.append(f"INVALID_LUA {rel}: {check.stdout[-500:].strip()}")
+              else:
+                  rows.append(f"NON_TEXT_OR_BYTECODE {rel} signature={data[:4].hex()}")
+          lines = [
+              "SRC+ENGINE SOURCE AUDIT",
+              f"Files in archive: {len(source_files)}",
+              f"Lua/LuaC/EL candidates: {len(lua_files)}",
+              f"Readable Lua files that pass LuaJIT syntax/bytecode compilation: {len(usable)}",
+              f"Matching relative paths in game_root: {len(matches)}",
+              "",
+              "VALID SOURCE CANDIDATES (relative path | sha256):",
+              *[f"{p} | {h}" for p, h in usable],
+              "",
+              "MATCHING GAME-ROOT FILES (relative path | status | game-root sha256):",
+              *[f"{p} | {status} | {h}" for p, status, h in matches],
+              "",
+              "OTHER CANDIDATES:",
+              *rows,
+          ]
+          report.write_text("\\n".join(lines) + "\\n")
+          print(report.read_text())
+          PY
+
+
           echo "Game source inventory:"
 
           find "$ROOT" -maxdepth 4 -type f \
@@ -563,6 +615,7 @@ jobs:
           path: |
             work/gamesetup_inspect.txt
             work/src_engine_inventory.txt
+            work/src_engine_source_audit.txt
             work/globalvariables_candidates.txt
             work/assets_zip_inventory.txt
             work/lua_android_compatibility_audit.txt
