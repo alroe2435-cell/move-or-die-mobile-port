@@ -6,6 +6,7 @@ on:
   # It is excluded from the APK build workflow, so this never rebuilds the APK.
   push:
     branches:
+      - main
       - fix/lua-bytecode-compatibility
     paths:
       - "diagnostics/trigger.txt"
@@ -17,7 +18,7 @@ jobs:
   android-runtime-simulation:
     name: Run existing APK in Android emulator (no build)
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Download the already-built Build 201 APK
         env:
@@ -41,13 +42,17 @@ jobs:
 
       - name: Boot Android emulator and run the existing game
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub hosted Linux runners lack KVM; permit software CPU emulation.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
           script: |
             set +e
             mkdir -p diagnostics
