@@ -691,7 +691,7 @@ jobs:
                       local r, g, b, a = c[1] or c.r, c[2] or c.g, c[3] or c.b, c[4] or c.a
                       if type(r) == "number" and type(g) == "number" and type(b) == "number"
                           and (r > 1 or g > 1 or b > 1 or (type(a) == "number" and a > 1)) then
-                          return {r / 255, g / 255, b / 255, a == nil and nil or a / 255}
+                          return r / 255, g / 255, b / 255, a == nil and 1 or a / 255
                       end
                   end
                   return c
