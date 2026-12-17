@@ -1,12 +1,11 @@
 
-name: Build Move or Die Android
+name: Build Original Move or Die Android
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-  workflow_call:
 
 permissions:
   contents: read
@@ -15,98 +14,168 @@ concurrency:
   group: move-or-die-android-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RELEASE_TAG: Fun
+  ANDROID_PLATFORM: "34"
+  ANDROID_BUILD_TOOLS: "34.0.0"
+  ANDROID_NDK: "25.2.9519653"
+  CMAKE_VERSION: "3.22.1"
+
 jobs:
   build-apk:
-    name: Package Original Move or Die
+    name: Build Move or Die APK
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-
-    env:
-      RELEASE_TAG: Fun
-      GAME_NAME: Move or Die
+    timeout-minutes: 180
 
     steps:
-      - name: Checkout repository
+      - name: Checkout game repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # Pin the command-line tools and install SDK packages separately.
+      - name: Setup Android SDK tools
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: 11076708
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
 
-      - name: Install Android build dependencies
-        run: |
-          sdkmanager --install \
-            "platforms;android-34" \
-            "build-tools;34.0.0" \
-            "ndk;26.1.10909125" \
-            "cmake;3.22.1"
-
-      - name: Install inspection tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip zip binutils luajit
-
-      - name: Download original game files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p work/game_source
-
-          gh release download "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "assets.zip" \
-            --pattern "Decrypted_MoD_Code.zip" \
-            --dir work \
-            --clobber
-
-          test -s work/assets.zip
-          test -s work/Decrypted_MoD_Code.zip
-
-      - name: Extract original game and assets
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
 
-          mkdir -p work/game_source
+          PACKAGES=(
+            "platforms;android-${ANDROID_PLATFORM}"
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+            "ndk;${ANDROID_NDK}"
+            "cmake;${CMAKE_VERSION}"
+          )
 
-          unzip -oq work/assets.zip \
-            -d work/game_source
+          for attempt in 1 2 3; do
+            if sdkmanager --install "${PACKAGES[@]}"; then
+              break
+            fi
 
-          unzip -oq work/Decrypted_MoD_Code.zip \
-            -d work/game_source
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Android SDK installation failed."
+              exit 1
+            fi
 
-          echo "Extracted game files:"
-          du -sh work/game_source
+            sleep 15
+          done
 
-          echo "Searching for main.lua..."
-          find work/game_source \
-            -maxdepth 5 \
-            -type f \
-            -name main.lua \
-            -print
+          sdkmanager --list_installed
 
-          if [ ! -f work/game_source/main.lua ]; then
-            echo "::error::main.lua is not at the game source root."
-            echo "Candidate locations:"
-            find work/game_source \
-              -maxdepth 5 \
-              -type f \
-              -name main.lua
-            exit 1
-          fi
-
-      - name: Inspect GameSetup Lua files
+      - name: Verify Android environment
         shell: bash
         run: |
-          set +e
+          set -euo pipefail
 
-          REPORT="$GITHUB_WORKSPACE/work/gamesetup_inspect.txt"
+          java -version
+          sdkmanager --version
+          adb version
+
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/ndk/$ANDROID_NDK"
+          test -d "$ANDROID_HOME/cmake/$CMAKE_VERSION"
+
+          echo "Android environment ready."
+
+      - name: Install Lua inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip zip binutils luajit
+
+      - name: Download original Move or Die release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p work/downloads work/game_root
+
+          echo "Downloading release: $RELEASE_TAG"
+
+          if ! gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "assets.zip" \
+            --dir work/downloads \
+            --clobber; then
+
+            if [ -f assets.zip ]; then
+              cp assets.zip work/downloads/assets.zip
+            else
+              echo "::error::assets.zip unavailable."
+              exit 1
+            fi
+          fi
+
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "Decrypted_MoD_Code.zip" \
+            --dir work/downloads \
+            --clobber
+
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "main.lua" \
+            --pattern "conf.lua" \
+            --dir work/downloads \
+            --clobber
+
+          echo "Downloaded files:"
+          ls -lh work/downloads
+
+          test -s work/downloads/assets.zip
+          test -s work/downloads/Decrypted_MoD_Code.zip
+          test -s work/downloads/main.lua
+          test -s work/downloads/conf.lua
+
+      - name: Extract original game source and assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+
+          unzip -oq work/downloads/assets.zip -d "$ROOT"
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d "$ROOT"
+
+          cp work/downloads/main.lua "$ROOT/main.lua"
+          cp work/downloads/conf.lua "$ROOT/conf.lua"
+
+          echo "Game source inventory:"
+
+          find "$ROOT" -maxdepth 4 -type f \
+            \( -name "GameSetup.lua" \
+            -o -name "GameSetup.luac" \
+            -o -name "GameSetup.el" \
+            -o -name "main.lua" \
+            -o -name "conf.lua" \) \
+            -print
+
+          test -s "$ROOT/main.lua"
+          test -s "$ROOT/conf.lua"
+
+          echo "Game root size:"
+          du -sh "$ROOT"
+
+      - name: Inspect GameSetup Lua bytecode
+        if: always()
+        shell: bash
+        run: |
           mkdir -p work
+
+          REPORT="work/gamesetup_inspect.txt"
+          ROOT="work/game_root"
 
           {
             echo "MOVE OR DIE - GAMESETUP INSPECTION"
@@ -114,101 +183,146 @@ jobs:
             echo "Date: $(date -u)"
             echo
 
-            find work/game_source \
+            TARGET=$(find "$ROOT" \
               -maxdepth 4 \
               -type f \
               \( -name "GameSetup.luac" \
               -o -name "GameSetup.el" \
               -o -name "GameSetup.lua" \) \
-              -print
-
-            TARGET=$(find work/game_source \
-              -maxdepth 4 \
-              -type f \
-              \( -name "GameSetup.luac" \
-              -o -name "GameSetup.el" \
-              -o -name "GameSetup.lua" \) \
-              -print -quit)
+              -print -quit 2>/dev/null)
 
             if [ -z "$TARGET" ]; then
-              echo "GameSetup not found."
+              echo "GameSetup file not found."
             else
-              echo
               echo "TARGET: $TARGET"
               echo
               echo "===== STRINGS ====="
-              strings "$TARGET" | head -n 60
+
+              strings "$TARGET" | head -n 60 || true
 
               echo
               echo "===== LUAJIT BYTECODE ====="
+
               luajit -bl "$TARGET" 2>&1
-              echo "LuaJIT exit code: ${PIPESTATUS[0]}"
+              echo "LuaJIT exit code: $?"
             fi
+
+            echo
+            echo "===== MAIN LUA ====="
+            sed -n '1,100p' "$ROOT/main.lua" 2>/dev/null || true
+
+            echo
+            echo "===== GAME FILES ====="
+            find "$ROOT" -maxdepth 3 -type f | head -n 200
+
           } > "$REPORT" 2>&1
 
           cat "$REPORT"
-          exit 0
 
-      - name: Upload inspection report
+      - name: Upload GameSetup inspection
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gamesetup-inspect
           path: work/gamesetup_inspect.txt
           if-no-files-found: warn
+          retention-days: 14
 
-      - name: Checkout LÖVE Android 11.5
+      - name: Checkout LÖVE Android 11.5a
         uses: actions/checkout@v4
         with:
           repository: love2d/love-android
           ref: 11.5a
           path: love-android
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Configure Move or Die Android package
+      - name: Verify LÖVE Android source
         shell: bash
         run: |
           set -euo pipefail
 
-          EMBED="love-android/app/src/embed/assets"
+          cd love-android
+
+          git submodule sync --recursive
+          git submodule update --init --force --recursive
+
+          test -f gradlew
+          test -f app/build.gradle
+
+          grep -n "ndkVersion" app/build.gradle
+
+      - name: Package original game as game.love
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          EMBED="$GITHUB_WORKSPACE/love-android/app/src/embed/assets"
 
           mkdir -p "$EMBED"
 
-          cp -a work/game_source/. "$EMBED/"
+          rm -f "$EMBED/game.love"
 
-          test -f "$EMBED/main.lua"
+          (
+            cd "$ROOT"
+            zip -qr "$EMBED/game.love" .
+          )
+
+          test -s "$EMBED/game.love"
+
+          echo "Packaged original game:"
+          ls -lh "$EMBED/game.love"
+
+          echo "Checking archive entry point:"
+          unzip -l "$EMBED/game.love" | grep -E 'main.lua|conf.lua'
+
+      - name: Configure Move or Die Android identity
+        shell: bash
+        working-directory: love-android
+        run: |
+          set -euo pipefail
+
+          FILE="gradle.properties"
 
           sed -i \
-            's/^app.name=.*/app.name=Move or Die/' \
-            love-android/gradle.properties
+            '/^app.name=/d; /^app.name_byte_array=/d' \
+            "$FILE"
 
           sed -i \
             's/^app.application_id=.*/app.application_id=com.alroe2435.moveordie/' \
-            love-android/gradle.properties
+            "$FILE"
 
           sed -i \
             's/^app.version_code=.*/app.version_code=1/' \
-            love-android/gradle.properties
+            "$FILE"
 
           sed -i \
-            's/^app.version_name=.*/app.version_name=1.0/' \
-            love-android/gradle.properties
+            's/^app.version_name=.*/app.version_name=1.0.0/' \
+            "$FILE"
 
-          echo "Game package configured."
-          du -sh "$EMBED"
+          cat >> "$FILE" <<'EOF'
 
-      - name: Build Move or Die APK
+          app.name=Move or Die
+          EOF
+
+          echo "Configured Android package:"
+          grep -E '^app\.(name|application_id|version_code|version_name)=' "$FILE"
+
+      - name: Build installable Android APK
         working-directory: love-android
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+        shell: bash
         run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon \
-            assembleEmbedNoRecordRelease
+          set -euo pipefail
 
-      - name: Locate APK
-        id: apk
+          chmod +x gradlew
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            assembleEmbedNoRecordDebug
+
+      - name: Collect APK
         shell: bash
         run: |
           set -euo pipefail
@@ -219,21 +333,35 @@ jobs:
             -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "::error::APK build produced no APK."
+            echo "::error::No APK was generated."
             exit 1
           fi
 
           mkdir -p output
+
           cp "$APK" output/MoveOrDie.apk
 
-          echo "path=output/MoveOrDie.apk" >> "$GITHUB_OUTPUT"
-
+          echo "APK information:"
           ls -lh output/MoveOrDie.apk
 
-      - name: Upload Android APK
+          sha256sum output/MoveOrDie.apk
+
+      - name: Upload Move or Die Android APK
         uses: actions/upload-artifact@v4
         with:
           name: MoveOrDie-Android
           path: output/MoveOrDie.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-or-die-build-diagnostics
+          path: |
+            work/gamesetup_inspect.txt
+            love-android/app/build/reports/
+            love-android/app/build/outputs/logs/
+          if-no-files-found: ignore
+          retention-days: 7
