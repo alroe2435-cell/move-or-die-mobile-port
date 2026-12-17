@@ -10,6 +10,7 @@ on:
     paths-ignore:
       - ".github/workflows/diagnose_android_runtime.yml"
       - ".github/workflows/build_apk.yml"
+      - "diagnostics/**"
 
 permissions:
   contents: write
