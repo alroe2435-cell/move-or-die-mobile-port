@@ -1,1 +1,1 @@
-Run compact Android runtime diagnostic for the latest published Move or Die APK. Trigger 2026-12-17 compact-1.
+Run screenshot-validated Android runtime diagnostic with bounded logs. Trigger 2026-12-17 screenshot-check-2.
