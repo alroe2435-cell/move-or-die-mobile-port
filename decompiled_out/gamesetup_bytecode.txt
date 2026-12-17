@@ -1,1 +1,12 @@
-luajit -bl failed on staging_assets/Engine/GameSetup.el
+=== luajit -bl: staging_assets/Engine/GameSetup.luac ===
+/home/runner/work/_temp/a5f583cc-5978-4c11-88fa-7012311b67cb.sh: line 28: luajit: command not found
+
+=== luajit -bl: staging_assets/Engine/GlobalVariables.luac ===
+/home/runner/work/_temp/a5f583cc-5978-4c11-88fa-7012311b67cb.sh: line 28: luajit: command not found
+
+=== luajit -bl: staging_assets/Engine/GameSetup.el ===
+/home/runner/work/_temp/a5f583cc-5978-4c11-88fa-7012311b67cb.sh: line 28: luajit: command not found
+
+=== luajit -bl: staging_assets/Engine/GlobalVariables.el ===
+/home/runner/work/_temp/a5f583cc-5978-4c11-88fa-7012311b67cb.sh: line 28: luajit: command not found
+
