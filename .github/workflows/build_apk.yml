@@ -574,6 +574,28 @@ jobs:
           } > "$REPORT" 2>&1
           cat "$REPORT"
 
+      - name: Capture recovered GlobalVariables source
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          REPORT="work/globalvariables_runtime_source.txt"
+          ROOT="work/game_root"
+          {
+            for f in "$ROOT/Engine/GlobalVariables.lua" "$ROOT/Engine/GlobalVariables.luac"; do
+              if [ -f "$f" ]; then
+                echo "===== $f ====="
+                file "$f" || true
+                sha256sum "$f" || true
+                echo "----- numbered first 100 lines -----"
+                nl -ba "$f" | head -n 100
+                echo
+              fi
+            done
+          } > "$REPORT" 2>&1
+          cat "$REPORT"
+
       - name: Inspect GameSetup Lua bytecode
         if: always()
         continue-on-error: true
@@ -649,6 +671,7 @@ jobs:
             work/assets_zip_inventory.txt
             work/lua_android_compatibility_audit.txt
             work/luajit20_conversion_report.txt
+            work/globalvariables_runtime_source.txt
             work/decompiler_rejections/
           if-no-files-found: warn
           retention-days: 14
