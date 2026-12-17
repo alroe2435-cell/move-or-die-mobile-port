@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   decompile:
@@ -12,6 +12,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download and extract assets.zip from release tag Fun
         env:
@@ -30,7 +32,7 @@ jobs:
 
       - name: Inspect and probe GameSetup and GlobalVariables
         run: |
-          mkdir -p work
+          mkdir -p work decompiled_out
           {
             echo "=== Found GameSetup / GlobalVariables files ==="
             find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \)
@@ -163,6 +165,10 @@ jobs:
                   out.write("\n".join("-- " + line for line in findings) + "\n")
           ' >> work/gamesetup_inspect.txt
 
+          cp -f work/gamesetup_inspect.txt decompiled_out/gamesetup_inspect.txt
+          cp -f work/gamesetup_bytecode.txt decompiled_out/gamesetup_bytecode.txt
+          cp -f work/gamesetup_decompiled.lua decompiled_out/gamesetup_decompiled.lua
+
       - name: Upload decompiled and bytecode artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -172,6 +178,19 @@ jobs:
             work/gamesetup_bytecode.txt
             work/gamesetup_decompiled.lua
           if-no-files-found: error
+
+      - name: Commit and push results back to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f decompiled_out/gamesetup_inspect.txt decompiled_out/gamesetup_bytecode.txt decompiled_out/gamesetup_decompiled.lua
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: update GameSetup inspection outputs"
+            BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
 
       - name: Print inspection summary in job log
         run: |
