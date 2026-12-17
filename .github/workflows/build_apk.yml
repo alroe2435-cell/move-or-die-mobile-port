@@ -243,28 +243,37 @@ jobs:
           echo "First 250 paths:"
           head -n 250 work/src_engine_inventory.txt
           echo "GlobalVariables candidates (case-insensitive):"
-          find work/src_engine -type f -iname '*globalvariables*' -print | tee work/globalvariables_candidates.txt
+          find work/src_engine "$ROOT" -type f -iname '*globalvariables*' -print | tee work/globalvariables_candidates.txt
 
-          echo "Searching source/engine and decrypted game files for readable GlobalVariables Lua..."
+          echo "Inspecting each GlobalVariables candidate and validating it as Lua source..."
           SOURCE_GLOBALS=""
           while IFS= read -r candidate; do
-            if [ -f "$candidate" ] && grep -Iq . "$candidate"; then
+            [ -f "$candidate" ] || continue
+            echo "===== Candidate: $candidate ====="
+            file "$candidate" || true
+            ls -l "$candidate"
+            od -An -tx1 -N32 "$candidate" || true
+            strings -n 5 "$candidate" | head -n 12 || true
+
+            if grep -Iq . "$candidate" && luajit -e 'local f,e=loadfile(arg[1]); if not f then io.stderr:write(e or "loadfile failed"); os.exit(1) end' "$candidate"; then
               SOURCE_GLOBALS="$candidate"
+              echo "Validated readable Lua source: $candidate"
               break
+            else
+              echo "Candidate is not directly loadable Lua source; leaving it unchanged."
             fi
-          done < <(find work/src_engine "$ROOT" -type f -iname 'GlobalVariables.lua' -print)
+          done < <(find work/src_engine "$ROOT" -type f \( -iname 'GlobalVariables.lua' -o -iname 'GlobalVariables.el' \) -print | sort)
 
           if [ -n "$SOURCE_GLOBALS" ]; then
             mkdir -p "$ROOT/Engine"
             cp "$SOURCE_GLOBALS" "$ROOT/Engine/GlobalVariables.lua"
-            echo "Using readable GlobalVariables source: $SOURCE_GLOBALS"
+            echo "Using validated GlobalVariables source: $SOURCE_GLOBALS"
             echo "First 20 source lines:"
             sed -n '1,20p' "$ROOT/Engine/GlobalVariables.lua"
           else
-            echo "No readable GlobalVariables.lua found. Candidate files:"
+            echo "No candidate passed Lua source validation."
             cat work/globalvariables_candidates.txt || true
-            find "$ROOT" -type f -iname '*globalvariables*' -print || true
-            echo "Retaining existing extracted file for diagnostic build only."
+            echo "Retaining existing extracted file; this APK is diagnostic and is not expected to fix the bytecode crash."
           fi
 
           cp work/downloads/main.lua "$ROOT/main.lua"
