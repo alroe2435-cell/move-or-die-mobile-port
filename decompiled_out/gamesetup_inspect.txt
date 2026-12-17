@@ -1,18 +1,6 @@
-=== Found GameSetup / GlobalVariables files ===
-staging_assets/Engine/GameSetup.el
-staging_assets/Engine/GameSetup.lua
-staging_assets/Engine/GameSetup.luac
-staging_assets/Engine/GlobalVariables.el
-staging_assets/Engine/GlobalVariables.lua
-staging_assets/Engine/GlobalVariables.luac
-
 ==========================================
 FILE: staging_assets/Engine/GameSetup.luac (26478 bytes)
-HEAD HEX:  1b 4c 4a 01 00 14 40 45 6e 67 69 6e 65 2f 47 61
- 6d 65 53 65 74 75 70 2e 65 6c b3 01 00 01 03 01
- 06 00 11 20 5c 06 34 01 00 00 25 02 01 00 3e 01
- 02 01 34 01 02 00 37 01 03 01 10 02 00 00 3e 01
-STRINGS (first 80):
+STRINGS:
 @Engine/GameSetup.el
 write
 _SDS_ATTR_DONE
@@ -93,14 +81,741 @@ privacypolicy on
 language Eng
 // Graphics
 splash off
+// Audio
+mastervolume 0.1
+announcervoice Default (Sean)
+_DESIGN_HACKV// Graphics
+splash off
+// Audio
+mastervolume 0.1
+sfx 0.8
+music 0.2
+announcer 0.8
+exists
+filesystem	love
+startup.ini
+Announcer
+Music
+SFX	Main
+SetChVolume
+Engine/SoundObject
+require
+							
+     !!!!##%%%&&&&-01&79999999999999999::::::::::;;;;;;;;;;;<<<<====>>>>@@@AAABBBBBCCCCCCCEEEFGGHIIIIIIIIJKKLME``````````````aaaaaabbbbbbbbbccccdddddddeeeeffffhhhhhhjjjjkknnnnppppppppppqqqqqqqqqqqqqqqqsssssttttuuuuuuuxxxxxzzzzzz{{{{{{{}}}
+parser
+HttpRequest
+soundobj
+confname
+write
+"file
+success
+sError
+responses
+fullscreen
+borderless
+vsync
+monitor
+lights
+Width
+Height
+text
+file
+Vflags
+Vcanvas_support
+7supported
+lateInit
+initBatching
+Engine/RenderingSystem
+loadFaceCache
+Engine/JoeClass
+start
+_EmailThread
+Engine/EmailThread.lua
+newThread
+thread
+_ShaderArray
+InitalizeAllEffects
+Engine/Shaders
+InitalizeTimers
+_GamepadPress
+_GamepadTap
+_JoyPress
+_JoyTap
+_world
+_Gravity
+newWorld
+setMeter
+physics
+_cam2
+GetScale	zoom	_cam	name
+Src/States/
+require
+Backup	find	%.el
+%.lua	gsub
+Src/States
+getDirectoryItems
+filesystem	love
+_emptyfn
+GetPrivateIP
+_rawINIData
+_rawJData
+_ImageDatas
+_Fonts
+_Sounds
+_Images	init
+      !!!!!!
+####$$$%%%%'''''()))+++++----....////000011111122223334loader
+preloadStartup
+modes
+camMaker
+fixer
+globalAnimationTimer
+analytics
+modAnalytics
+versionCheck
+console
+ShopManager
+self
+files
+name
+shaders
+0emailThread
+_INTERNET
+	7	 	%
+scanConsumableFolders
+_CHROMA_ENABLED
+_TWITCH_ENABLED
+setEnabled
+loadBugs
+Engine/CustomError
+Src/MutatorManager
+reset
+Src/ModeManager	init
+Disconnect
+Src/Server/NetworkPlay
+Src/Server/Networking
+_PARTY
+applyConsoleCommands
+setGrabbed
+Close
+SetConsoleState
+write
+Levels/EditorLevels/	read
+Levels
+createDirectory
+Levels/EditorLevels
+getDirectoryItems
+filesystem
+Windows
+_DefaultCursor
+getData
+newCursor
+mouse"Lib/UI/Editor/CursorArrow.png
+newImage
+graphics
+_PARTYEDITOR
+_os	love
+Sessions
+Game_Opened
+reload
+reloadLastAnnouncer
+loadMods
+requestSeasonInfo
+resetBadges
+Src/DailyChallengeData
+require
+_LANGUAGE'Lib/UI/Localization - All Lang.csv
+loadCsv
+startFade
+				
+       !!!!!!!!
+%%%%%&&&&&(((())))+++,,,,----....////222333555666888999;;;;;<<<<<>>>>?Localization
+modManager
+Announcer
+Soundtrack
+analytics
+console
+parser
+networking
+networkPlay
+TwitchManager
+Effects
+ShopManager
+self
+dcData
+finish
+cursorArrow
+files
+ModeManager
+MutatorManager
+customError
+restartData
+self
+data
+currentMode
+self
+_currentModeName	init
+currentMode
+modes
+self
+mode
+args
+cleanup
+currentMode
+self
+mode
+_debugMode
+Src/DebtBar
+Src/DebtScreen
+loaded
+package
+playerName
+Finchley
+userId
+74934308107726848
+avatar%7060b330a66edbedf20eff5f0ebcc19b
+playerName
+Finchley
+userId
+74934308107726848
+avatar%7060b330a66edbedf20eff5f0ebcc19b
+discord_request
+showPrompt
+getMenu
+image
+Lib/Encr/Rewards/Fram.png
+newImage
+graphics	love
+quality
+1	name	Fram
+santa
+create
+destroy
+Src/LevelupScreen
+require
+_debugModes
+_debugModeCycler
+_cKeyTap
+_KeyTap
+_DEBUG_KEYS
+))))))))*********11111111222222222::::;;;;;<<<<<====>>>>>@@@@@@EEEEGcurrentMode
+self
+allKeyboard
+-4LevelupScreen
+fadeTime
+fadeDuration
+fadeTween
+fadeToColor
+CopyTable
+fadeFromColor
+calcFadeColor
+linear
+easing
+string	type
+tween
+self
+6time
+6fromColor
+6toColor
+6easing
+fadeFromColor
+fadeDuration
+fadeTime
+fadeToColor
+unpack
+fadeTween
+								
+self
+7			4
+_DrawCalls
+drawcalls
+MainRender
+debugRender
+Src/Server/NetworkPlay
+netcode
+_debugMode
+_PARTY
+alpha	draw
+additive
+setBlendMode
+penaltyPsys2
+penaltyPsys
+penaltyDropText
+print
+penaltyDropTextColor
+penaltyDropTextPos
+right
+printf
+setFont
+polygon
+random
+penaltyVibration
+getWidth
+max	math
+GetScale
+ADBBZE
+ADBBZD	TEXT
+penaltyColor
+penaltyFont2
+AlteHaas.ttf
+GetFont
+penaltyFont
+penaltyAnim
+lastPenaltyRounds
+penaltyRounds
+getStats
+Src/DailyChallengeData
+require
+_PARTYEDITOR
+height
+width
+_Screen	fill
+rectangle
+setColor
+graphics	love
+calcFadeColor
+render
+replacePrintFunctions
+								
+    !####$%%%%%%%%%%%%%%%%&''))))))******++++++-----................////////000001111111111111122222222222222244455555666667777777777777788888888======>>>>>>>>?????@@@@@@@@AAAAAAAABBBBBEEEEFFFFHHHHHHIIIIJJJJNNNNQQQQQQRcurrentMode
+fixer
+TouchOverlay
+TwitchManager
+networkPlay
+console
+self
+stats
+penaltyRounds
+lastPenaltyRounds
+text1
+text2
+text2scale
+pairs
+penaltyAnim
+penaltyDropTextPos
+self
+7	#	
+penaltyPsys
+setSpin
+setLinearDamping
+setSizeVariation
+setSpread
+setDirection
+setColors
+setSizes
+pi	math
+setRotation
+setParticleLifetime
+uniform
+setAreaSpread
+setEmissionRate
+setEmitterLifetime
+setSpeed
+width
+_Screen
+setPosition
+GetScale
+Particle
+_Images
+newParticleSystem
+graphics	love
+playAndForget
+sfx_misc@hoops_score
+newOmniSound
+Engine/SoundObject
+require
+linear
+penaltyDropTextPos
+penaltyDropTextColor
+penaltyDropTextPos
+inCubic
+start
+penaltyColor
+penaltyVibration
+							
+       !!!!!!!"""""""####$$$$%%%%%%%'''))*self
+tween
+fixer
+numParticles
+:iemitTime
+hpsys
+	.lua	load
+filesystem	love
+path
+7	w	'
+7	w	'
+7	w	'
+7	w	'
+7	w	'
+7	w	'
+_JOYFRAMEDELAY
+refocus
+_mouseUp
+_mouseTap
+_JoyTap
+endUpdate
+_cKeyInput
+_KeyInput
+_cKeyTap
+_KeyTap
+networking
+publicip
+_publicIPCallback
+pop	peek
+privateip
+getChannel
+thread
+_privateIPCallback
+_TimePlayed
+__index
+setmetatable	load
+__objData
+Error with 
+pcall
+Updating 
+__lastTime	.lua
+getLastModified
+filesystem
+_filesToUpdate
+tweens
+loveframes
+ReadMessages
+_b2Factor	mode	stop
+MainUpdate
+MouseScroll	down
+_GamepadTap
+MouseUp
+MouseDown
+_mouseButtons
+mousepos	_cam
+worldY
+worldX	getY	getX
+_Mouse
+_GAMEPAD_MOUSE_SPEED
+floor
+getPosition
+mouse
+_GAMEPAD_MOUSE_DEAD_ZONE
+axis2
+axis1
+_GamepadPress
+pairs
+_STEAM_DECK
+Update
+updateDebugRenderMode
+fadeDuration
+fadeTime
+fadeTween
+getCount
+update
+penaltyPsys
+linear
+penaltyVibration
+inCubic
+penaltyEmissionRate
+penaltyEmissionRate
+setRadialAcceleration
+setSpin
+setLinearDamping
+setSizeVariation
+setSpread
+setColors
+setSizes
+pi	math
+setRotation
+setParticleLifetime
+height
+uniform
+setAreaSpread
+width
+_Screen
+setPosition
+setEmissionRate
+setEmitterLifetime
+setSpeed
+GetScale
+penaltyPsys2
+newParticleSystem
+graphics
+penaltyDropTextPos
+tostring
+penaltyDropText
+penaltyVibration
+penalty reduced!
+penaltyTest
+penaltyAnim
+penaltyColor
+lastPenaltyRounds
+penaltyRounds
+getStats
+Src/DailyChallengeData
+Particle
+_PARTYEDITOR
+GameSetup
+start
+after restart
+restart done	step
+timer	love
+loadMode
+_StartMode
+Loading
+lateInit
+after shutdown
+restarting game, init
+_GameDataLoaded
+unloadMods
+collectgarbage
+Engine/RenderingSystem
+Dynamic
+_RenderArray
+GetAnimData
+GetParsedJSONS
+_LevelDataCache
+_rawINIData
+_rawJData
+_SoundDuration
+_SoundData
+_Sounds
+_ImageDatas
+_Images
+_Fonts
+ClearFontCache
+penaltyFont2
+penaltyFont
+reset
+Src/TrailManager
+close
+Disconnect
+destroyMode
+onRestart
+clearMessages
+stopLobbyJoinTimeout
+destroy
+Engine/Steam
+Src/Popup
+require
+before restart
+report_video_memory_stats
+restarting game, shutdown
+print
+restartData
+_currentFrameTime
+currentMode
+networking
+CharacterList
+imgManip
+modManager
+PerfCounters
+fixer
+tween
+TwitchManager
+loader
+Gamepad
+events
+console
+TouchOverlay
+globalAnimationTimer
+blurTransition
+ShopManager
+dcData
+analytics
+modAnalytics
+HttpRequest
+versionCheck
+networkPlay
+self
+realFPS
+data
+popup
+steam
+clearTable
+$dstats
+penaltyRounds
+lastPenaltyRounds
+numParticles
+!npsys
+(:dx
+gamepad
+gamepad
+gamepad
+:path
+6data
+6testFunc
+status
+channel
+channel
+write
+_Parser
+unpack
+ChangeResolution
+loadMode
+processDestroyedObjects
+Engine/RenderingSystem
+require
+collectgarbage
+ClearFontCache
+destroyMode	 to 
+SwitchMode from 
+tostring
+processing message 
+remove
+table
+getProgress
+LoadAll
+getMenuGapplying workaround for TimerSheet crash, this should never happen
+print
+Party
+SwitchMode
+_GlobalMessageQueue
+_GameDataLoaded
+Loading
+GetName
+    #currentMode
+loader
+self
+xmsg
+7			7	
+mouseLock
+setGrabbed
+mouse
+Loading
+_currentModeName
+clearMessages
+ResizeEvent
+maskOn
+Alpha
+matrix
+_prevShaderData
+setPosition
+setMode
+GetMaskXY	mask
+GetPosition
+_RenderArray
+width
+_Screen
+_FSAA	fsaa
+canvas
+isSupported
+graphics
+display
+getDesktopDimensions
+fullscreen
+getMode
+window	love
+tostring
+ChangeResolution
+print
+        !!!!!!!!!$$$%%%&&&((((****,,,------/GameSetup
+currentMode
+self
+Width
+Height
+Fullscreen
+width
+height
+flags
+qcanvas_support
+boldWidth
+	YxyArray
+XmaskXYArray
+onResize
+Engine/BlurTransition
+RefreshBuffer
+Engine/RenderingSystem
+require
+GetScale	zoom	_cam
+maskXYArray
+SetMaskXY	mask
+Rescale
+skipResize
+_RenderArray
+height
+width
+_Screen
+getMode
+window	love
+						
+fixer
+self
+ResizeEvent
+ChangeResolution
+ReadMessages
+Update
+Render
+calcFadeColor
+startFade
+updateDebugRenderMode
+destroyMode
+loadMode
+getCurrentMode
+restart
+lateInit
+	init
+Engine/Console
+fadeToColor
+Engine/Events
+Engine/Effects
+Engine/TouchOverlay
+Src/Server/TwitchManager
+Src/Soundtrack
+Src/Announcer
+Engine/CharacterList
+Engine/ImageManipulator
+Engine/Localization
+Engine/PerformanceCounters
+Engine/AspectRatioFix
+Engine/BlurTransition
+Src/DailyChallengeData
+Src/ShopManager
+Src/ModManager
+Engine/Gamepad
+Src/Server/HttpRequest
+Src/Server/VersionCheck
+Src/Server/MoDAnalytics
+Engine/Analytics
+Engine/tween
+Engine/Loader
+Engine/GlobalTimer
+Engine/camera
+require
+GameSetup
+qmodes
+pcurrentMode
+ocamMaker
+laccum
+kTimeStep
+jglobalAnimationTimer
+gloader
+dtween
+aanalytics
+^modAnalytics
+[versionCheck
+XHttpRequest
+UGamepad
+RmodManager
+OShopManager
+LdcData
+IblurTransition
+Ffixer
+CPerfCounters
+@Localization
+=imgManip
+:CharacterList
+7Announcer
+4Soundtrack
+1TwitchManager
+.TouchOverlay
++Effects
+(events
+%parser
+$networking
+$networkPlay
+$preloadStartup
+!console
 
 ==========================================
 FILE: staging_assets/Engine/GlobalVariables.luac (22888 bytes)
-HEAD HEX:  1b 4c 4a 01 00 1a 40 45 6e 67 69 6e 65 2f 47 6c
- 6f 62 61 6c 56 61 72 69 61 62 6c 65 73 2e 65 6c
- 10 00 00 01 00 00 00 01 02 43 00 47 00 01 00 00
- 00 cf 01 00 01 05 00 08 00 1a 25 ac 02 0c 34 01
-STRINGS (first 80):
+STRINGS:
 @Engine/GlobalVariables.el
 	Lib/
 mount
@@ -181,14 +896,589 @@ string	type
 				
 val_to_str
 table
+^[_%a][_%a%d]*$
+match
+string	type
+concat
+key_to_str
+pairs
+val_to_str
+insert
+table
+ipairs
+										
+3result
+0done
+newTable
+CACHED FONT:
+print
+pairs
+cachedFonts
+fontNames
+name
+sizes
+font
+Lib/UI/Misc/
+newFont
+graphics	love	ceil	math
+Oswald-Regular.ttf
+BMJUA_ttf.ttf
+GothicA1-ExtraBold.ttf
+NanumBarunGothic.ttf
+WandocleanseaR.ttf
+JasonHandwriting4.ttf
+NotoSansTC-Bold.otf
+StylishFashion.ttf
+ZaoZi.ttf
+ZCOOLXiaoWei-Regular.ttf
+TetsubinGothic.ttf
+SmartFont.ttf
+Jkg.ttf
+BloggerSans.ttf
+AlteHaas.ttf
+BebasNeue.ttf
+LeagueGothic.ttf
+Sansation.ttf
+_LANGUAGE	CHAT
+HuaWen.ttf
+INTERNATIONAL
+						
+  !!""#$%%%&&''**+,,--..001233344556678899::;;<=>>>???AABCCDDEEFFLLLLLPPPPPPPPPQQQQUUUUUUUUVVVVVVVWWWXXYcachedFonts
+fontNames
+FontName
+FontSize
+font
+ZCOOLXiaoWei-Regular.ttf
+NotoSansTC-Bold.otf
+NaikaiFont-Regular.ttf
+NaikaiFont-Light.ttf
+NaniFont-Regular.ttf
+JasonHandwriting4.ttf
+Oswald-Regular.ttf
+NanumGothic.ttf
+StylishFashion.ttf
+BloggerSans.ttf
+BebasNeue.ttf
+SmartFont.ttf
+Jkg.ttf
+getHeight
+TetsubinGothic.ttf
+getFont
+graphics	love
+						
+############$fontNames
+oldPrint
+text
+font
+	qname
+ZCOOLXiaoWei-Regular.ttf
+NotoSansTC-Bold.otf
+NaikaiFont-Regular.ttf
+NaikaiFont-Light.ttf
+NaniFont-Regular.ttf
+JasonHandwriting4.ttf
+Oswald-Regular.ttf
+NanumGothic.ttf
+StylishFashion.ttf
+BloggerSans.ttf
+BebasNeue.ttf
+SmartFont.ttf
+Jkg.ttf
+getHeight
+TetsubinGothic.ttf
+getFont
+graphics	love
+						
+##############$fontNames
+oldPrintf
+text
+limit
+align
+font
+	qname
+printf
+print
+graphics	love
+				
+oldPrint
+oldPrintf
+newPrint
+newPrintf
+	sqrt
+abs	math
+setCursor
+Default
+getData
+newCursor
+mouse	love
+getHeight
+getWidth
+_Images
+_DefaultCursor
+cursorName
+imageName
+0hotx
+0hoty
+0cursor
+cursorName
+__index
+setmetatable
+__objData
+getLastModified
+__lastTime	.lua	load
+filesystem	love
+_filesToUpdate
+				
+path
+$obj
+data
+1	byte
+%d%d%d?%d?%d?%d?	0000
+.	gsub
+data
+1	find
+	char
+string
+%d%d%d?%d?%d?%d?%d?%d?
+[^	gsub
+string
+data
+require3
+Explorer 
+Love\win	read
+popen
+format
+execute
+xdg-open "%s"
+Linux
+open -R "%s"	OS X
+getIdentity
+%appdata%\LOVE\
+%appdata%\
+isFused
+\	gsub
+Explorer %s
+Windows
+getSaveDirectory
+filesystem
+getOS
+system	love
+						
+      !!!"""""""&subfolder
+Yosname
+Qpath
+Jcmdstr
+path
+_setMode
+window	love
+height
+width
+_Screen
+flags
+pairs
+value
+<<< WARNING >>>
+print
+message
+getDirectoryItems
+filesystem	love
+path
+_SHOCKWAVE
+speed
+power
+height
+width
+_Screen
+power
+speed
+width
+_CHROMATIC
+time
+power
+maxTime
+max	math
+_SCREENSHAKE
+_SHAKE
+	power
+decay
+_FREEZEFRAME
+max	math
+time
+value
+high
+callback
+callback
+privateIP
+start
+newThread
+thread	file
+privateip
+		local channel = love.thread.getChannel("privateip")
+		require "socket"
+		local s = socket.udp()
+		s:setpeername("74.125.115.104",80)--this is google's IP
+		local ip, _ = s:getsockname()
+		channel:push(ip)
+newFileData
+filesystem	love
+_privateIPCallback
+!!privateIP
+callback
+%old
+data
+thread
+http://myip.dnsomatic.com/
+request
+socket.http
+require
+publicIP
+callback
+http
+abs	math
+									
+openURL
+system
+activateOverlayToPage
+steam	love
+initialized
+Engine/Steam
+require
+Engine/utf8
+require
+input
+length
+utf8
+Engine/utf8
+require
+getWidth
+Sansation.ttf
+GetFont
+					
+text
+6width
+6font
+6utf8
+hasGlyphs
+charcode
+string
+Engine/utf8
+require
+text
+0font
+0utf8
+&bytes
+tostring
+fonts
+canvases
+images
+texturememoryBTexture memory: %.2f M, %d images, %d canvases, %d fonts (%s)
+format
+string
+print
+getStats
+graphics	love
+name
+stats
+applyLinearImpulse	sqrt	math
+getWorldCenter
+getBody	Prop
+getUserData
+power
+fixture
+,body
+queryBoundingBox
+_world
+_b2Scale
+power
+twitch.tv/
+lower	find
+string
+name
+	hour
+month	year
+!*t	date
+tostring
+Canary has died: 
+print
+	__gc
+getmetatable
+newproxy
+func
+canary
+meta
+ died!
+tostring
+coroutine 
+error
+traceback
+normal
+short_src
+currentline
+!!! coroutine
+print
+getinfo
+debug
+status
+coroutine
+_DEBUG_COROUTINE
+	 info
+_DEBUG_TEST
+CreateCanary
+IsShurikenParryWeekend
+TrimTwitchChannelName
+PropsShockwave
+	Lerp
+report_video_memory_stats
+remove_tofus
+truncate_by_width
+truncate
+!open_url_in_steam_or_browser
+HSVtoRGB
+GetPublicIP
+GetPrivateIP
+_publicIPCallback
+_privateIPCallback
+	wrap	math
+FreezeFrame
+ScreenShake
+ChromaticPulse
+Shockwave
+GetExtraFiles
+Warning
+	find
+setMode
+_setMode
+window
+OpenSaveFolder
+b64dec
+b64enc
+EABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
+require2
+_filesToUpdate
+GetCursor
+SetCursor
+Default
+GetDistanceLineToPoint
+replacePrintFunctions
+GetFont
+ClearFontCache
+reverse
+tostring
+key_to_str
+val_to_str
+	join
+table
+gsplit
+	trim
+string
+split
+RemoveGhosts
+CopyTable
+isempty
+StringToArray
+Round
+GetImageQuality
+ShouldUseDbdCosmetics
+SetEditionsByDate
+SetEdition
+_ALL_EDITIONS
+_ANNIVERSARY_EDITION
+Anniversary
+_WINTER_EDITION
+Winter
+_HALLOWEEN_EDITION
+Halloween
+_SHOW_EDITIONS_SELECTOR
+_LAST_EDITION
+_CUSTOM_EDITION
+_EDITION
+_EDITIONS_ACTIVE
+_DLC_REQUESTED
+_REPORTED_SEASON_ITEMS
+_SDS_ATTR_DONE
+_CRASHED
+_CHROMA_ENABLED
+_LAST_USED_TRAIL
+_LAST_USED_SKIN
+_ALERTS_IGNORE_VOLUME
+_BOT_CHATTER
+_CENSORED
+_PROFANITY_FILTER
+_ROUNDS_PER_MINUTE
+_DUPLICATE_ITEM_VALUE
+_XP_TO_COINS_FACTOR
+_EMOTES_UNLOCK_LEVEL
+_GHOST_UNLOCK_LEVEL
+_LastGameType
+_LiveAIMatch
+_ImageQualities
+_JOYFRAMEDELAY
+_SERVER
+_TEXTURESCALES
+	High
+Medium
+_TEXTUREQUALITY	High
+_memoryTest
+_debugModeCycler
+_debugMode	none
+_debugModes
+	none
+classic
+netcode
+navmesh
+navmesh-edit
+performance
+_debugShapes
+_debugTriangles
+_debugThing3
+_debugThing2
+_debugThing
+_GameModesPlayed
+_GameModeZoomOverride
+_EnhanceZoomOverride
+_BoundKeys
+_SPLATTER
+_SPLASH
+_StartMode
+Splash
+_Mipmap
+_FPScap
+_b2Scale
+_currentFrameTime
+_globalTimers
+_BatchNames
+_Batches
+_SoundArray
+_numOfObjectsOnScreen
+_BLUR
+_PAUSE
+_UnlockedHiddenCharacters
+_currentModeName
+_EDITOR_GAMEOBJ_MAP
+Dynamic
+_RenderArray
+_b2Factor
+_Gravity
+_world
+_DefaultCursor
+_JoySticks
+_TouchGamepadPress
+_TouchGamepadTap
+_GamepadPress
+_GamepadTap
+_JoyPress
+_JoyTap
+_cKeyPress
+_cKeyTap
+_KeyPress
+_KeyTap
+_cKeyInput
+_KeyInput
+_mouseUp
+_mouseTap
+_mouseButtons
+_POSTPROCESS_UI
+_MIN_SOUND_REPEAT_DELAY
+_OutOfFocusSound
+_PULSE
+_SHAKE
+_VIBRATION
+_PROPS
+_TestRunEnabled
+_DEBUGInfo
+_DUST_POOFS
+_FSAA
+_OCCLUSION
+_CHROMATICENABLED
+_POSTPROCESS
+_GamepadOutput
+_EditorGrid
+_ShaderErrors
+_prevShaderData
+_ShaderArray	_DXT
+_CANVAS
+_SHADER
+_Grid
+_cam2	_cam
+_EmailThread
+_recoveryLevelData
+_TweenTimeTo
+_Mouse
+worldY
+worldX
+_DEFAULT_MIPMAP
+_StartupCommands
+_AntialiasSupported
+_NetworkConfig
+_Screen
+_RELIABLE_UPDATES
+_BID_WAR_POPUP_DISPLAYED
+_STORE_VIDEO_DISPLAYED
+_Privacy_Policy
+_FIRST_TIME_PLAYING
+_SPECTATOR_KEYS
+_CONVENTION
+_INVITE_NOTIFICATION
+_ERROR_REPORTING
+_DEBUG_KEYS
+_LANGUAGE
+_DEFAULT_LANGUAGE
+Eng	_Dir
+_IsUI
+_Padding
+_TimePlayed
+_INTERNET
+_SIMULATE_COLOR_BLINDNESS
+_VISION_TEST_PATTERN
+_GAMEPAD_MOUSE_SPEED
+_GAMEPAD_MOUSE_DEAD_ZONE
+_STEAM_DECK
+_STEAM_P2P_THREADING
+_SheetScales
+_emptyfn
+_DrawCalls
+_USE_CHAR_THUMBNAILS
+_CharThumbnails
+_LevelDataCache
+_rawINIData
+_rawJData
+_SoundDuration
+_SoundData
+_Sounds
+_ImageDatas
+_Images
+_Fonts
+TWITCH_SHOWCASE_MUTATORS
+_DESIGN_HACK
+_DISAPPOINTMENT_DAY_HACK
+_FORCE_GAME_MODES
+_AdminSteamIds
+_GlobalMessageQueue
+_configVersion
+_Version
+17.4.4
+profiler
+Window
+_os	love
+Engine/slam.Engine/Loveframes/third-party/middleclass
+Engine/var_dump
+require
+GlobalVariables
+CheckDate
+cachedFonts
+(_fontNames
+^oldPrint
+YnewPrint
+XoldPrintf
+WnewPrintf
+VcursorName
+	Hrequire3
+CprivateIP
+"!publicIP
 
 ==========================================
 FILE: staging_assets/Engine/GameSetup.el (32066 bytes)
-HEAD HEX:  0a db fe 3d 02 4b a9 6e 70 21 3d 6e 06 d9 c9 74
- 91 64 9f 79 5b a2 e3 17 07 d5 29 41 a5 81 7c a6
- 21 0f 4d 2d 96 68 1c b3 80 ce bb 33 3b 59 8d 11
- 8c 22 1d ab f8 2e 24 1b 65 71 5e 68 be 35 a9 ad
-STRINGS (first 80):
+STRINGS:
 np!=n
 eq^h
 ]0vr
@@ -269,14 +1559,366 @@ PTW"
 (^f?]Q
 ji+-
 Xt6#
+J*M}
+XVod
+i<lW
+\c:F
+Lg}^6=
+'3\xr1Xo6
+.8\ih
+s-pKV
+c}%K'
+~_yZ
+}X_^s
+aY?0
+]NtB
+fGK1~b
+Y"$%
+6SS}
+}RcoO!t
+c6U-.e+
+o_gF
+ d7B
+yyKWg/
+>PawC[
+C0\4
+|i;*
+GH^~
+Dz$%
+T.X	yNf<
+XVod
+	343
+;_(7
+3/?Rea
+?-YrA5
+>(Dm
+y^8^
+KX(;
+EEQk"
+#>2F4
+}LWq
+alyN
+9~UY
+^j 1
+wD=F
+_GDF
+l=!+
+zKb|u
+ir:CO
+PV]mou
+8G,wD0m
+D:_sD
+_eG>
+xU;WN
+9ry@;
+H}1,g-
+j3Y>;[D
+<1@`
+6tN&
+D81n
+`I5^j~
+Xi@R:
+1\>S
+7wD!
+F)B.
+N2o!
+Z|`_+p
+(~bOVMbSa
+dpBr3R
+!2Qe
+1pf4
+jY)\
+ARQmy
+uL	$
+8>zbY
+soFx
+l!!*
+wO}=n
+iX?:$
+:G|9ju"
+|QH5,
+?@Yg%
+j'B-S	
+\hm'
+KmG=
+h}A#
+m14)
+I/X\3
+H0}%
+G[X{
++fOSM=(
+8\]t
++cQpaz
+XE!`q^A
+FQ$Fhk
+Jn&c
+27/oQ
+:!B4
+q\KM
+~Yp{6
+8H-(
+RGpn
+oOV*jq
+h0`g
+bKws)
+?RT[
+S/\cr]
+vTmo_08
+^`Xl
+E;\Zb:
+B(B!8
+2fUN
+zy2,r"
+8KE4FW
+p%UR
+I1GP6X
+B&'-
+N@3_h
+F,4r
+Q(Q+
+Z+X(i
+RonKWh-
+IZoX
+woU)
+QFQ;
+"BJN@97
+?*$Mf
+=ImJ
+-|8Q
+SP4^
+]j[2R
+k9-6
+uCt=s
+~S8CO
+Rzlp
+t8Bc{P
+l@9h
++w~?;
+]So	
+3i%	.
+ xSf
+5K6$Q^
+I`GU?Fn<
+QU32
+gO	m
+T|:7SC
+=pMp{fQe/
+IZk[
+ShVEu]$
+1O`Aj
+(Y	n
+G2?B
+d+3[2
+avn	
+Kl-1
+i{8 
+t,UvIT
+wV,t
+S,4I/
+|I>*
+*_ov
+KGui
+#w1B0
+N@3	
+j)Zz1
+m(xe
++3Sa
+Dt0)
+J9Icp
+G@6^N
+}1>A
+&wOM
+oWj7
+`zVT@
+/=Uz?6;
+cW(@ 
+s>b!:
+WDPS
+BV5O#
+aNuu
+:L%H
+oaD[
+1K{Yp{6K
+SNkB
+jH7Z}	<
+59)1
+}\AJ
+DjnV
+tB;2
+7g"U
+7kB]D
+DiDi`
+EbVN
+qB0 
+HQ+c
+jS6e2XT
+O :*
+I9z\
+1-7t
+$Y%S
+!,FP
+Ns){
+RhvN0'
+G.Nfd%Eo5
+!+Vh
+slUE
+v?iV
+=QJA
+t:hG
+|-+Sr
+Mk-(Dj(H
+">:b%
+8@b\
+tA>=
+RCkS
+'ef|
+sZl^n
+<*^a
+t@4ZY1
+<o@p>
+B Sm`
+y~Cw
+1fUN
+9v*S7
+[3=Q
+s:]F
+V`[j$
+P}\u
+J8o,
+4|T:
+Wo`N	/
+>;S~{kOX.
+(6L"{
+tRMjc
+hu~B
+GxSY
+_^s{6U
+j^sb
+6+bI
+k4< 
+kxsG
+<R>G
+H.+A
+tD<"
++gC>n
+C:U/}
+aGu|
+.|cU;
+*4Sk
+p6XA
+iW:,
+CzOn=
+9-[7Ut
+3sd8	I
+N}vo)b
+757"6 
+GE2%
+'3 	
+e5L`$
+PY'p
+AV3M"
+fLda
+qbgQ
+yNr=
+'|EO
+P}lt
+]vE0
+.0@*)
+pCGT_
+y?4j
+ tS0t
+p=n|N[i
+oKX)
+9a^p=
+S=Xdw
+V)pu
+%q"U*[_
+~z2Im5
+nP6F2FT
+7:,9
+7Z/T{
+{Rld
+N5al
+;\39
+@HsWy5
+luB'
+Erb\vf
+jAt:hG
+Vzs,
+R@x%N
+AV_*O
+wNxO
+$11W
+pV$b
+6+bI
+P1n+
+{=: 
+uI8 !
+SV9]{M
+,{`P
+hE,oR}2
+:zO?*
+$Qrq
+U3Ou
+vq*J;S
+]fm6
+D	#S
+nP6I
+Y&hR
+D&.-
+!?u7
+^}`[>/
+n3NxL.k*|
+8p9hc
+]D\:
+z#pB(
+h7j	
+jAT^
+	X_^s{OT
+HMtS
+}<&"
+L}2S
+*>Si#Z
+?>)&
+*zx@
+a;C:%
+~,Yfm
+I*Tz
+NPWJt&
+k	 Q
+(Zs9
+~'7<
+K,I|
+bL>\:
+ Y\e
+oWq4
+3|Gd
+Tz3\5+
+/(@6
+4eSfd
+l!eG
+yKP=kG
+5L`ru
+]7'n
+SI|OF
+VDBJ9Z
+};B5
+x~pL
+XGIF
+/"!+
+[M|x)
+-_	k
+}eK)e
+.6f}A
+0UcvV&=
+OR+kQd
+/@0R
+V'FO 
+vA0E
 
 ==========================================
 FILE: staging_assets/Engine/GlobalVariables.el (32173 bytes)
-HEAD HEX:  0a db fe 3d 02 4b a9 6e 70 21 3d 6e 06 d9 c9 74
- 91 64 9f 79 5b a2 e3 17 07 d5 29 41 a5 81 7c a6
- 21 0f 4d 2d 96 68 1c b3 80 ce bb 33 3b 59 8d 11
- 8c 22 1d ab f8 2e 24 1b 65 71 5e 68 be 35 a9 ad
-STRINGS (first 80):
+STRINGS:
 np!=n
 eq^h
 ]0vr
@@ -357,14 +1999,348 @@ XW5I
 jiex
 8oS+
 L12-
+aKR:E
+DH963
+.hGbG
+"-X$
+!)@,
+QFq^
+T8Ts
+W,>F
+c0h1
+}^MR
+O1+8
+dY.C
+0Tg+
+eE_TM
+CysuY
+uN)~Du&
+)[%Y
+\S>H
+{&Tdv
+I\V&
++3X~w	
+p<5x
+4l\+w{
+Zb`_bj
+qb{_~8
+d?(H
+	\ih
+Ih{b|K
+3L~O
+hm4L
+7OO*
+GlUY
+?"pt$
+cpBv
+I|#$
+Auue
+EvGXE
+?3Ua
+p^RV
+Ey89
+gHjD
++.C6n
+pDB#y
+<@oID
+uWkD
+2l7N1
+]I	!Q
+C;W)
+v'x&
+zMk9
+dA8}u
++Rl`
+tC`2
+lW}<
+KN_=
+T!vQ
+*~Y~n?
+`5Ab
+plU)
+*!LDWrq
+08W.
+|AxF
+xZ,Ci
+'XB3
+tN.z[u2
+uFC3
+v5!Z+
+Z Dx-
+vh"^~
+S@p0
+C/*	
+zNc6X[
+x.=	
+G2bq
+a\:=
+~mJ^
+j^YE
+':7SC
+12J?
+w$goQ
+@x3W
+'3vJ2
+|KJ%
+HCsF
+q]<w
+j8'3
+6@jx`
+cU:[
+Mv?4
+;N_l
+(6^ex
+*>%h
+H%I[(
+>cA9 
+KExe
+&vA\G
+XVDv 
+	=*	
+p'p.
+Y9hRX
+$QA}
+yU1d
+F(8{
+12o^
+z{_7G
+){Q 
+13"K
+e5L`Yd
+T$Zo
+CITr
+}8#	w
+?>4O#
+-;4N
+#$,2
+NNbIO
+wPKc8
+>V8w
+wO}1!
+xx:ZK
+Pkq`
+):Yd+~
+oA5n
+j3*XZ
+[.,Y
+tKb1
+jWV,
+Q2Al~
++nG}
+ 'mdMD\
+?5EUbc
+2A_^s{6C
+JpJ.
++^ro
+z_E%
+zZ0v
+74^Ve{j
+bDn-
++fI>C
+?,^e
+1Bqj
+"`-T7
+j(Zb"F\
+%v',+
+E/y/^'
+@8b*
+6Rl`
+F5`~
+@NBo
+IU`j
+]a}Nc-
+0xKr4_
+QFu]A
+)?s9h+
+PN27
+^Y/YF
+/#_f
+oBBNZmk\
+W9\D`
+y173
+c4:k
+bj}tf
+_<))
+#7"3
+{@!;X92
+a^p<
+mehL
+YpQ>
+r"_	
+`*@6
+^Ldc
+C4^{2
+_&6,
++ Ia
+U<'"
+D~l:
+FTW*
+"M<b
+e~[pyk
+woUE
+y@WD
+oVKc$
+AaI&
+wZZoL
+tW)+=
+~a4L
+jcU~
+'K{Yp{V@P
+uFE9je
+'Lsb
+{3`g
+xGoMs
+|Y2YZ
+?:^"
+75GP
+mS>tEuk
+zH_x6
+Y=I!8
+kzOq
+5p1T1
+hqIg
+.|c%G]
+0i=4
++1,(
+"U9v
+ZT"F
+?d9+
+]i{S3!
+dxJ6
+os]k
+o>xG
+'	oW
+V%T!
+^O\u
+*3v@{
+V(@	z
+lG{^
+mdFj'
+>|vu
+BxdG
++[F,
+30^*xJ
+,ad@
+u0t`
+|,G~Y1[
+i{MN`
+9g^#:
+t,x*T^P
+z8UV
+u=u1
+J-[j"
+k@3T
+}rI6G
+='Nkrr
+yp@w
+o?(H
+*g0O
+?S'-m
+Q_60
+Ih-DZ}\1
+}a`\
+_zHV
+]j;2R
+V1Hyx
+j{?,
+pWv~u
+jW7DK
+*-Yl
+>5uF
+vN?vV9v
+UkB4C
+F&Gdw
+YwVx
+J_~N]
+C*[%
+Cj9==
+H;\f3
++vkg
+0}$n
+"Mj-T
+pZ7"
+!3L%
+;5L`Zm
+T$Tp
+CDyA
+NkAOP
+=>:V#
+L_yL
+#`DY
+6D5S
+c7)&
+8Dqqd
+w{qB
+yU(Rg
+"=n|N5u
+j?*MH
+#g/N=
+SPWJa"
+.Kfm
+v$9,
+x<RE
+B5.l
+A`[{1
+S{M[
+Bfv._LT
+?D_5
+?7k^o/
+1wFn
+9"\&d
+}\YBM)
+*@jY
+RT#Xk
+;`1Wn
+)=KSk{#T
+'v[)O
+G@\O
+mc_y
+7|X7QA
+ULwR
+x<,1
+bWjs!
+"Z>Y
+\vaq
+z9_l
+`B_^
+-94S
+bk)y
+<@Gil
+RjVu
+qB0@
+^HP`k
+/Qu#]]
+F?1<
+S9#8
+=1F=
+Txd[
+YawCd,
+NYk[r
+9"q^A
+&acO
+lZWC
+#5L`$
+Ni	k
+!JJ@Y|x6
+v]$@
+|EFq
+Zg8k
+'Hph
+n'1m
+6Rjto
+cX{hj
+PV\mhY
+P*}{G
+vN?vV9t
+4{CKgX`
+/d0R
+rxHil
+H[jANe
+BzLd
+}C|4
+r.K[
+~z6/
+y"j@>
+nT>J
+cOYy
 
-
-=== Binary Header & Zlib Probe ===
-FILE: staging_assets/Engine/GameSetup.el len=32066 head=0adbfe3d024ba96e70213d6e06d9c97491649f795ba2e31707d52941a5817ca6
-  u32_le[0..3]: ['0x3dfedb0a', '0x6ea94b02', '0x6e3d2170', '0x74c9d906']
-FILE: staging_assets/Engine/GlobalVariables.el len=32173 head=0adbfe3d024ba96e70213d6e06d9c97491649f795ba2e31707d52941a5817ca6
-  u32_le[0..3]: ['0x3dfedb0a', '0x6ea94b02', '0x6e3d2170', '0x74c9d906']
-FILE: staging_assets/Engine/GameSetup.luac len=26478 head=1b4c4a01001440456e67696e652f47616d6553657475702e656cb30100010301
-  u32_le[0..3]: ['0x14a4c1b', '0x45401400', '0x6e69676e', '0x61472f65']
-FILE: staging_assets/Engine/GlobalVariables.luac len=22888 head=1b4c4a01001a40456e67696e652f476c6f62616c5661726961626c65732e656c
-  u32_le[0..3]: ['0x14a4c1b', '0x45401a00', '0x6e69676e', '0x6c472f65']
