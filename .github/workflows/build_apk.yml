@@ -306,7 +306,7 @@ jobs:
           for p in lua_files:
               data = p.read_bytes()
               rel = p.relative_to(source)
-              is_bytecode = data.startswith(b"\\x1bLua") or data.startswith(b"\\x1bLJ")
+              is_bytecode = data.startswith(b"\x1bLua") or data.startswith(b"\x1bLJ")
               if p.suffix.lower() == ".lua" and not is_bytecode:
                   check = subprocess.run(
                       ["luajit", "-b", str(p), "/dev/null"],
@@ -337,7 +337,7 @@ jobs:
               "OTHER CANDIDATES:",
               *rows,
           ]
-          report.write_text("\\n".join(lines) + "\\n")
+          report.write_text("\n".join(lines) + "\\n")
           print(report.read_text())
           PY
 
