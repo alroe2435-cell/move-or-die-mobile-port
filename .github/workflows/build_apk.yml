@@ -1,128 +1,183 @@
-name: Build Love Android APK
+name: Decompile GameSetup.el
 
 on:
-  push:
-    branches: [ "**" ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  decompile:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Clone love-android with submodules
+      - name: Download and extract assets.zip from release tag Fun
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          rm -rf work/love-android
-          git clone --recurse-submodules --depth 1 https://github.com/love2d/love-android.git work/love-android
+          mkdir -p staging_assets work
+          if gh release download Fun --pattern "assets.zip" --dir work --clobber; then
+            unzip -qo work/assets.zip -d staging_assets
+            rm -f work/assets.zip
+          elif [ -f "assets.zip" ]; then
+            unzip -qo assets.zip -d staging_assets
+          else
+            echo "::error::assets.zip not found in release tag 'Fun' or repo root."
+            exit 1
+          fi
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Android SDK and NDK
+      - name: Inspect and probe GameSetup and GlobalVariables
         run: |
-          SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
-          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_extract
-            mv /tmp/cmdtools_extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
-            rm -rf /tmp/cmdtools.zip /tmp/cmdtools_extract
-          fi
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0" \
-            "ndk;26.1.10909125" \
-            "cmake;3.22.1"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          mkdir -p work
+          {
+            echo "=== Found GameSetup / GlobalVariables files ==="
+            find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \)
+            echo ""
+          } > work/gamesetup_inspect.txt
 
-      - name: Prepare game root and compatibility files
-        run: |
-          GAME_ROOT="."
-          if [ -d "staging_assets" ]; then
-            GAME_ROOT="staging_assets"
-          fi
-          echo "GAME_ROOT=$GAME_ROOT" >> "$GITHUB_ENV"
-
-          if [ -f "$GITHUB_WORKSPACE/android_compat.lua" ]; then
-            cp "$GITHUB_WORKSPACE/android_compat.lua" "$GAME_ROOT/android_compat.lua"
-          fi
-          if [ -f "$GITHUB_WORKSPACE/main.lua" ]; then
-            cp "$GITHUB_WORKSPACE/main.lua" "$GAME_ROOT/main.lua"
+          TARGET=$(find staging_assets -type f -iname "GameSetup.el" | head -n 1)
+          if [ -z "$TARGET" ]; then
+            TARGET=$(find staging_assets -type f -iname "GameSetup.lua" | head -n 1)
           fi
 
-          CONF_FILE=$(find "$GAME_ROOT" -maxdepth 2 -name "conf.lua" | head -n 1)
-          if [ -n "$CONF_FILE" ]; then
-            sed -i 's/t\.version\s*=\s*"12\.0"/t.version = "11.5"/g' "$CONF_FILE" || true
+          if [ -n "$TARGET" ]; then
+            echo "=== Target: $TARGET ===" >> work/gamesetup_inspect.txt
+            ls -la "$TARGET" >> work/gamesetup_inspect.txt
+            od -An -tx1 -N 64 "$TARGET" >> work/gamesetup_inspect.txt
+            echo "=== strings (first 60) ===" >> work/gamesetup_inspect.txt
+            strings "$TARGET" | head -n 60 >> work/gamesetup_inspect.txt
+            echo "=== luajit -bl ===" >> work/gamesetup_inspect.txt
+            luajit -bl "$TARGET" > work/gamesetup_bytecode.txt 2>&1 || echo "luajit -bl failed" >> work/gamesetup_bytecode.txt
+          else
+            echo "No GameSetup.el or GameSetup.lua found" >> work/gamesetup_inspect.txt
+            echo "No target found" > work/gamesetup_bytecode.txt
           fi
 
-      - name: Scan Lua and EL bytecode headers
-        run: |
-          mkdir -p work out/decompiled_luas
-          : > work/bytecode_scan.txt
-          while IFS= read -r -d '' file; do
-            hdr=$(od -An -tx1 -N16 "$file" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')
-            printf "%s | %s\n" "$file" "$hdr" >> work/bytecode_scan.txt
-            cp --parents "$file" out/decompiled_luas/ 2>/dev/null || true
-          done < <(find "$GAME_ROOT" -type f \( -name "*.lua" -o -name "*.el" \) -print0)
           python3 -c '
-          import os, zipfile
-          with zipfile.ZipFile("work/decompiled_luas.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-              for root, _, files in os.walk("out/decompiled_luas"):
-                  for name in files:
-                      full = os.path.join(root, name)
-                      zf.write(full, os.path.relpath(full, "out/decompiled_luas"))
-          '
+          import os, shutil, struct, subprocess, tempfile, zlib
 
-      - name: Package game.love
-        run: |
-          mkdir -p out
-          (cd "$GAME_ROOT" && zip -r "$GITHUB_WORKSPACE/out/game.love" .)
+          LJ_MAGIC = b"\x1bLJ"
+          LUAC_MAGIC = b"\x1bLua"
 
-      - name: Build Android APK
-        run: |
-          EMBED_ASSETS="$GITHUB_WORKSPACE/work/love-android/app/src/embed/assets"
-          mkdir -p "$EMBED_ASSETS"
-          cp "$GITHUB_WORKSPACE/out/game.love" "$EMBED_ASSETS/game.love"
-          chmod +x "$GITHUB_WORKSPACE/work/love-android/gradlew"
-          (
-            cd "$GITHUB_WORKSPACE/work/love-android"
-            ./gradlew assembleEmbedNoRecordDebug --no-daemon
-          )
-          BUILT_APK=$(find "$GITHUB_WORKSPACE/work/love-android/app/build/outputs/apk" -name "*.apk" | head -n 1)
-          test -n "$BUILT_APK" -a -f "$BUILT_APK"
-          cp "$BUILT_APK" "$GITHUB_WORKSPACE/out/move-or-die-debug.apk"
+          def run_tool(args):
+              try:
+                  res = subprocess.run(args, capture_output=True, text=True, timeout=15, check=False)
+                  return res.returncode, res.stdout, res.stderr
+              except Exception as exc:
+                  return 1, "", str(exc)
 
-      - name: Upload build and bytecode artifacts
+          def inspect_lj_candidate(blob, label):
+              idx = blob.find(LJ_MAGIC)
+              if idx < 0 or idx > 64:
+                  return None
+              slice_blob = blob[idx:]
+              fd, bc_path = tempfile.mkstemp(prefix="gs_", suffix=".ljbc")
+              try:
+                  with os.fdopen(fd, "wb") as fp:
+                      fp.write(slice_blob)
+                  rc_bl, out_bl, _ = run_tool(["luajit", "-bl", bc_path])
+                  if rc_bl != 0 or not out_bl.strip():
+                      return None
+                  lines = [
+                      f"-- Candidate ({label}, offset {idx}, {len(slice_blob)} bytes) luajit -bl OK:",
+                  ]
+                  lines.extend("-- " + l for l in out_bl.splitlines()[:120])
+                  ljd_path = shutil.which("ljd")
+                  if ljd_path:
+                      rc_ljd, out_ljd, err_ljd = run_tool([ljd_path, bc_path])
+                      if rc_ljd == 0 and out_ljd.strip():
+                          lines.append("-- ljd decompile output:")
+                          lines.append(out_ljd)
+                      else:
+                          lines.append(f"-- ljd failed ({rc_ljd}): {(err_ljd or out_ljd).strip()}")
+                  else:
+                      lines.append("-- ljd not installed on runner")
+                  return "\n".join(lines)
+              finally:
+                  try:
+                      os.remove(bc_path)
+                  except OSError:
+                      pass
+
+          def candidates(data):
+              yield "raw", data
+              if len(data) >= 3:
+                  k0, k1, k2 = data[0] ^ 0x1B, data[1] ^ 0x4C, data[2] ^ 0x4A
+                  if k0 == k1 == k2 and k0 != 0:
+                      yield f"xor1_0x{k0:02x}", bytes(b ^ k0 for b in data)
+                  if not (k0 == k1 == k2):
+                      key3 = bytes((k0, k1, k2))
+                      yield f"xor3_{key3.hex()}", bytes(data[i] ^ key3[i % 3] for i in range(len(data)))
+              if len(data) >= 4:
+                  key4 = bytes((data[0] ^ 0x1B, data[1] ^ 0x4C, data[2] ^ 0x4A, data[3] ^ 0x02))
+                  yield f"xor4_{key4.hex()}", bytes(data[i] ^ key4[i % 4] for i in range(len(data)))
+              for rot in range(1, 256):
+                  shifted = bytes(((b + rot) & 0xFF) for b in data)
+                  if LJ_MAGIC in shifted[:64] or LUAC_MAGIC in shifted[:64]:
+                      yield f"add_rot_{rot}", shifted
+              for off in (0, 4, 8, 12, 16, 20, 24):
+                  if off < len(data):
+                      try:
+                          dec = zlib.decompress(data[off:])
+                          yield f"zlib@{off}", dec
+                      except Exception:
+                          pass
+              if len(data) >= 8:
+                  declared_len = struct.unpack_from("<I", data, 4)[0]
+                  if 0 < declared_len <= len(data) - 8:
+                      yield "u32_le_slice", data[8 : 8 + declared_len]
+
+          findings = []
+          decompiled_chunks = []
+          for root, _, files in os.walk("staging_assets"):
+              for f in files:
+                  if f.lower() in ("gamesetup.el", "gamesetup.lua", "globalvariables.lua"):
+                      p = os.path.join(root, f)
+                      data = open(p, "rb").read()
+                      findings.append(f"FILE: {p} ({len(data)} bytes) HEAD: {data[:16].hex()}")
+                      if len(data) >= 3:
+                          findings.append(f"  XOR diff to \\x1bLJ: {data[0]^0x1b:02x} {data[1]^0x4c:02x} {data[2]^0x4a:02x}")
+                      for label, cand in candidates(data):
+                          if cand.lstrip().startswith((b"--", b"local ", b"function ", b"return ", b"Engine", b"GameSetup")):
+                              try:
+                                  txt = cand.decode("utf-8")
+                                  decompiled_chunks.append(f"-- [{p} via {label}]\n{txt}\n")
+                                  findings.append(f"  PLAIN LUA CANDIDATE via {label} ({len(txt)} chars)")
+                                  break
+                              except UnicodeDecodeError:
+                                  pass
+                          hit = inspect_lj_candidate(cand, label)
+                          if hit:
+                              decompiled_chunks.append(f"-- [{p} via {label}]\n{hit}\n")
+                              findings.append(f"  LJ CANDIDATE HIT via {label}")
+                              break
+
+          print("\n".join(findings))
+          with open("work/gamesetup_decompiled.lua", "w", encoding="utf-8") as out:
+              if decompiled_chunks:
+                  out.write("\n".join(decompiled_chunks))
+              else:
+                  out.write("-- No decompiled Lua payload recovered automatically.\n")
+                  out.write("\n".join("-- " + line for line in findings) + "\n")
+          ' >> work/gamesetup_inspect.txt
+
+      - name: Upload decompiled and bytecode artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: love-android-build-${{ github.run_number }}
+          name: gamesetup-decompiled-artifacts
           path: |
-            out/*.apk
-            out/game.love
-            work/bytecode_scan.txt
-            work/decompiled_luas.zip
-          if-no-files-found: warn
+            work/gamesetup_inspect.txt
+            work/gamesetup_bytecode.txt
+            work/gamesetup_decompiled.lua
+          if-no-files-found: error
 
-      - name: Publish release with APK and inspected Lua bundle
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Build ${{ github.run_number }} (${{ github.sha }})
-          files: |
-            out/*.apk
-            out/game.love
-            work/bytecode_scan.txt
-            work/decompiled_luas.zip
-          draft: false
-          prerelease: false
+      - name: Print inspection summary in job log
+        run: |
+          echo "=== gamesetup_inspect.txt ==="
+          cat work/gamesetup_inspect.txt
+          echo "=== gamesetup_decompiled.lua (first 120 lines) ==="
+          head -n 120 work/gamesetup_decompiled.lua || true
+          echo "=== gamesetup_bytecode.txt (first 40 lines) ==="
+          head -n 40 work/gamesetup_bytecode.txt || true
