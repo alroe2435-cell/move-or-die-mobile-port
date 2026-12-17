@@ -1,9 +1,14 @@
 name: Diagnose Move or Die Android Runtime
 
 on:
-  # Run diagnostics manually only. Editing this workflow must not start
-  # either another emulator run or the APK build workflow.
   workflow_dispatch:
+  # A dedicated marker file starts the emulator simulation automatically.
+  # It is excluded from the APK build workflow, so this never rebuilds the APK.
+  push:
+    branches:
+      - fix/lua-bytecode-compatibility
+    paths:
+      - "diagnostics/trigger.txt"
 
 permissions:
   contents: read
