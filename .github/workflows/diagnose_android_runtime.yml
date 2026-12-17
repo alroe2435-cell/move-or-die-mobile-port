@@ -62,6 +62,62 @@ jobs:
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
           fi
 
+      - name: Prepare Bash runtime diagnostic script
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          cat > diagnostics/run_runtime_test.sh <<'RUNTIME_SCRIPT'
+          #!/usr/bin/env bash
+          set +e
+          mkdir -p diagnostics
+          adb wait-for-device
+          adb shell getprop > diagnostics/emulator_properties.txt
+          adb shell getprop ro.product.cpu.abilist > diagnostics/emulator_abis.txt
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb logcat -c
+          
+          echo "===== INSTALL =====" > diagnostics/runtime_summary.txt
+          adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1
+          INSTALL_STATUS=$?
+          cat diagnostics/install.txt >> diagnostics/runtime_summary.txt
+          
+          if [[ "$INSTALL_STATUS" -eq 0 ]]; then
+            echo "===== LAUNCH =====" >> diagnostics/runtime_summary.txt
+            adb shell monkey -p com.alroe2435.moveordie 1 > diagnostics/launch.txt 2>&1
+            sleep 3
+            adb exec-out screencap -p > diagnostics/screen_03s.png
+            adb shell 'screenrecord --time-limit 45 /sdcard/moveordie-runtime.mp4 >/dev/null 2>&1 &' 
+            sleep 7
+            adb exec-out screencap -p > diagnostics/screen_10s.png
+            sleep 10
+            adb exec-out screencap -p > diagnostics/screen_20s.png
+            sleep 15
+            adb exec-out screencap -p > diagnostics/screen_35s.png
+            sleep 15
+            adb exec-out screencap -p > diagnostics/screen_50s.png
+            adb shell pidof com.alroe2435.moveordie > diagnostics/app_pid.txt 2>&1
+            adb shell dumpsys activity activities > diagnostics/activities.txt 2>&1
+            adb shell dumpsys window windows > diagnostics/windows.txt 2>&1
+            adb pull /sdcard/moveordie-runtime.mp4 diagnostics/runtime.mp4 > diagnostics/video_pull.txt 2>&1
+          else
+            echo "Install failed; launch skipped." >> diagnostics/runtime_summary.txt
+          fi
+          
+          adb logcat -d -v threadtime > diagnostics/logcat.txt
+          echo "===== CRASH / LUA / LOVE ERROR MATCHES =====" > diagnostics/crash_matches.txt
+          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|Error:|stack traceback|love\\.|MoveOrDie|liblove|UnsatisfiedLinkError' diagnostics/logcat.txt | tail -n 400 >> diagnostics/crash_matches.txt || true
+          echo "===== PROCESS =====" >> diagnostics/runtime_summary.txt
+          cat diagnostics/app_pid.txt >> diagnostics/runtime_summary.txt 2>&1 || true
+          echo "===== CRASH MATCHES =====" >> diagnostics/runtime_summary.txt
+          cat diagnostics/crash_matches.txt >> diagnostics/runtime_summary.txt
+          echo "Emulator diagnostic run completed. Review screenshots, video and logcat."
+          exit 0
+          
+          RUNTIME_SCRIPT
+          chmod +x diagnostics/run_runtime_test.sh
+
       - name: Boot Android emulator and run the existing game
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -73,53 +129,7 @@ jobs:
           emulator-boot-timeout: 1200
           disable-linux-hw-accel: auto
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
-          script: |
-            set +e
-            mkdir -p diagnostics
-            adb wait-for-device
-            adb shell getprop > diagnostics/emulator_properties.txt
-            adb shell getprop ro.product.cpu.abilist > diagnostics/emulator_abis.txt
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global animator_duration_scale 0
-            adb logcat -c
-
-            echo "===== INSTALL =====" > diagnostics/runtime_summary.txt
-            adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1
-            INSTALL_STATUS=$?
-            cat diagnostics/install.txt >> diagnostics/runtime_summary.txt
-
-            if [ "$INSTALL_STATUS" -eq 0 ]; then
-              echo "===== LAUNCH =====" >> diagnostics/runtime_summary.txt
-              adb shell monkey -p com.alroe2435.moveordie 1 > diagnostics/launch.txt 2>&1
-              sleep 3
-              adb exec-out screencap -p > diagnostics/screen_03s.png
-              adb shell 'screenrecord --time-limit 45 /sdcard/moveordie-runtime.mp4 >/dev/null 2>&1 &' 
-              sleep 7
-              adb exec-out screencap -p > diagnostics/screen_10s.png
-              sleep 10
-              adb exec-out screencap -p > diagnostics/screen_20s.png
-              sleep 15
-              adb exec-out screencap -p > diagnostics/screen_35s.png
-              sleep 15
-              adb exec-out screencap -p > diagnostics/screen_50s.png
-              adb shell pidof com.alroe2435.moveordie > diagnostics/app_pid.txt 2>&1
-              adb shell dumpsys activity activities > diagnostics/activities.txt 2>&1
-              adb shell dumpsys window windows > diagnostics/windows.txt 2>&1
-              adb pull /sdcard/moveordie-runtime.mp4 diagnostics/runtime.mp4 > diagnostics/video_pull.txt 2>&1
-            else
-              echo "Install failed; launch skipped." >> diagnostics/runtime_summary.txt
-            fi
-
-            adb logcat -d -v threadtime > diagnostics/logcat.txt
-            echo "===== CRASH / LUA / LOVE ERROR MATCHES =====" > diagnostics/crash_matches.txt
-            grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|Error:|stack traceback|love\.|MoveOrDie|liblove|UnsatisfiedLinkError' diagnostics/logcat.txt | tail -n 400 >> diagnostics/crash_matches.txt || true
-            echo "===== PROCESS =====" >> diagnostics/runtime_summary.txt
-            cat diagnostics/app_pid.txt >> diagnostics/runtime_summary.txt 2>&1 || true
-            echo "===== CRASH MATCHES =====" >> diagnostics/runtime_summary.txt
-            cat diagnostics/crash_matches.txt >> diagnostics/runtime_summary.txt
-            echo "Emulator diagnostic run completed. Review screenshots, video and logcat."
-            exit 0
+          script: bash diagnostics/run_runtime_test.sh
 
       - name: Upload emulator evidence (screenshots, video, logs)
         if: always()
