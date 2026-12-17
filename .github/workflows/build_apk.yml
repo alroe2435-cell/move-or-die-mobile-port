@@ -18,12 +18,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install LuaJIT and optional ljd
+      - name: Install Python and ljd
         run: |
-          if ! command -v luajit >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends luajit git python3
-          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git python3 python3-pip
           if ! command -v ljd >/dev/null 2>&1; then
             rm -rf /tmp/ljd
             if GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd 2>/dev/null; then
@@ -31,11 +29,8 @@ jobs:
                 printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
                 chmod +x /usr/local/bin/ljd
               fi
-            else
-              echo "ljd clone skipped or failed; continuing with luajit -bl."
             fi
           fi
-          luajit -v || true
 
       - name: Locate and extract assets.zip from release tag Fun or repo
         env:
@@ -89,7 +84,7 @@ jobs:
           unpack_nested("staging_assets")
           '
 
-      - name: Dump luajit bytecode and ljd output for GameSetup.luac and GlobalVariables.luac
+      - name: Decompile with ljd and parse LuaJIT v1 bytecode metadata/strings
         run: |
           : > work/gamesetup_inspect.txt
           : > work/gamesetup_bytecode.txt
@@ -97,38 +92,103 @@ jobs:
 
           for f in \
             "staging_assets/Engine/GameSetup.luac" \
-            "staging_assets/Engine/GlobalVariables.luac" \
-            "staging_assets/Engine/GameSetup.el" \
-            "staging_assets/Engine/GlobalVariables.el"
+            "staging_assets/Engine/GlobalVariables.luac"
           do
             if [ -f "$f" ]; then
               {
                 echo "=========================================="
                 echo "FILE: $f ($(wc -c < "$f") bytes)"
                 echo "STRINGS:"
-                strings "$f"
+                strings -n 3 "$f" | sort -u
                 echo ""
               } >> work/gamesetup_inspect.txt
 
-              {
-                echo "=========================================="
-                echo "BYTECODE: $f"
-                echo "=========================================="
-                luajit -bl "$f" 2>&1 || true
-                echo ""
-              } >> work/gamesetup_bytecode.txt
-
-              if command -v ljd >/dev/null 2>&1 && head -c 3 "$f" | grep -q $'\x1bLJ'; then
+              if command -v ljd >/dev/null 2>&1; then
                 {
                   echo "-- =========================================="
-                  echo "-- ljd decompile: $f"
+                  echo "-- ljd output: $f"
                   echo "-- =========================================="
-                  ljd -f "$f" -o - 2>&1 || ljd "$f" 2>&1 || true
+                  python3 -c '
+import sys
+sys.path.insert(0, "/tmp/ljd")
+try:
+    from ljd.main import main as ljd_main
+    sys.argv = ["ljd", "-f", "'"$f"'", "-o", "-"]
+    ljd_main()
+except SystemExit:
+    pass
+except Exception as exc:
+    print(f"-- ljd python error: {exc}")
+' 2>&1 || true
                   echo ""
                 } >> work/gamesetup_decompiled.lua
               fi
             fi
           done
+
+          python3 -c '
+          import os, re, struct
+
+          def read_uleb128(buf, pos):
+              val = 0
+              shift = 0
+              while pos < len(buf):
+                  b = buf[pos]
+                  pos += 1
+                  val |= (b & 0x7F) << shift
+                  if (b & 0x80) == 0:
+                      return val, pos
+                  shift += 7
+              raise ValueError("Truncated ULEB128")
+
+          def scan_lj_v1(path):
+              data = open(path, "rb").read()
+              out = [f"=== LuaJIT Bytecode Scan: {path} ({len(data)} bytes) ==="]
+              if data[:3] != b"\x1bLJ":
+                  out.append("Not \\x1bLJ bytecode.")
+                  return "\n".join(out)
+              ver = data[3]
+              flags = data[4]
+              out.append(f"Header: magic=\\x1bLJ version={ver} flags=0x{flags:02x}")
+              pos = 5
+              if ver >= 2 and (flags & 0x04):
+                  try:
+                      slen, pos = read_uleb128(data, pos)
+                      chunk = data[pos : pos + slen]
+                      pos += slen
+                      out.append(f"Chunk name: {chunk!r}")
+                  except Exception as exc:
+                      out.append(f"Chunk read note: {exc}")
+
+              ascii_hits = sorted(set(m.decode("ascii", errors="ignore") for m in re.findall(rb"[A-Za-z_][A-Za-z0-9_./:-]{2,63}", data)))
+              out.append(f"Identifier/path tokens ({len(ascii_hits)}):")
+              for tok in ascii_hits:
+                  out.append(f"  {tok}")
+
+              # Also scan for LuaJIT v1 prototype markers (\x02\x01 or 32-bit insns)
+              ins_candidates = []
+              for off in range(5, len(data) - 4, 4):
+                  word = struct.unpack_from("<I", data, off)[0]
+                  op = word & 0xFF
+                  a = (word >> 8) & 0xFF
+                  d = (word >> 16) & 0xFFFF
+                  c = (word >> 16) & 0xFF
+                  b = (word >> 24) & 0xFF
+                  if op <= 88:
+                      ins_candidates.append((off, op, a, b, c, d, word))
+              out.append(f"Aligned word slots matching LJ opcode range [0..88]: {len(ins_candidates)}/{max(1, (len(data)-5)//4)}")
+              return "\n".join(out)
+
+          bc_chunks = []
+          for p in ("staging_assets/Engine/GameSetup.luac", "staging_assets/Engine/GlobalVariables.luac"):
+              if os.path.isfile(p):
+                  bc_chunks.append(scan_lj_v1(p))
+          bc_text = "\n\n".join(bc_chunks) + "\n"
+          with open("work/gamesetup_bytecode.txt", "w", encoding="utf-8") as fp:
+              fp.write(bc_text)
+          with open("work/gamesetup_decompiled.lua", "a", encoding="utf-8") as fp:
+              fp.write("\n" + "\n".join("-- " + l for l in bc_text.splitlines()) + "\n")
+          '
 
           cp -f work/gamesetup_inspect.txt decompiled_out/gamesetup_inspect.txt
           cp -f work/gamesetup_bytecode.txt decompiled_out/gamesetup_bytecode.txt
@@ -152,7 +212,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: dump GameSetup.luac and GlobalVariables.luac bytecode and decompilation"
+            git commit -m "chore: extract ljd output and LuaJIT v1 bytecode tokens"
             BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
