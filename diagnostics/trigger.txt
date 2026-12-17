@@ -1,1 +1,1 @@
-Run compact screenshot validation after workflow correction. Trigger 2026-12-17 screenshot-check-3.
+Run Android emulator diagnostics against the current published MoveOrDie.apk. Do not rebuild the APK. Trigger 2026-12-17 activation.
