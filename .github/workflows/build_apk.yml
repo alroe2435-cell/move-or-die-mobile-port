@@ -1,6 +1,9 @@
 name: Decompile GameSetup.el
 
 on:
+  push:
+    paths-ignore:
+      - "decompiled_out/**"
   workflow_dispatch:
 
 permissions:
