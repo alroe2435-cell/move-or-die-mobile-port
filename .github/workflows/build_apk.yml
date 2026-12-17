@@ -9,7 +9,6 @@ on:
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/diagnose_android_runtime.yml"
-      - ".github/workflows/build_apk.yml"
       - "diagnostics/**"
 
 permissions:
@@ -541,7 +540,7 @@ jobs:
           # a table and crashes at module load. Restore only from a paired readable
           # sibling that independently passes LuaJIT 2.1 compilation.
           import re
-          suspicious_stub_call = re.compile(r"\\(\\s*\\{\\s*\\}\\s*\\)\\s*\\(\\s*\\)")
+          suspicious_stub_call = re.compile(r"\(\s*\{\s*\}\s*\)\s*\(\s*\)")
           for stub in sorted(root.rglob("*.lua")):
               if not stub.is_file():
                   continue
