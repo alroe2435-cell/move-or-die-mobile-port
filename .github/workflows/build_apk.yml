@@ -535,6 +535,43 @@ jobs:
                       rescued.append((slam_lua, slam_luac))
                       print("Recovered Engine/slam.lua from its verified readable .luac sibling.")
 
+          # Recover additional decompiler no-op stubs from their paired readable
+          # source only after the sibling passes the bundled LuaJIT syntax check.
+          # This specifically covers Engine/Events.lua, which was the next
+          # runtime startup failure reported by the Android emulator.
+          for stub in sorted((root / "Engine").glob("*.lua")):
+              if not stub.is_file():
+                  continue
+              current = stub.read_text(errors="replace")
+              meaningful = [line.strip() for line in current.splitlines()
+                             if line.strip() and line.strip() != ";"]
+              is_noop_stub = bool(meaningful) and all(
+                  line == "({})()" for line in meaningful
+              )
+              if not is_noop_stub:
+                  continue
+              sibling = stub.with_suffix(".luac")
+              if not sibling.is_file():
+                  print(f"NO_RECOVERY_SOURCE: {stub.relative_to(root)} has no .luac sibling")
+                  continue
+              sibling_bytes = sibling.read_bytes()
+              if sibling_bytes[:4] in headers:
+                  print(f"NO_RECOVERY_SOURCE: {sibling.relative_to(root)} is binary bytecode")
+                  continue
+              sibling_check = compile_check(sibling)
+              if sibling_check.returncode != 0:
+                  print(f"NO_RECOVERY_SOURCE: {sibling.relative_to(root)} failed LuaJIT validation")
+                  print(sibling_check.stdout[-500:])
+                  continue
+              stub.write_bytes(sibling_bytes)
+              recovered_check = compile_check(stub)
+              if recovered_check.returncode != 0:
+                  print(f"::error::Recovered {stub.relative_to(root)} failed validation")
+                  print(recovered_check.stdout)
+                  sys.exit(1)
+              rescued.append((stub, sibling))
+              print(f"Recovered {stub.relative_to(root)} from verified readable {sibling.name}.")
+
           # Never package a LuaJIT binary under a .lua name: that is the exact
           # startup failure previously seen at Engine/GlobalVariables.lua.
           unresolved = []
@@ -972,7 +1009,7 @@ jobs:
               cat "$ROOT/main.lua" 2>/dev/null || true
               echo
               echo "===== CONVERTED STARTUP MODULES ====="
-              for f in "$ROOT/Engine/GameSetup.lua" "$ROOT/Engine/Steam.lua" "$ROOT/Engine/DiscordRPC.lua" "$ROOT/Engine/GlobalVariables.lua" "$ROOT/Engine/slam.lua"; do
+              for f in "$ROOT/Engine/GameSetup.lua" "$ROOT/Engine/Steam.lua" "$ROOT/Engine/DiscordRPC.lua" "$ROOT/Engine/GlobalVariables.lua" "$ROOT/Engine/slam.lua" "$ROOT/Engine/Events.lua" "$ROOT/Engine/Events.luac"; do
                 if [ -f "$f" ]; then
                   echo "===== $f ====="
                   sed -n '1,260p' "$f"
