@@ -615,6 +615,101 @@ jobs:
           echo "Converted staged game files in place; original release archives remain untouched."
           cat "$REPORT"
 
+      - name: Test recovered SLAM audio wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p work
+          cat > work/test_slam.lua <<'LUA'
+          local nativeMethods = {}
+
+          function nativeMethods:play()
+              self.playing = true
+              self.stopped = false
+          end
+          function nativeMethods:stop()
+              self.playing = false
+              self.stopped = true
+          end
+          function nativeMethods:isStopped()
+              return self.stopped
+          end
+          function nativeMethods:isPlaying()
+              return self.playing
+          end
+          function nativeMethods:tell()
+              return 1
+          end
+          function nativeMethods:setLooping(value)
+              self.looping = value
+          end
+          function nativeMethods:setPitch(value)
+              self.pitch = value
+          end
+          function nativeMethods:setVolume(value)
+              self.volume = value
+          end
+          function nativeMethods:setLowPassFilter(value)
+              self.lowPassFilter = value
+          end
+          function nativeMethods:pause()
+              self.playing = false
+              self.paused = true
+          end
+          function nativeMethods:resume()
+              self.playing = true
+              self.paused = false
+          end
+
+          love = {
+              audio = {
+                  newSource = function(target, how)
+                      return setmetatable({
+                          target = target,
+                          how = how,
+                          playing = false,
+                          stopped = false
+                      }, { __index = nativeMethods })
+                  end,
+                  stop = function() end
+              },
+              sound = {
+                  newSoundData = function(path) return path end
+              }
+          }
+          _MIN_SOUND_REPEAT_DELAY = 0.03
+
+          dofile("work/game_root/Engine/slam.lua")
+
+          assert(type(love.audio.newSource) == "function", "SLAM did not install newSource")
+          assert(type(love.audio.play) == "function", "SLAM did not install play")
+          assert(type(love.audio.stop) == "function", "SLAM did not install stop")
+
+          local source = love.audio.newSource("smoke-test.ogg", "stream")
+          assert(source and source.instances, "SLAM did not create a managed source")
+          assert(not source:isStatic(), "stream source was incorrectly marked static")
+
+          local instance = love.audio.play(source)
+          assert(instance and instance.playing, "SLAM failed to play a source instance")
+          assert(source:getNumInstances() == 1, "SLAM did not track the playing instance")
+
+          source:setLowPassFilter(0.25)
+          assert(instance.lowPassFilter == 0.25, "SLAM did not forward low-pass filter")
+
+          source:pause()
+          assert(source._paused == true, "SLAM pause state was not set")
+          source:resume()
+          assert(source._paused == false, "SLAM resume state was not cleared")
+
+          love.audio.stop(source)
+          assert(source:getNumInstances() == 0, "SLAM did not clean up stopped instances")
+
+          print("SLAM audio wrapper smoke test passed: create, play, track, filter, pause, resume, stop.")
+          LUA
+
+          luajit work/test_slam.lua
+
       - name: Audit all game code for Android Lua compatibility
         shell: bash
         run: |
