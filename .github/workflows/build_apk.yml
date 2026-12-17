@@ -766,6 +766,53 @@ jobs:
           echo "Compatibility layer syntax check passed."
           echo "Original game modules were not bulk-edited."
 
+      - name: Apply Android startup safety fixes without changing game logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("work/game_root/main.lua")
+          s = p.read_text(encoding="utf-8")
+          old_steam = 'local steam = require("Engine/Steam")'
+          new_steam = '''local function loadDesktopIntegration(moduleName)
+          	local isAndroid = love.system and love.system.getOS and love.system.getOS() == "Android"
+          	if isAndroid then
+          		print("[AndroidCompatibility] Skipping desktop-only integration: " .. moduleName)
+          		return setmetatable({}, { __index = function(_, key)
+          			if key == "presence" then return nil end
+          			if key == "getTime" then return function() return os.time() end end
+          			return function() end
+          		end })
+          	end
+          	return require(moduleName)
+          end
+
+          local steam = loadDesktopIntegration("Engine/Steam")'''
+          old_discord = 'local DiscordRPC = require("Engine/DiscordRPC")'
+          new_discord = 'local DiscordRPC = loadDesktopIntegration("Engine/DiscordRPC")'
+          if s.count(old_steam) != 1 or s.count(old_discord) != 1:
+              raise SystemExit("Expected Steam/Discord imports not found exactly once.")
+          s = s.replace(old_steam, new_steam, 1).replace(old_discord, new_discord, 1)
+          old_load = 'function love.load(args)\n\n\t_Dir = args[1] .. "/"'
+          new_load = '''function love.load(args)
+          	args = args or {}
+          	-- Android may not provide the desktop launch-path argument.
+          	_Dir = (args[1] and args[1] ~= "") and (args[1] .. "/")
+          		or (love.filesystem.getSaveDirectory() .. "/")'''
+          if s.count(old_load) != 1:
+              raise SystemExit("Could not safely locate love.load path initialization.")
+          s = s.replace(old_load, new_load, 1)
+          p.write_text(s, encoding="utf-8")
+          print("Applied Android-safe launch path and desktop-integration guards.")
+          PY
+
+          luajit -b "$ROOT/main.lua" /dev/null
+          echo "Patched original main.lua passes LuaJIT syntax validation."
+          grep -n -E 'loadDesktopIntegration|_Dir =|function love.load' "$ROOT/main.lua"
+
       - name: Capture recovered GlobalVariables source
         if: always()
         shell: bash
@@ -839,7 +886,16 @@ jobs:
 
               echo
               echo "===== MAIN LUA ====="
-              sed -n '1,100p' "$ROOT/main.lua" 2>/dev/null || true
+              echo "===== COMPLETE MAIN LUA ====="
+              cat "$ROOT/main.lua" 2>/dev/null || true
+              echo
+              echo "===== CONVERTED STARTUP MODULES ====="
+              for f in "$ROOT/Engine/GameSetup.lua" "$ROOT/Engine/Steam.lua" "$ROOT/Engine/DiscordRPC.lua" "$ROOT/Engine/GlobalVariables.lua" "$ROOT/Engine/slam.lua"; do
+                if [ -f "$f" ]; then
+                  echo "===== $f ====="
+                  sed -n '1,260p' "$f"
+                fi
+              done
 
               echo
               echo "===== GAME FILES ====="
@@ -864,6 +920,14 @@ jobs:
             work/lua_android_compatibility_audit.txt
             work/luajit20_conversion_report.txt
             work/globalvariables_runtime_source.txt
+            work/game_root/main.lua
+            work/game_root/conf.lua
+            work/game_root/AndroidCompatibility.lua
+            work/game_root/Engine/GameSetup.lua
+            work/game_root/Engine/Steam.lua
+            work/game_root/Engine/DiscordRPC.lua
+            work/game_root/Engine/GlobalVariables.lua
+            work/game_root/Engine/slam.lua
             work/decompiler_rejections/
           if-no-files-found: warn
           retention-days: 14
