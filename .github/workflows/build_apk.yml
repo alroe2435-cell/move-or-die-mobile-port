@@ -669,6 +669,20 @@ jobs:
               end
           end
 
+          -- LÖVE 0.9 used the "fsaa" window flag; LÖVE 11 uses "msaa".
+          if love.window and type(love.window.setMode) == "function" then
+              local originalSetMode = love.window.setMode
+              love.window.setMode = function(width, height, flags)
+                  if type(flags) == "table" then
+                      if flags.msaa == nil and flags.fsaa ~= nil then
+                          flags.msaa = flags.fsaa
+                      end
+                      flags.fsaa = nil
+                  end
+                  return originalSetMode(width, height, flags)
+              end
+          end
+
           -- Window functions moved from love.graphics to love.window.
           if love.window and love.graphics then
               local graphics, window = love.graphics, love.window
@@ -796,8 +810,37 @@ jobs:
           PY
 
           luajit -b "$ROOT/AndroidCompatibility.lua" /dev/null
+
+          # Execute a small mocked-runtime test so removed 0.9.1 APIs cannot silently regress.
+          cat > work/test_android_compat.lua <<'LUA'
+          local modeFlags
+          love = {
+              system = { getOS = function() return "Android" end },
+              filesystem = { getSaveDirectory = function() return "/save" end },
+              window = {
+                  setMode = function(_, _, flags) modeFlags = flags; return true end,
+                  setTitle = function() return true end
+              },
+              graphics = {
+                  getSupported = function() return {} end,
+                  getImageFormats = function() return { DXT1 = false, DXT3 = false, DXT5 = false } end,
+                  setColor = function() end,
+                  setBackgroundColor = function() end
+              }
+          }
+          dofile("work/game_root/AndroidCompatibility.lua")
+          assert(love._os == "Android", "legacy OS name was not restored")
+          assert(love.graphics.isSupported("canvas"), "canvas should be supported in LÖVE 11")
+          assert(love.graphics.isSupported("shader"), "shader should be supported in LÖVE 11")
+          assert(not love.graphics.isSupported("dxt"), "DXT should be false when no DXT format exists")
+          assert(love.window.setMode(960, 540, { fsaa = 4 }), "setMode wrapper failed")
+          assert(modeFlags.msaa == 4 and modeFlags.fsaa == nil, "legacy fsaa flag was not translated")
+          print("Android compatibility smoke test passed.")
+          LUA
+          luajit work/test_android_compat.lua
+
           grep -n -E 'AndroidCompatibility|Engine/GlobalVariables' "$ROOT/main.lua"
-          echo "Compatibility layer syntax check passed."
+          echo "Compatibility layer syntax and runtime smoke tests passed."
           echo "Original game modules were not bulk-edited."
 
       - name: Apply Android startup safety fixes without changing game logic
