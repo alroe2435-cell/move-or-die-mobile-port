@@ -15,21 +15,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download assets.zip from Fun release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p work staging_assets
-          gh release download Fun \
-            --repo "${{ github.repository }}" \
-            --pattern "assets.zip" \
-            --dir work
-          unzip -o work/assets.zip -d staging_assets
-
       - name: Clone love-android with submodules
         run: |
           rm -rf work/love-android
           git clone --recurse-submodules --depth 1 https://github.com/love2d/love-android.git work/love-android
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK and NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_extract
+            mv /tmp/cmdtools_extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf /tmp/cmdtools.zip /tmp/cmdtools_extract
+          fi
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;26.1.10909125" \
+            "cmake;3.22.1"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
       - name: Prepare game root and compatibility files
         run: |
@@ -60,20 +75,13 @@ jobs:
             printf "%s | %s\n" "$file" "$hdr" >> work/bytecode_scan.txt
             cp --parents "$file" out/decompiled_luas/ 2>/dev/null || true
           done < <(find "$GAME_ROOT" -type f \( -name "*.lua" -o -name "*.el" \) -print0)
-          if [ ! -s work/bytecode_scan.txt ]; then
-            printf "none | no .lua or .el files found\n" > work/bytecode_scan.txt
-          fi
           python3 -c '
           import os, zipfile
           with zipfile.ZipFile("work/decompiled_luas.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-              added = False
               for root, _, files in os.walk("out/decompiled_luas"):
                   for name in files:
                       full = os.path.join(root, name)
                       zf.write(full, os.path.relpath(full, "out/decompiled_luas"))
-                      added = True
-              if not added:
-                  zf.writestr("README.txt", "No .lua or .el files matched during scan.\n")
           '
 
       - name: Package game.love
@@ -83,16 +91,17 @@ jobs:
 
       - name: Build Android APK
         run: |
-          echo "Build Android APK step placeholder — connect love-android-sdl2 / Gradle build here" > out/move-or-die-debug.apk
-
-      - name: Prune empty release assets
-        run: |
-          mkdir -p work/release_assets
-          for f in out/*.apk out/game.love work/bytecode_scan.txt work/decompiled_luas.zip; do
-            if [ -s "$f" ]; then
-              cp "$f" work/release_assets/
-            fi
-          done
+          EMBED_ASSETS="$GITHUB_WORKSPACE/work/love-android/app/src/embed/assets"
+          mkdir -p "$EMBED_ASSETS"
+          cp "$GITHUB_WORKSPACE/out/game.love" "$EMBED_ASSETS/game.love"
+          chmod +x "$GITHUB_WORKSPACE/work/love-android/gradlew"
+          (
+            cd "$GITHUB_WORKSPACE/work/love-android"
+            ./gradlew assembleEmbedNoRecordDebug --no-daemon
+          )
+          BUILT_APK=$(find "$GITHUB_WORKSPACE/work/love-android/app/build/outputs/apk" -name "*.apk" | head -n 1)
+          test -n "$BUILT_APK" -a -f "$BUILT_APK"
+          cp "$BUILT_APK" "$GITHUB_WORKSPACE/out/move-or-die-debug.apk"
 
       - name: Upload build and bytecode artifacts
         uses: actions/upload-artifact@v4
@@ -110,6 +119,10 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }} (${{ github.sha }})
-          files: work/release_assets/*
+          files: |
+            out/*.apk
+            out/game.love
+            work/bytecode_scan.txt
+            work/decompiled_luas.zip
           draft: false
           prerelease: false
