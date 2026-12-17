@@ -70,146 +70,92 @@ jobs:
           unpack_nested("staging_assets")
           '
 
-      - name: Locate GameSetup and GlobalVariables inside extracted assets
+      - name: Install LuaJIT decompiler tool (ljd) if available
         run: |
-          {
-            echo "=== Archive file count ==="
-            find staging_assets -type f | wc -l
-            echo ""
-            echo "=== All matching GameSetup / GlobalVariables / .el files ==="
-            find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" -o -iname "*.el" \) | sort
-            echo ""
-            echo "=== Sample directory tree (top 120 entries) ==="
-            find staging_assets -maxdepth 4 | sort | head -n 120
-          } > work/gamesetup_inspect.txt
-
-          TARGET=$(find staging_assets -type f \( -iname "GameSetup.el" -o -iname "GameSetup.lua" -o -iname "*gamesetup*" \) | head -n 1)
-
-          if [ -n "$TARGET" ]; then
-            {
-              echo ""
-              echo "=== Target: $TARGET ==="
-              ls -la "$TARGET"
-              echo "=== First 64 bytes (hex) ==="
-              od -An -tx1 -N 64 "$TARGET"
-              echo "=== ASCII strings (first 60) ==="
-              strings "$TARGET" | head -n 60
-            } >> work/gamesetup_inspect.txt
-            luajit -bl "$TARGET" > work/gamesetup_bytecode.txt 2>&1 || echo "luajit -bl failed on $TARGET" > work/gamesetup_bytecode.txt
-          else
-            echo "" >> work/gamesetup_inspect.txt
-            echo "No GameSetup file found anywhere under staging_assets." >> work/gamesetup_inspect.txt
-            echo "No GameSetup target found." > work/gamesetup_bytecode.txt
+          if ! command -v ljd >/dev/null 2>&1; then
+            git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd || true
+            if [ -d /tmp/ljd/ljd ]; then
+              printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
+              chmod +x /usr/local/bin/ljd
+            fi
           fi
 
-      - name: Probe encodings and attempt LuaJIT decompilation
+      - name: Dump GameSetup.luac, GlobalVariables.luac, and inspect .el wrappers
         run: |
+          {
+            echo "=== Found GameSetup / GlobalVariables files ==="
+            find staging_assets -type f \( -iname "*gamesetup*" -o -iname "*globalvariables*" \) | sort
+            echo ""
+          } > work/gamesetup_inspect.txt
+
+          : > work/gamesetup_bytecode.txt
+          : > work/gamesetup_decompiled.lua
+
+          for f in \
+            "staging_assets/Engine/GameSetup.luac" \
+            "staging_assets/Engine/GlobalVariables.luac" \
+            "staging_assets/Engine/GameSetup.el" \
+            "staging_assets/Engine/GlobalVariables.el"
+          do
+            if [ -f "$f" ]; then
+              {
+                echo "=========================================="
+                echo "FILE: $f ($(wc -c < "$f") bytes)"
+                echo "HEAD HEX: $(od -An -tx1 -N 64 "$f" | tr -s ' ')"
+                echo "STRINGS (first 80):"
+                strings "$f" | head -n 80
+                echo ""
+              } >> work/gamesetup_inspect.txt
+
+              {
+                echo "=== luajit -bl: $f ==="
+                luajit -bl "$f" 2>&1 || true
+                echo ""
+              } >> work/gamesetup_bytecode.txt
+
+              if command -v ljd >/dev/null 2>&1 && head -c 3 "$f" | grep -q $'\x1bLJ'; then
+                {
+                  echo "-- =========================================="
+                  echo "-- ljd decompile: $f"
+                  echo "-- =========================================="
+                  ljd "$f" 2>&1 || true
+                  echo ""
+                } >> work/gamesetup_decompiled.lua
+              fi
+            fi
+          done
+
           python3 -c '
-          import os, shutil, struct, subprocess, tempfile, zlib
+          import os, struct, zlib
 
-          LJ_MAGIC = b"\x1bLJ"
-          LUAC_MAGIC = b"\x1bLua"
-
-          def run_tool(args):
-              try:
-                  res = subprocess.run(args, capture_output=True, text=True, timeout=15, check=False)
-                  return res.returncode, res.stdout, res.stderr
-              except Exception as exc:
-                  return 1, "", str(exc)
-
-          def inspect_lj_candidate(blob, label):
-              idx = blob.find(LJ_MAGIC)
-              if idx < 0 or idx > 64:
-                  return None
-              slice_blob = blob[idx:]
-              fd, bc_path = tempfile.mkstemp(prefix="gs_", suffix=".ljbc")
-              try:
-                  with os.fdopen(fd, "wb") as fp:
-                      fp.write(slice_blob)
-                  rc_bl, out_bl, _ = run_tool(["luajit", "-bl", bc_path])
-                  if rc_bl != 0 or not out_bl.strip():
-                      return None
-                  lines = [f"-- Candidate ({label}, offset {idx}, {len(slice_blob)} bytes) luajit -bl OK:"]
-                  lines.extend("-- " + l for l in out_bl.splitlines()[:120])
-                  ljd_path = shutil.which("ljd")
-                  if ljd_path:
-                      rc_ljd, out_ljd, err_ljd = run_tool([ljd_path, bc_path])
-                      if rc_ljd == 0 and out_ljd.strip():
-                          lines.append("-- ljd decompile output:")
-                          lines.append(out_ljd)
-                      else:
-                          lines.append(f"-- ljd failed ({rc_ljd}): {(err_ljd or out_ljd).strip()}")
-                  else:
-                      lines.append("-- ljd not installed on runner")
-                  return "\n".join(lines)
-              finally:
-                  try:
-                      os.remove(bc_path)
-                  except OSError:
-                      pass
-
-          def candidates(data):
-              yield "raw", data
-              if len(data) >= 3:
-                  k0, k1, k2 = data[0] ^ 0x1B, data[1] ^ 0x4C, data[2] ^ 0x4A
-                  if k0 == k1 == k2 and k0 != 0:
-                      yield f"xor1_0x{k0:02x}", bytes(b ^ k0 for b in data)
-                  if not (k0 == k1 == k2):
-                      key3 = bytes((k0, k1, k2))
-                      yield f"xor3_{key3.hex()}", bytes(data[i] ^ key3[i % 3] for i in range(len(data)))
-              if len(data) >= 4:
-                  key4 = bytes((data[0] ^ 0x1B, data[1] ^ 0x4C, data[2] ^ 0x4A, data[3] ^ 0x02))
-                  yield f"xor4_{key4.hex()}", bytes(data[i] ^ key4[i % 4] for i in range(len(data)))
-              for rot in range(1, 256):
-                  shifted = bytes(((b + rot) & 0xFF) for b in data)
-                  if LJ_MAGIC in shifted[:64] or LUAC_MAGIC in shifted[:64]:
-                      yield f"add_rot_{rot}", shifted
-              for off in (0, 4, 8, 12, 16, 20, 24):
+          targets = [
+              "staging_assets/Engine/GameSetup.el",
+              "staging_assets/Engine/GlobalVariables.el",
+              "staging_assets/Engine/GameSetup.luac",
+              "staging_assets/Engine/GlobalVariables.luac",
+          ]
+          notes = []
+          for p in targets:
+              if not os.path.isfile(p):
+                  continue
+              data = open(p, "rb").read()
+              notes.append(f"FILE: {p} len={len(data)} head={data[:32].hex()}")
+              if len(data) >= 16:
+                  u32s = struct.unpack_from("<4I", data, 0)
+                  notes.append(f"  u32_le[0..3]: {[hex(x) for x in u32s]}")
+              for off in (0, 4, 8, 12, 16, 20, 24, 32):
                   if off < len(data):
                       try:
                           dec = zlib.decompress(data[off:])
-                          yield f"zlib@{off}", dec
+                          notes.append(f"  zlib@{off} -> {len(dec)} bytes head={dec[:16].hex()}")
                       except Exception:
                           pass
-              if len(data) >= 8:
-                  declared_len = struct.unpack_from("<I", data, 4)[0]
-                  if 0 < declared_len <= len(data) - 8:
-                      yield "u32_le_slice", data[8 : 8 + declared_len]
-
-          findings = []
-          decompiled_chunks = []
-          for root, _, files in os.walk("staging_assets"):
-              for f in files:
-                  low = f.lower()
-                  if "gamesetup" in low or "globalvariables" in low or low.endswith(".el"):
-                      p = os.path.join(root, f)
-                      data = open(p, "rb").read()
-                      findings.append(f"FILE: {p} ({len(data)} bytes) HEAD: {data[:16].hex()}")
-                      if len(data) >= 3:
-                          findings.append(f"  XOR diff to \\x1bLJ: {data[0]^0x1b:02x} {data[1]^0x4c:02x} {data[2]^0x4a:02x}")
-                      for label, cand in candidates(data):
-                          if cand.lstrip().startswith((b"--", b"local ", b"function ", b"return ", b"Engine", b"GameSetup")):
-                              try:
-                                  txt = cand.decode("utf-8")
-                                  decompiled_chunks.append(f"-- [{p} via {label}]\n{txt}\n")
-                                  findings.append(f"  PLAIN LUA CANDIDATE via {label} ({len(txt)} chars)")
-                                  break
-                              except UnicodeDecodeError:
-                                  pass
-                          hit = inspect_lj_candidate(cand, label)
-                          if hit:
-                              decompiled_chunks.append(f"-- [{p} via {label}]\n{hit}\n")
-                              findings.append(f"  LJ CANDIDATE HIT via {label}")
-                              break
-
-          print("\n".join(findings))
-          with open("work/gamesetup_decompiled.lua", "w", encoding="utf-8") as out:
-              if decompiled_chunks:
-                  out.write("\n".join(decompiled_chunks))
-              else:
-                  out.write("-- No decompiled Lua payload recovered automatically.\n")
-                  out.write("\n".join("-- " + line for line in findings) + "\n")
-          ' >> work/gamesetup_inspect.txt
+          txt = "\n".join(notes) + "\n"
+          with open("work/gamesetup_inspect.txt", "a", encoding="utf-8") as fp:
+              fp.write("\n=== Binary Header & Zlib Probe ===\n" + txt)
+          with open("work/gamesetup_decompiled.lua", "a", encoding="utf-8") as fp:
+              fp.write("\n" + "\n".join("-- " + l for l in notes) + "\n")
+          '
 
           cp -f work/gamesetup_inspect.txt decompiled_out/gamesetup_inspect.txt
           cp -f work/gamesetup_bytecode.txt decompiled_out/gamesetup_bytecode.txt
@@ -233,16 +179,14 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: locate and inspect GameSetup inside assets.zip"
+            git commit -m "chore: dump GameSetup.luac and GlobalVariables.luac bytecode/decompile"
             BRANCH_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
 
       - name: Print inspection summary in job log
         run: |
-          echo "=== gamesetup_inspect.txt ==="
-          cat work/gamesetup_inspect.txt
-          echo "=== gamesetup_decompiled.lua (first 120 lines) ==="
-          head -n 120 work/gamesetup_decompiled.lua || true
-          echo "=== gamesetup_bytecode.txt (first 40 lines) ==="
-          head -n 40 work/gamesetup_bytecode.txt || true
+          echo "=== gamesetup_bytecode.txt (first 120 lines) ==="
+          head -n 120 work/gamesetup_bytecode.txt || true
+          echo "=== gamesetup_decompiled.lua (first 160 lines) ==="
+          head -n 160 work/gamesetup_decompiled.lua || true
