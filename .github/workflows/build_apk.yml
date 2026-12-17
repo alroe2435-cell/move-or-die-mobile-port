@@ -237,14 +237,34 @@ jobs:
             exit 1
           fi
 
-          echo "Searching original source/engine for GlobalVariables.lua..."
-          SOURCE_GLOBALS=$(find work/src_engine -type f -path '*/Engine/GlobalVariables.lua' -print -quit)
-          if [ -n "$SOURCE_GLOBALS" ] && grep -Iq . "$SOURCE_GLOBALS"; then
+          echo "Source/engine archive inventory:"
+          find work/src_engine -type f | sort > work/src_engine_inventory.txt
+          echo "Total files: $(wc -l < work/src_engine_inventory.txt)"
+          echo "First 250 paths:"
+          head -n 250 work/src_engine_inventory.txt
+          echo "GlobalVariables candidates (case-insensitive):"
+          find work/src_engine -type f -iname '*globalvariables*' -print | tee work/globalvariables_candidates.txt
+
+          echo "Searching source/engine and decrypted game files for readable GlobalVariables Lua..."
+          SOURCE_GLOBALS=""
+          while IFS= read -r candidate; do
+            if [ -f "$candidate" ] && grep -Iq . "$candidate"; then
+              SOURCE_GLOBALS="$candidate"
+              break
+            fi
+          done < <(find work/src_engine "$ROOT" -type f -iname 'GlobalVariables.lua' -print)
+
+          if [ -n "$SOURCE_GLOBALS" ]; then
             mkdir -p "$ROOT/Engine"
             cp "$SOURCE_GLOBALS" "$ROOT/Engine/GlobalVariables.lua"
-            echo "Using readable original source: $SOURCE_GLOBALS"
+            echo "Using readable GlobalVariables source: $SOURCE_GLOBALS"
+            echo "First 20 source lines:"
+            sed -n '1,20p' "$ROOT/Engine/GlobalVariables.lua"
           else
-            echo "No readable Engine/GlobalVariables.lua source found in src+engine; retaining extracted game file."
+            echo "No readable GlobalVariables.lua found. Candidate files:"
+            cat work/globalvariables_candidates.txt || true
+            find "$ROOT" -type f -iname '*globalvariables*' -print || true
+            echo "Retaining existing extracted file for diagnostic build only."
           fi
 
           cp work/downloads/main.lua "$ROOT/main.lua"
