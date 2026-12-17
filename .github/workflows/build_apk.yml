@@ -18,17 +18,24 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install LuaJIT and ljd
+      - name: Install LuaJIT and optional ljd
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends luajit git python3
+          if ! command -v luajit >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends luajit git python3
+          fi
           if ! command -v ljd >/dev/null 2>&1; then
             rm -rf /tmp/ljd
-            git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd
-            printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
-            chmod +x /usr/local/bin/ljd
+            if GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/NightmareCI/LuaJIT-Decompiler.git /tmp/ljd 2>/dev/null; then
+              if [ -d /tmp/ljd/ljd ]; then
+                printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/tmp/ljd")\nfrom ljd.main import main\nmain()\n' > /usr/local/bin/ljd
+                chmod +x /usr/local/bin/ljd
+              fi
+            else
+              echo "ljd clone skipped or failed; continuing with luajit -bl."
+            fi
           fi
-          luajit -v
+          luajit -v || true
 
       - name: Locate and extract assets.zip from release tag Fun or repo
         env:
