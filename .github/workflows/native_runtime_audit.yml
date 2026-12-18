@@ -1,0 +1,102 @@
+name: Audit Move or Die Native Runtime
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "diagnostics/trigger.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download original release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit/downloads audit/unpacked audit/reports
+          for asset in dlls.zip liblove.dll Decrypted_MoD_Code.zip src+engine MoveOrDie.apk; do
+            gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir audit/downloads
+          done
+          ls -lh audit/downloads
+
+      - name: Inspect DLLs, APK native libraries, and RenderingSystem container
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y binutils unzip
+          unzip -oq audit/downloads/dlls.zip -d audit/unpacked/dlls
+          unzip -oq audit/downloads/Decrypted_MoD_Code.zip -d audit/unpacked/game
+          mkdir -p audit/unpacked/apk
+          unzip -oq audit/downloads/MoveOrDie.apk 'lib/*/*.so' -d audit/unpacked/apk
+          mkdir -p audit/unpacked/src_engine
+          if unzip -tq audit/downloads/src+engine >/dev/null 2>&1; then
+            unzip -oq audit/downloads/src+engine -d audit/unpacked/src_engine
+          else
+            tar -xf audit/downloads/src+engine -C audit/unpacked/src_engine
+          fi
+          {
+            echo "=== RELEASE INPUT HASHES ==="
+            sha256sum audit/downloads/*
+            echo
+            echo "=== DLL ARCHIVE INVENTORY ==="
+            unzip -Z1 audit/downloads/dlls.zip
+            echo
+            echo "=== TARGET FILE METADATA ==="
+            find audit/unpacked/dlls audit/unpacked/apk/lib -type f -print0 | sort -z | while IFS= read -r -d '' f; do
+              file "$f"
+              sha256sum "$f"
+            done
+            echo
+            echo "=== RELEVANT STRINGS IN DLL / SO FILES ==="
+            find audit/unpacked/dlls audit/unpacked/apk/lib -type f \( -iname '*.dll' -o -iname '*.so' \) -print0 | while IFS= read -r -d '' f; do
+              echo "--- $f : strings ---"
+              strings -a "$f" | grep -iE 'love_mod|removeSkin|addFace|loadFaceMasks|removeLuaRenderable|addLuaRenderable|updateSpatialHash|setStdShader|love\.mod' || true
+              echo "--- $f : exported symbols ---"
+              nm -D --defined-only "$f" 2>&1 | grep -iE 'love_mod|removeSkin|addFace|loadFaceMasks|removeLuaRenderable|addLuaRenderable|updateSpatialHash|setStdShader|love.*mod' || true
+              echo "--- $f : PE exports / dynamic table ---"
+              objdump -p "$f" 2>&1 | grep -iE 'DLL Name|Export Table|love_mod|removeSkin|addFace|loadFaceMasks|removeLuaRenderable|addLuaRenderable|updateSpatialHash|setStdShader' || true
+            done
+            echo
+            echo "=== RENDERING SYSTEM .EL METADATA ==="
+            find audit/unpacked/src_engine -type f -path '*/Engine/RenderingSystem.el' -print -exec file {} \; -exec sha256sum {} \; -exec sh -c 'echo "--- strings ---"; strings -a "$1" | grep -iE "initBatching|love_mod|removeSkin|addFace|loadFaceMasks|removeLuaRenderable|addLuaRenderable|updateSpatialHash|setStdShader|RenderingSystem" | head -n 200 || true; echo "--- first 96 bytes ---"; od -An -tx1 -N96 "$1"; echo "--- LuaJIT disassembly attempt ---"; luajit -bl "$1" 2>&1 | head -n 100 || true' _ {} \;
+            echo
+            echo "=== SHADER SOURCE EXTRACTION ==="
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = list(Path("audit/unpacked/game").rglob("Shaders.lua"))
+          if not candidates:
+              print("Shaders.lua not found in Decrypted_MoD_Code.zip")
+              raise SystemExit(0)
+          p = candidates[0]
+          source = p.read_text(encoding="utf-8", errors="replace")
+          for name in ("Censored", "UpStream", "Tentacles"):
+              pattern = re.compile(r"(?m)^[ \t]*" + re.escape(name) + r"[ \t]*=[ \t]*function\b")
+              m = pattern.search(source)
+              if not m:
+                  print(f"[ShaderSourceDump] NOT_FOUND {name}")
+                  continue
+              next_m = re.search(r"(?m)^[ \t]*[A-Za-z0-9_]+[ \t]*=[ \t]*function\b", source[m.end():])
+              end = m.end() + next_m.start() if next_m else min(len(source), m.start() + 12000)
+              print(f"\n===== {name} ({p}) =====")
+              print(source[m.start():min(end, m.start() + 12000)])
+          PY
+          } | tee audit/reports/native_audit.txt
+
+      - name: Upload native audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Native-Audit
+          path: audit/reports/
+          if-no-files-found: warn
+          retention-days: 14
