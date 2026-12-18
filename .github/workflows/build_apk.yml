@@ -1048,28 +1048,37 @@ jobs:
 
           p = Path("work/game_root/Engine/GameSetup.lua")
           source = p.read_text(encoding="utf-8")
-          old = '''  local files = love.filesystem.getDirectoryItems("Src/States")
+          import re
+          from pathlib import Path
+
+          p = Path("work/game_root/Engine/GameSetup.lua")
+          source = p.read_text(encoding="utf-8")
+          pattern = re.compile(
+              r'(?m)^  local files = love\.filesystem\.getDirectoryItems\("Src/States"\)\n'
+              r'  for i = 1, #files do\n'
+              r'    local name = files\[i\]:gsub\("%\.lua", ""\)\n'
+              r'    local name_2 = name:gsub\("%\.el", ""\)\n'
+              r'    if name_2:find\("Backup"\) == nil then\n'
+              r'      local obj = require\("Src/States/" \.\. name_2\)\n'
+              r'      modes\[obj\.name\] = obj\n'
+              r'    end\n'
+              r'  end$'
+          )
+          new = """  local files = love.filesystem.getDirectoryItems("Src/States")
           for i = 1, #files do
-            local name = files[i]:gsub("%.lua", "")
-            local name_2 = name:gsub("%.el", "")
-            if name_2:find("Backup") == nil then
-              local obj = require("Src/States/" .. name_2)
-              modes[obj.name] = obj
-            end
-          end'''
-          new = '''  local files = love.filesystem.getDirectoryItems("Src/States")
-          for i = 1, #files do
-            -- Only load actual Lua source modules. Directory entries such as
-            -- AIMode.elc must never be transformed into a fake "AIModec" module.
+            -- Only load actual Lua source modules; ignore .el/.elc/.luac sidecars.
             local moduleName = files[i]:match("^(.*)%.lua$")
             if moduleName and moduleName:find("Backup") == nil then
               local obj = require("Src/States/" .. moduleName)
               modes[obj.name] = obj
             end
-          end'''
-          if source.count(old) != 1:
-              raise SystemExit("Expected original GameSetup state-loading loop was not found exactly once.")
-          source = source.replace(old, new, 1)
+          end"""
+          source, count = pattern.subn(lambda _: new, source, count=1)
+          if count != 1:
+              raise SystemExit(
+                  "Could not uniquely match the original GameSetup state loader; "
+                  "refusing to modify it."
+              )
           p.write_text(source, encoding="utf-8")
           print("GameSetup now loads only .lua state modules.")
           PY
