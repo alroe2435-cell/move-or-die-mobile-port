@@ -1294,6 +1294,7 @@ jobs:
             work/game_root/Engine/Auto.luac
             work/game_root/Engine/JoeClass.lua
             work/game_root/Engine/LevelLoader.lua
+            work/game_root/Engine/RenderingSystem.lua
             work/game_root/Engine/Shaders.lua
             work/game_root/Engine/Shaders.luac
             work/game_root/Engine/Shaders.el
