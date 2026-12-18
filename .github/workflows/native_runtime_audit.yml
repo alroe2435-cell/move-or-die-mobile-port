@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "diagnostics/trigger.txt"
+      - "diagnostics/native-audit-trigger.txt"
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p audit/downloads audit/unpacked audit/reports
-          for asset in dlls.zip liblove.dll Decrypted_MoD_Code.zip src+engine MoveOrDie.apk; do
+          for asset in assets.zip dlls.zip liblove.dll Decrypted_MoD_Code.zip src+engine MoveOrDie.apk; do
             gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir audit/downloads
           done
           ls -lh audit/downloads
@@ -36,6 +36,21 @@ jobs:
           unzip -oq audit/downloads/dlls.zip -d audit/unpacked/dlls
           cp audit/downloads/liblove.dll audit/unpacked/dlls/liblove.dll
           unzip -oq audit/downloads/Decrypted_MoD_Code.zip -d audit/unpacked/game
+          mkdir -p audit/unpacked/assets audit/reports/source
+          unzip -oq audit/downloads/assets.zip -d audit/unpacked/assets
+          RENDERING_SOURCE="$(find audit/unpacked/assets -type f -path "*/Engine/RenderingSystem.lua" -print -quit)"
+          RENDERING_BYTECODE="$(find audit/unpacked/assets -type f -path "*/Engine/RenderingSystem.luac" -print -quit)"
+          if [[ -n "$RENDERING_SOURCE" ]]; then
+            cp "$RENDERING_SOURCE" audit/reports/source/RenderingSystem.lua
+            sha256sum "$RENDERING_SOURCE" | tee audit/reports/source/RenderingSystem.sha256
+          else
+            echo "Engine/RenderingSystem.lua NOT FOUND in assets.zip" | tee audit/reports/source/EXTRACTION_STATUS.txt
+          fi
+          if [[ -n "$RENDERING_BYTECODE" ]]; then
+            cp "$RENDERING_BYTECODE" audit/reports/source/RenderingSystem.luac
+            file "$RENDERING_BYTECODE" | tee -a audit/reports/source/EXTRACTION_STATUS.txt
+            sha256sum "$RENDERING_BYTECODE" | tee -a audit/reports/source/EXTRACTION_STATUS.txt
+          fi
           mkdir -p audit/unpacked/apk
           unzip -oq audit/downloads/MoveOrDie.apk 'lib/*/*.so' -d audit/unpacked/apk
           mkdir -p audit/unpacked/src_engine
@@ -45,6 +60,13 @@ jobs:
             tar -xf audit/downloads/src+engine -C audit/unpacked/src_engine
           fi
           {
+            echo "=== RENDERING SYSTEM SOURCE CALL-SITE AUDIT ==="
+            if [[ -s audit/reports/source/RenderingSystem.lua ]]; then
+              grep -n -C 4 -E "love[.]mod|initBatching" audit/reports/source/RenderingSystem.lua || true
+            else
+              echo "RenderingSystem.lua unavailable; see EXTRACTION_STATUS.txt"
+            fi
+            echo
             echo "=== RELEASE INPUT HASHES ==="
             sha256sum audit/downloads/*
             echo
