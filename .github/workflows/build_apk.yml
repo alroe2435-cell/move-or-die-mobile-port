@@ -1309,6 +1309,26 @@ jobs:
           echo "GameSetup state-module patch passed LuaJIT syntax and regression tests."
           grep -n -A10 -B2 'Only load actual Lua source modules' "$ROOT/Engine/GameSetup.lua"
 
+      - name: Run exhaustive extracted game-tree audit
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d work/game_root ]; then
+            echo "::warning::Game tree was not extracted; full audit cannot run."
+            exit 0
+          fi
+          python3 scripts/full_game_audit.py "$GITHUB_WORKSPACE/work/game_root" "$GITHUB_WORKSPACE/work/full_game_audit"
+
+      - name: Upload full game-tree audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-or-die-full-game-audit
+          path: work/full_game_audit/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Capture recovered GlobalVariables source
         if: always()
         shell: bash
