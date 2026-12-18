@@ -184,7 +184,7 @@ jobs:
                   if not src.is_file():
                       continue
                   raw = src.read_bytes()
-                  if not raw.startswith(b"\\x1bLJ"):
+                  if not raw.startswith(b"\x1bLJ"):
                       report.append(f"NOT_LUAJIT_BYTECODE {name} header={raw[:4].hex()}")
                       continue
                   recovered = root / (base + ".recovered.lua")
