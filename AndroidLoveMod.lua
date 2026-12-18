@@ -1623,25 +1623,57 @@ function AndroidLoveMod.install(love)
   end
 
   function mod.renderOutlineCache(zoom, localZoom, cameraX, cameraY, cameraRotation)
-    if type(graphics.rectangle) ~= "function" then
-      return
-    end
     local camera = makeCameraTransform(zoom, localZoom, cameraX, cameraY, cameraRotation)
+    local outlineShader = standardShaders.Outline
     for i = 1, #objects do
       local object = objects[i]
       if object._drawOutline and not object._destroyed and object._visible then
-        local transform = worldTransform(object, object._isUI and nil or camera)
-        local cameraScale = object._isUI and 1 or camera.zoom
-        local width = object:getWidth() * cameraScale
-        local height = object:getHeight() * cameraScale
-        local r, g, b, a = colorValues(object._outlineColor, 255)
-        if type(graphics.setColor) == "function" then
-          graphics.setColor(r, g, b, a)
+        local parentTransform = object._isUI and nil or camera
+        local transform = worldTransform(object, parentTransform)
+        local image = object.image or object.sprite
+        if type(image) == "string" then image = imageFor(image) end
+        if image and type(graphics.draw) == "function" and outlineShader then
+          local imageWidth = type(image.getWidth) == "function" and image:getWidth() or imageDimensions(object)
+          local imageHeight = type(image.getHeight) == "function" and image:getHeight() or select(2, imageDimensions(object))
+          local thickness = math.max(1, number(object._outlineThickness, 1))
+          if type(outlineShader.send) == "function" then
+            pcall(outlineShader.send, outlineShader, "textureDimensions", {
+              number(imageWidth, 1) * 10 / thickness,
+              number(imageHeight, 1) * 10 / thickness,
+            })
+          end
+          local previousShader = type(graphics.getShader) == "function" and graphics.getShader() or nil
+          graphics.setShader(outlineShader)
+          local r, g, b, a = colorValues(object._outlineColor, 255)
+          if type(graphics.setColor) == "function" then graphics.setColor(r, g, b, a) end
+          local width, height = imageDimensions(object)
+          local offsetX = object._offsetX
+          local offsetY = object._offsetY
+          if offsetX == nil then offsetX = width / 2 end
+          if offsetY == nil then offsetY = height / 2 end
+          local scaleFactor = number(object._sheetScale, 1)
+          if object._quad then
+            graphics.draw(image, object._quad, transform.x, transform.y, transform.angle,
+              transform.sx * scaleFactor, transform.sy * scaleFactor,
+              offsetX + number(object._paddingX), offsetY + number(object._paddingY))
+          else
+            graphics.draw(image, transform.x, transform.y, transform.angle,
+              transform.sx * scaleFactor, transform.sy * scaleFactor,
+              offsetX + number(object._paddingX), offsetY + number(object._paddingY))
+          end
+          if type(graphics.setShader) == "function" then graphics.setShader(previousShader) end
+        elseif type(graphics.rectangle) == "function" then
+          local width = object:getWidth()
+          local height = object:getHeight()
+          local cameraScale = object._isUI and 1 or camera.zoom
+          local r, g, b, a = colorValues(object._outlineColor, 255)
+          if type(graphics.setColor) == "function" then graphics.setColor(r, g, b, a) end
+          if type(graphics.setLineWidth) == "function" then
+            graphics.setLineWidth(math.max(1, object._outlineThickness))
+          end
+          graphics.rectangle("line", transform.x - width * cameraScale / 2,
+            transform.y - height * cameraScale / 2, width * cameraScale, height * cameraScale)
         end
-        if type(graphics.setLineWidth) == "function" then
-          graphics.setLineWidth(math.max(1, object._outlineThickness))
-        end
-        graphics.rectangle("line", transform.x - width / 2, transform.y - height / 2, width, height)
       end
     end
     if type(graphics.setColor) == "function" then
