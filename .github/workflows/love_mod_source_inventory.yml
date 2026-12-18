@@ -148,6 +148,61 @@ jobs:
           print("\\n".join(lines))
           PY
 
+      - name: Recover game-side LuaJIT bytecode for contract inspection
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y luajit
+          VERSION="v0.6.0"
+          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+          mkdir -p work/tools work/decompiler
+          curl --fail --location --retry 3 "$URL" -o work/tools/lua-decompiler.tar.gz
+          echo "$EXPECTED_SHA256  work/tools/lua-decompiler.tar.gz" | sha256sum --check
+          tar -xzf work/tools/lua-decompiler.tar.gz -C work/decompiler
+          DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+          test -n "$DECODER"
+          chmod +x "$DECODER"
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          root = Path("work/game_sources")
+          decoder = next(Path("work/decompiler").rglob("lua-decompiler"))
+          targets = ["Engine_GameObject.lua", "Engine_SpriteBatch.lua", "Engine_RenderingSystem.lua", "Engine_JoeClass.lua"]
+          report = []
+          for name in targets:
+              src = root / name
+              if not src.is_file():
+                  report.append(f"MISSING {name}")
+                  continue
+              raw = src.read_bytes()
+              if not raw.startswith(b"\\x1bLJ"):
+                  report.append(f"NOT_LUAJIT_BYTECODE {name} header={raw[:4].hex()}")
+                  continue
+              recovered = root / (name[:-4] + ".recovered.lua")
+              temp = root / (name[:-4] + ".decompiled.tmp")
+              accepted = False
+              for mode in ("--decompile", "--deobfuscate"):
+                  temp.unlink(missing_ok=True)
+                  result = subprocess.run([str(decoder), str(src), str(temp), mode], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                  if result.returncode == 0 and temp.is_file() and temp.stat().st_size:
+                      check = subprocess.run(["luajit", "-b", str(temp), "/dev/null"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                      if check.returncode == 0:
+                          temp.replace(recovered)
+                          report.append(f"RECOVERED_AND_COMPILE_CHECKED {name} -> {recovered.name} ({recovered.stat().st_size} bytes)")
+                          accepted = True
+                          break
+                      report.append(f"REJECTED {name} {mode}: recovered output did not compile: {check.stdout[-1200:]}")
+                  else:
+                      report.append(f"FAILED {name} {mode}: exit={result.returncode}; {result.stdout[-1200:]}")
+              if not accepted:
+                  temp.unlink(missing_ok=True)
+                  report.append(f"NO_VALID_SOURCE_RECOVERED {name}")
+          (root / "recovery_report.txt").write_text("\\n".join(report) + "\\n")
+          print("\\n".join(report))
+          PY
+
       - name: Upload inventory report
         if: always()
         uses: actions/upload-artifact@v4
