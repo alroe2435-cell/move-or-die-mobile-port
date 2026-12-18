@@ -46,9 +46,16 @@ jobs:
       - name: Enable KVM when available
         shell: bash
         run: |
-          if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod 666 /dev/kvm || true
+          fi
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+            echo "KVM is unavailable; emulator action may use software CPU emulation."
+          else
+            echo "KVM is accessible to the runner."
           fi
 
       - name: Prepare compact diagnostic script
@@ -111,7 +118,7 @@ jobs:
           fi
 
           adb logcat -d -v brief 2>&1 | tail -c 2097152 > diagnostics/logcat.txt
-          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|UnsatisfiedLinkError|Engine/|Src/|main.lua|\\[LOVE\\].*(Error|error)|ShaderAudit|shader|GLSL|compile|Failed to create some shaders' diagnostics/app_logcat.txt | tail -n 500 > diagnostics/errors.txt || true
+          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|UnsatisfiedLinkError|Engine/|Src/|main.lua|\\[LOVE\\].*(Error|error)|ShaderAudit|shader|GLSL|compile|Failed to create some shaders|attempt to index local' diagnostics/app_logcat.txt | tail -n 500 > diagnostics/errors.txt || true
           grep -iE 'ShaderAudit|shader|GLSL|compile|Failed to create some shaders|hsv' diagnostics/app_logcat.txt > diagnostics/shader_audit.txt || true
           echo "Diagnostic script finished."
           exit 0
@@ -137,36 +144,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s diagnostics/result.txt || { echo "::error::Emulator test did not produce a result."; exit 1; }
-          grep -q '^INSTALL_EXIT_CODE=0
-          echo "APK installed, launched, remained alive, and produced a valid screenshot."
-
-      - name: Upload compact diagnostic evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: MoveOrDie-Android-Diagnostics
-          path: |
-            diagnostics/*.txt
-            diagnostics/*.png
-          if-no-files-found: warn
-          retention-days: 7
-          compression-level: 6
- diagnostics/result.txt || { echo "::error::APK failed to install in Android emulator."; exit 1; }
-          grep -q '^LAUNCH_EXIT_CODE=0
-          echo "APK installed, launched, remained alive, and produced a valid screenshot."
-
-      - name: Upload compact diagnostic evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: MoveOrDie-Android-Diagnostics
-          path: |
-            diagnostics/*.txt
-            diagnostics/*.png
-          if-no-files-found: warn
-          retention-days: 7
-          compression-level: 6
- diagnostics/result.txt || { echo "::error::Game launch command failed in Android emulator."; exit 1; }
+          grep -q '^INSTALL_EXIT_CODE=0$' diagnostics/result.txt || { echo "::error::APK failed to install in Android emulator."; exit 1; }
+          grep -q '^LAUNCH_EXIT_CODE=0$' diagnostics/result.txt || { echo "::error::Game launch command failed in Android emulator."; exit 1; }
           if grep -qiE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime.*(FATAL|Exception)|LuaError|stack traceback|UnsatisfiedLinkError|attempt to index local' diagnostics/errors.txt; then
             echo "::error::Android runtime crash detected. Relevant error evidence:"
             tail -n 100 diagnostics/errors.txt
