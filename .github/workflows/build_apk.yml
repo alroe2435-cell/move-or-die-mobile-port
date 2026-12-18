@@ -1188,6 +1188,15 @@ jobs:
           test -s "$ROOT/AndroidLoveMod.lua"
           echo "Android love.mod compatibility module integrated and contract tests passed."
 
+      - name: Apply bounded AI-proposed Lua runtime patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/apply_android_runtime_patches.py
+          python3 -m json.tool scripts/android_runtime_patches.json >/dev/null
+          python3 scripts/apply_android_runtime_patches.py "$GITHUB_WORKSPACE/work/game_root"
+          echo "AI runtime patch manifest validated and applied."
+
       - name: Run exhaustive extracted game-tree audit
         if: always()
         shell: bash
