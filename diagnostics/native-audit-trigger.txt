@@ -1,1 +1,2 @@
 Extract and audit the original Engine/RenderingSystem.lua from the Fun release assets.zip; preserve game source unchanged.
+Targeted love.mod portability audit rerun after RenderingSystem source recovery.
