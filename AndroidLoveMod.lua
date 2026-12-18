@@ -103,6 +103,7 @@ function AndroidLoveMod.install(love)
       _renderEnabled = true,
       _updates = {},
       _children = {},
+      _animations = {},
       _frames = {},
       _speedEntries = {},
       _frameIndex = 1,
@@ -247,7 +248,7 @@ function AndroidLoveMod.install(love)
   end
 
   local function objectMatchesPass(object, pass)
-    if object._destroyed or object._visible == false or object._renderEnabled == false then
+    if object._destroyed or object._visible == false or object._renderEnabled == false or object._initialized == false then
       return false
     end
     if pass == "game" then
@@ -563,6 +564,11 @@ function AndroidLoveMod.install(love)
         local pulse = 1 + math.sin(object._pulsateTime * 12) * object._pulsatePower
         object._scaleX = object._baseScaleX * pulse
         object._scaleY = object._baseScaleY * pulse
+      end
+      if object._animationUpdate then
+        for i = 1, #object._animations do
+          object._animations[i]:update(dt)
+        end
       end
       if object._animationUpdate or object._hasSpriteSheetUpdate then
         local count = #object._frames
@@ -1019,6 +1025,352 @@ function AndroidLoveMod.install(love)
     end
   end
 
+  local Animation = {}
+  Animation.__index = Animation
+
+  local function currentAnimationData(animation)
+    return animation._animations[animation._currentAnimation]
+  end
+
+  local function applyAnimationFrame(animation)
+    local data = currentAnimationData(animation)
+    if not data then
+      if animation._parentObject then animation._parentObject._initialized = true end
+      return
+    end
+    for partName, part in pairs(data.parts) do
+      local child = animation._children[partName]
+      local frame = part.frames[animation._frame]
+      if child and frame then
+        child:setX(frame.x + animation._globalOffsetX)
+        child:setY(frame.y + animation._globalOffsetY)
+        child:setScaleX(frame.scaleX)
+        child:setScaleY(frame.scaleY)
+        child:setAngle(frame.rotation)
+        child:setAlpha(frame.alpha)
+        child:setDepth(frame.depth)
+        if frame.colorMatrix ~= nil then
+          child:setColorTransform(frame.colorMatrix)
+        end
+        child:setInitialized(true)
+      end
+    end
+    if animation._parentObject then
+      animation._parentObject._initialized = true
+    end
+  end
+
+  local function playAnimationSounds(animation)
+    for i = 1, #animation._sounds do
+      local sound = animation._sounds[i]
+      if sound.animation == animation._currentAnimation and sound.frame == animation._frame then
+        if sound.object then
+          if type(sound.object.Play) == "function" then
+            sound.object:Play()
+          elseif type(sound.object.play) == "function" then
+            sound.object:play()
+          end
+        end
+      end
+    end
+  end
+
+  function Animation:startAnimationDesc(name, frameCount)
+    if not self._animations[name] then
+      self._animationOrder[#self._animationOrder + 1] = name
+    end
+    self._animations[name] = {
+      name = name,
+      frameCount = math.max(0, math.floor(number(frameCount, 0))),
+      parts = {},
+    }
+    if not self._currentAnimation then
+      self._currentAnimation = name
+      self._frame = 1
+    end
+  end
+
+  function Animation:startPartDesc(animationName, partName)
+    local animation = self._animations[animationName]
+    if not animation then
+      self:startAnimationDesc(animationName, 0)
+      animation = self._animations[animationName]
+    end
+    animation.parts[partName] = animation.parts[partName] or {frames = {}}
+  end
+
+  function Animation:addFrame(animationName, partName, x, y, scaleX, scaleY, rotation, alpha, depth, colorMatrix)
+    local animation = self._animations[animationName]
+    if not animation then
+      self:startAnimationDesc(animationName, 0)
+      animation = self._animations[animationName]
+    end
+    animation.parts[partName] = animation.parts[partName] or {frames = {}}
+    local frames = animation.parts[partName].frames
+    frames[#frames + 1] = {
+      x = number(x),
+      y = number(y),
+      scaleX = number(scaleX, 1),
+      scaleY = number(scaleY, 1),
+      rotation = number(rotation),
+      alpha = number(alpha, 1),
+      depth = number(depth, 1),
+      colorMatrix = colorMatrix,
+    }
+    if #frames > animation.frameCount then
+      animation.frameCount = #frames
+    end
+  end
+
+  function Animation:initializeChild(partName, child)
+    self._children[partName] = child
+    if child and self._parentObject and child._parent ~= self._parentObject then
+      child._parent = self._parentObject
+      local found = false
+      for i = 1, #self._parentObject._children do
+        if self._parentObject._children[i] == child then found = true end
+      end
+      if not found then
+        self._parentObject._children[#self._parentObject._children + 1] = child
+      end
+    end
+  end
+
+  function Animation:gotoAndPlay(name, nextAnimation)
+    if not self._animations[name] then return false end
+    self._currentAnimation = name
+    self._nextAnimation = nextAnimation
+    self._stopAfterNext = false
+    self._frame = 1
+    self._elapsed = 0
+    self._playing = true
+    self._paused = false
+    self._waiting = false
+    applyAnimationFrame(self)
+    playAnimationSounds(self)
+    return true
+  end
+
+  function Animation:gotoAndStop(name, stopAtAnimation)
+    if not self._animations[name] then return false end
+    self._currentAnimation = name
+    self._frame = 1
+    self._elapsed = 0
+    if stopAtAnimation and self._animations[stopAtAnimation] then
+      self._nextAnimation = stopAtAnimation
+      self._stopAfterNext = true
+      self._playing = true
+    else
+      self._nextAnimation = nil
+      self._stopAfterNext = false
+      self._playing = false
+    end
+    self._paused = false
+    self._waiting = false
+    applyAnimationFrame(self)
+    return true
+  end
+
+  function Animation:setFrame(value)
+    local data = currentAnimationData(self)
+    if not data then return end
+    self._frame = math.max(1, math.min(data.frameCount, math.floor(number(value, 1))))
+    self._elapsed = 0
+    applyAnimationFrame(self)
+  end
+
+  function Animation:getFrame()
+    return self._frame
+  end
+
+  function Animation:getFrameCount()
+    local data = currentAnimationData(self)
+    return data and data.frameCount or 0
+  end
+
+  function Animation:getTotalFrames()
+    local total = 0
+    for _, name in ipairs(self._animationOrder) do
+      local data = self._animations[name]
+      total = total + (data and data.frameCount or 0)
+    end
+    return total
+  end
+
+  function Animation:getCurrentFrame()
+    return self._currentAnimation
+  end
+
+  function Animation:getCurrentFrameName()
+    return self._currentAnimation
+  end
+
+  function Animation:getJustCreated()
+    return self._justCreated
+  end
+
+  function Animation:setJustCreated(value)
+    self._justCreated = not not value
+  end
+
+  function Animation:getRandomizePitch()
+    return self._randomizePitch
+  end
+
+  function Animation:setRandomizePitch(value)
+    self._randomizePitch = not not value
+  end
+
+  function Animation:setGlobalOffsetX(value)
+    self._globalOffsetX = number(value)
+    applyAnimationFrame(self)
+  end
+
+  function Animation:setGlobalOffsetY(value)
+    self._globalOffsetY = number(value)
+    applyAnimationFrame(self)
+  end
+
+  function Animation:setAnimationSpeed(value)
+    self._animationSpeed = math.max(0, number(value, 1))
+  end
+
+  function Animation:setPaused(value)
+    self._paused = not not value
+  end
+
+  function Animation:setStopFrame(value)
+    self._stopAtEnd = not not value
+  end
+
+  function Animation:toggleWait(value)
+    if value == nil then
+      self._waiting = not self._waiting
+    else
+      self._waiting = not not value
+    end
+  end
+
+  function Animation:attachSound(animationName, frame, soundObject)
+    self._sounds[#self._sounds + 1] = {
+      animation = animationName,
+      frame = math.floor(number(frame, 1)),
+      object = soundObject,
+    }
+  end
+
+  function Animation:removeSound(soundObject)
+    for i = #self._sounds, 1, -1 do
+      if self._sounds[i].object == soundObject then
+        table.remove(self._sounds, i)
+      end
+    end
+  end
+
+  function Animation:isAtEnd()
+    local data = currentAnimationData(self)
+    if not data then return true end
+    return self._frame >= data.frameCount and not self._playing
+  end
+
+  function Animation:update(dt)
+    if self._destroyed then return end
+    dt = math.max(0, number(dt))
+    if self._justCreated then self._justCreated = false end
+    if self._playing and not self._paused and not self._waiting then
+      self._elapsed = self._elapsed + dt * 60 * self._animationSpeed
+      while self._elapsed >= 1 do
+        self._elapsed = self._elapsed - 1
+        local data = currentAnimationData(self)
+        if not data or data.frameCount <= 0 then
+          self._playing = false
+          break
+        end
+        self._frame = self._frame + 1
+        if self._frame > data.frameCount then
+          if self._nextAnimation and self._animations[self._nextAnimation] then
+            self._currentAnimation = self._nextAnimation
+            self._nextAnimation = nil
+            self._frame = 1
+            if self._stopAfterNext then
+              self._playing = false
+              self._stopAfterNext = false
+            end
+          elseif self._stopAtEnd then
+            self._frame = data.frameCount
+            self._playing = false
+          else
+            self._frame = 1
+          end
+        end
+        applyAnimationFrame(self)
+        playAnimationSounds(self)
+        if not self._playing then break end
+      end
+    else
+      applyAnimationFrame(self)
+    end
+  end
+
+  function Animation:reinitialize()
+    self._currentAnimation = self._animationOrder[1]
+    self._frame = 1
+    self._elapsed = 0
+    self._playing = false
+    self._paused = false
+    self._waiting = false
+    self._nextAnimation = nil
+    self._stopAfterNext = false
+    self._stopAtEnd = false
+    applyAnimationFrame(self)
+  end
+
+  function Animation:destroy()
+    if self._destroyed then return end
+    self._destroyed = true
+    local parent = self._parentObject
+    if parent then
+      for i = #parent._animations, 1, -1 do
+        if parent._animations[i] == self then
+          table.remove(parent._animations, i)
+        end
+      end
+      parent._initialized = true
+    end
+    self._children = {}
+    self._sounds = {}
+  end
+
+  local function makeAnimation(parent, sheetName)
+    local animation = setmetatable({
+      _parentObject = parent,
+      _sheetName = sheetName,
+      _animations = {},
+      _animationOrder = {},
+      _children = {},
+      _sounds = {},
+      _currentAnimation = nil,
+      _nextAnimation = nil,
+      _frame = 1,
+      _elapsed = 0,
+      _animationSpeed = 1,
+      _playing = false,
+      _paused = false,
+      _waiting = false,
+      _stopAtEnd = false,
+      _stopAfterNext = false,
+      _justCreated = true,
+      _randomizePitch = false,
+      _globalOffsetX = 0,
+      _globalOffsetY = 0,
+      _destroyed = false,
+    }, Animation)
+    if parent and parent._animations then
+      parent._animations[#parent._animations + 1] = animation
+    end
+    return animation
+  end
+
   local mod = {
     __androidLoveMod = true,
     _implementation = "lua-compatibility",
@@ -1034,6 +1386,9 @@ function AndroidLoveMod.install(love)
 
   function mod.newUIObject(x, y, imageName, image)
     return makeObject(x, y, imageName, image, "ui")
+  end
+  function mod.newAnimation(parentObject, sheetName)
+    return makeAnimation(parentObject, sheetName)
   end
 
   function mod.resetRendering()
