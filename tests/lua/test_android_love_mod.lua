@@ -183,6 +183,16 @@ animationParent:setInitialized(false)
 animationParent:setAnimationUpdate(true)
 local animatedChild = animationParent:newChild(0, 0, "body", image)
 local animation = mod.newAnimation(animationParent, "JoeBlueSheet")
+for _, name in ipairs({
+  "startAnimationDesc", "startPartDesc", "addFrame", "initializeChild", "update",
+  "reinitialize", "gotoAndPlay", "gotoAndStop", "setPaused", "setStopFrame", "toggleWait",
+  "attachSound", "removeSound", "getFrame", "setFrame", "getFrameCount", "getCurrentFrame",
+  "getCurrentFrameName", "getJustCreated", "setJustCreated", "getRandomizePitch",
+  "setRandomizePitch", "setGlobalOffsetX", "setGlobalOffsetY", "setAnimationSpeed",
+  "getTotalFrames", "isAtEnd", "destroy",
+}) do
+  assert(type(animation[name]) == "function", "missing SolidAnimation c0 method " .. name)
+end
 animation:startAnimationDesc("Run", 2)
 animation:startPartDesc("Run", "Body")
 animation:addFrame("Run", "Body", "10", "20", "2", "3", "0.5", "0.75", "4", nil)
