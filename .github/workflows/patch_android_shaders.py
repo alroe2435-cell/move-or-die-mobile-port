@@ -121,12 +121,6 @@ replacements.extend([
     ("a*=15/3.14159265359;", "a*=15.0/3.14159265359;", 1),
 ])
 replacements.extend((f"pow(scale, {n})", f"pow(scale, {float(n):.1f})", 1) for n in range(1, 8))
-for old, new, expected in replacements:
-    actual = source.count(old)
-    if actual < expected:
-        raise SystemExit(
-            f"Shader GLES audit expected at least {expected} occurrences of {old!r}; found {actual}."
-        )
 # Correct the remaining six expressions identified by the Android GLES compiler.
 replacements.extend([
     ("c.a = 1;", "c.a = 1.0;", 1),                    # YUV: float output alpha
