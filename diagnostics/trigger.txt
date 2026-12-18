@@ -1,1 +1,3 @@
 Run immediate Android emulator runtime check, then continue scheduled six-hour health checks. Activation 2026-12-17.
+
+Trigger read-only native audit for DLL, APK shared libraries, and RenderingSystem.el.
