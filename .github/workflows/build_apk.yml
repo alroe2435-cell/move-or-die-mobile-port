@@ -1157,6 +1157,19 @@ jobs:
           if new_comparison not in source:
               raise SystemExit("Chromatic GLES float comparison regression check failed.")
 
+          # The same shader also assigns integer literal 1 to floating-point f
+          # when the uniform effect mode is enabled. GLES rejects that implicit
+          # int-to-float assignment, so preserve the value as 1.0.
+          old_assignment = "if(param.x == 1.0) f = 1;"
+          new_assignment = "if(param.x == 1.0) f = 1.0;"
+          if source.count(old_assignment) != 1:
+              raise SystemExit(
+                  "Expected exactly one Chromatic float/int assignment; refusing an unsafe shader edit."
+              )
+          source = source.replace(old_assignment, new_assignment, 1)
+          if new_assignment not in source:
+              raise SystemExit("Chromatic GLES float assignment regression check failed.")
+
           p.write_text(source, encoding="utf-8")
           print("Converted extern uniform initializers and corrected Chromatic GLSL ES scalar types.")
           PY
