@@ -1,6 +1,11 @@
 name: AI repair assistant for failed Android builds
 
 on:
+  push:
+    branches:
+      - fix/love-mod-compatibility
+    paths:
+      - ".github/workflows/ai_repair_agent.yml"
   pull_request:
     branches:
       - main
@@ -52,6 +57,7 @@ jobs:
   analyze-and-propose:
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'failure' &&
        (github.event.workflow_run.name == 'Diagnose Move or Die Android Runtime' ||
@@ -84,7 +90,10 @@ jobs:
           elif [[ -n "$INPUT_RUN_ID" ]]; then
             RUN_ID="$INPUT_RUN_ID"
           else
-            RUN_ID="$(gh run list --workflow build_apk.yml --status failure --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            RUN_ID="$(gh run list --workflow diagnose_android_runtime.yml --branch "$GITHUB_REF_NAME" --status failure --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            if [[ -z "$RUN_ID" ]]; then
+              RUN_ID="$(gh run list --workflow build_apk.yml --branch "$GITHUB_REF_NAME" --status failure --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            fi
           fi
           if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "::error::No valid failed build run ID was found."
