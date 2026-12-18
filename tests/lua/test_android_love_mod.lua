@@ -38,6 +38,38 @@ local image = {
   getHeight = function() return 32 end,
 }
 local world = mod.newGameObject(10, 20, "hero", image)
+for _, name in ipairs({
+  "setDebugDrawFunc", "setBox2dBody", "setPadding", "setX", "getX", "setY", "getY",
+  "setPX", "getPX", "setPY", "getPY", "setAlpha", "getAlpha", "setLayer", "getLayer",
+  "setDepth", "getDepth", "setAngle", "getAngle", "setName", "getName", "setVisible",
+  "getVisible", "setOffsetX", "getOffsetX", "setOffsetY", "getOffsetY", "setRawScaleX",
+  "getScaleX", "setRawScaleY", "getScaleY", "setScaleX", "setScaleY", "setScaleXY",
+  "setOScaleX", "getOScaleX", "setOScaleY", "getOScaleY", "setSprite", "getSprite",
+  "setSpriteSource", "getSpriteSource", "setFixedRotation", "hasFixedRotation",
+  "setAlwaysRender", "setIsUI", "isUI", "setRenderAbove", "getRenderAbove", "setQuad",
+  "updateQuad", "getQuad", "setSheetScale", "getSheetScale", "setLooping", "setTint",
+  "getTint", "setRenderColor", "getRenderColor", "setColorTransform", "getColorTransform",
+  "setFinalX", "getFinalX", "setFinalY", "getFinalY", "setFinalAngle", "getFinalAngle",
+  "setInitialized", "getInitialized", "setIsFlipped", "getIsFlipped", "setIsSheet",
+  "getIsSheet", "setHardMatrix", "setHardCodeColor", "setPostColorMatrix", "getType",
+  "setType", "getWhiten", "setWhiten", "getWhiteAlpha", "setWhiteAlpha", "getFlashing",
+  "getFlashWhite", "setFirstDeathTile", "getFirstDeathTile", "getIsFirstDeathTile",
+  "getFrame", "setFrame", "getFrameCount", "overwriteColor", "getB2XOffset", "setB2XOffset",
+  "getB2YOffset", "setB2YOffset", "setGravityFlipped", "getDrawOutline", "setDrawOutline",
+  "setOutlineParameters", "setOutlineColor", "getOutlineColor", "setDefaultSpeed",
+  "clearSpeedTable", "setSpeedEntry", "addFrame", "clearFrameArray", "setPlaying",
+  "setHasSpriteSheetUpdate", "setAnimationUpdate", "enableUpdate", "getUpdateEnabled",
+  "enableRender", "getRenderEnabled", "addUpdate", "removeUpdate", "refreshHash",
+  "sortChildrenDepth", "newChild", "childrenUpdate", "queueForDestroy", "swapChildren",
+  "getWidth", "getHeight", "GetWidth", "GetHeight", "setPupils", "setPupilTargetScale",
+  "setPupilSpeed", "setPupilFollow", "resetPupilDefaults", "rollEyes", "hidePupils",
+  "updatePupils", "setEnablePreDraw", "setPreDrawFunc", "setEnablePostDraw",
+  "setPostDrawFunc", "setEnableMask", "setMaskFunc", "requestOutlineCache", "setWhite",
+  "changeSprite", "flash", "alphaFlash", "pulsate", "tryBatchRender", "batchRender",
+  "render", "update",
+}) do
+  assert(type(world[name]) == "function", "missing GameObject c0 method " .. name)
+end
 assert(world:getX() == 10 and world:getY() == 20, "world object initial position")
 assert(world:getWidth() == 64 and world:getHeight() == 32, "world object image dimensions")
 assert(world:GetWidth() == 64 and world:GetHeight() == 32, "legacy width aliases")
