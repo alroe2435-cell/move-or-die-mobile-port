@@ -184,6 +184,19 @@ function AndroidLoveMod.install(love)
       _pupilFaceObject = nil,
       _rollingEyes = false,
       _childrenDepthDirty = false,
+      _enablePreDraw = false,
+      _preDrawFunc = nil,
+      _enablePostDraw = false,
+      _postDrawFunc = nil,
+      _enableMask = false,
+      _maskFunc = nil,
+      _outlineRequested = false,
+      _flashEffect = nil,
+      _alphaFlashEffect = nil,
+      _pulsatePower = 0,
+      _pulsateTime = 0,
+      _baseScaleX = 1,
+      _baseScaleY = 1,
     }, Object)
     registerObject(object, parent == nil)
     if parent then
@@ -376,40 +389,61 @@ function AndroidLoveMod.install(love)
     end
   end
 
-  local function drawObject(object, parentTransform)
+  local function drawObject(object, parentTransform, pass)
     if object._destroyed or object._visible == false or object._renderEnabled == false then
       return
     end
     local transform = worldTransform(object, parentTransform)
-    local image = object.image or object.sprite
-    if type(image) == "string" then
-      image = imageFor(image)
-    end
-    if image and type(graphics.draw) == "function" then
-      local width, height = imageDimensions(object)
-      local scaleFactor = number(object._sheetScale, 1)
-      local scaleX = transform.sx * scaleFactor
-      local scaleY = transform.sy * scaleFactor
-      local offsetX = object._offsetX
-      local offsetY = object._offsetY
-      if offsetX == nil then offsetX = width / 2 end
-      if offsetY == nil then offsetY = height / 2 end
-      offsetX = offsetX + number(object._paddingX)
-      offsetY = offsetY + number(object._paddingY)
-      setDrawColor(object)
-      if object._quad then
-        graphics.draw(image, object._quad, transform.x, transform.y, transform.angle,
-          scaleX, scaleY, offsetX, offsetY)
+    local shouldDraw = pass == nil or objectMatchesPass(object, pass)
+    if shouldDraw then
+      if object._enablePreDraw and type(object._preDrawFunc) == "function" then
+        object._preDrawFunc()
+      end
+      local function drawImage()
+        local image = object.image or object.sprite
+        if type(image) == "string" then
+          image = imageFor(image)
+        end
+        if image and type(graphics.draw) == "function" then
+          local width, height = imageDimensions(object)
+          local scaleFactor = number(object._sheetScale, 1)
+          local scaleX = transform.sx * scaleFactor
+          local scaleY = transform.sy * scaleFactor
+          local offsetX = object._offsetX
+          local offsetY = object._offsetY
+          if offsetX == nil then offsetX = width / 2 end
+          if offsetY == nil then offsetY = height / 2 end
+          offsetX = offsetX + number(object._paddingX)
+          offsetY = offsetY + number(object._paddingY)
+          setDrawColor(object)
+          if object._quad then
+            graphics.draw(image, object._quad, transform.x, transform.y, transform.angle,
+              scaleX, scaleY, offsetX, offsetY)
+          else
+            graphics.draw(image, transform.x, transform.y, transform.angle,
+              scaleX, scaleY, offsetX, offsetY)
+          end
+          if type(graphics.setColor) == "function" then
+            graphics.setColor(255, 255, 255, 255)
+          end
+        end
+      end
+      if object._enableMask and type(object._maskFunc) == "function" then
+        if type(graphics.stencil) == "function" and type(graphics.setStencilTest) == "function" then
+          graphics.stencil(function() object._maskFunc() end, "replace", 1)
+          graphics.setStencilTest("greater", 0)
+          drawImage()
+          graphics.setStencilTest()
+        else
+          object._maskFunc()
+          drawImage()
+        end
       else
-        graphics.draw(image, transform.x, transform.y, transform.angle,
-          scaleX, scaleY, offsetX, offsetY)
+        drawImage()
       end
-      if type(graphics.setColor) == "function" then
-        graphics.setColor(255, 255, 255, 255)
+      if object._enablePostDraw and type(object._postDrawFunc) == "function" then
+        object._postDrawFunc()
       end
-    end
-    if object._pupilImage then
-      drawPupils(object)
     end
     local children = {}
     for i = 1, #object._children do
@@ -417,75 +451,15 @@ function AndroidLoveMod.install(love)
     end
     table.sort(children, sortByLayerDepth)
     for i = 1, #children do
-      drawObject(children[i], transform)
+      drawObject(children[i], transform, pass)
+    end
+    if shouldDraw and object._pupilImage then
+      drawPupils(object)
     end
   end
 
   local function drawTreeForPass(object, pass, parentTransform)
-    if objectMatchesPass(object, pass) then
-      drawObject(object, parentTransform)
-      return
-    end
-    local transform = worldTransform(object, parentTransform)
-    local children = {}
-    for i = 1, #object._children do
-      children[i] = object._children[i]
-    end
-    table.sort(children, sortByLayerDepth)
-    for i = 1, #children do
-      drawTreeForPass(children[i], pass, transform)
-    end
-  end
-
-  local function renderableMatches(object, pass)
-    if object.visible == false then
-      return false
-    end
-    if pass == "game" then
-      return object.isUI ~= true and object.renderAbove ~= true
-    elseif pass == "ui" then
-      return object.isUI == true and object.renderAbove ~= true
-    elseif pass == "above" then
-      return object.renderAbove == true
-    end
-    return false
-  end
-
-  local function renderPass(pass)
-    local items = {}
-    for i = 1, #objects do
-      local object = objects[i]
-      if not object._parent then
-        items[#items + 1] = {kind = "object", value = object}
-      end
-    end
-    local function appendRenderables(list, kind)
-      for i = 1, #list do
-        local object = list[i]
-        if renderableMatches(object, pass) then
-          items[#items + 1] = {kind = kind, value = object}
-        end
-      end
-    end
-    appendRenderables(luaRenderables, "lua")
-    appendRenderables(batchRenderables, "batch")
-    table.sort(items, function(a, b)
-      return sortByLayerDepth(a.value, b.value)
-    end)
-    for i = 1, #items do
-      local item = items[i]
-      if item.kind == "object" then
-        drawTreeForPass(item.value, pass, nil)
-      elseif item.kind == "batch" then
-        if type(item.value.render) == "function" then
-          item.value:render(true)
-        end
-      elseif item.kind == "lua" then
-        if type(item.value.render) == "function" then
-          item.value:render()
-        end
-      end
-    end
+    drawObject(object, parentTransform, pass)
   end
 
   local function updateObject(object, dt, pauseNonUI)
@@ -506,6 +480,38 @@ function AndroidLoveMod.install(love)
         if entry.active and type(entry.callback) == "function" then
           entry.callback(entry.owner, dt)
         end
+      end
+      if object._flashEffect then
+        local effect = object._flashEffect
+        effect.elapsed = effect.elapsed + dt
+        if effect.elapsed >= effect.duration then
+          object._flashEffect = nil
+          object._flashing = false
+        else
+          local interval = math.max(0.01, effect.interval)
+          object._flashing = math.floor(effect.elapsed / interval) % 2 == 0
+        end
+      end
+      if object._alphaFlashEffect then
+        local effect = object._alphaFlashEffect
+        effect.elapsed = effect.elapsed + dt
+        if effect.elapsed >= effect.duration then
+          object._alpha = effect.maxAlpha
+          object._alphaFlashEffect = nil
+        else
+          local interval = math.max(0.01, effect.interval)
+          if math.floor(effect.elapsed / interval) % 2 == 0 then
+            object._alpha = effect.minAlpha
+          else
+            object._alpha = effect.maxAlpha
+          end
+        end
+      end
+      if object._pulsatePower > 0 then
+        object._pulsateTime = object._pulsateTime + dt
+        local pulse = 1 + math.sin(object._pulsateTime * 12) * object._pulsatePower
+        object._scaleX = object._baseScaleX * pulse
+        object._scaleY = object._baseScaleY * pulse
       end
       if object._animationUpdate or object._hasSpriteSheetUpdate then
         local count = #object._frames
@@ -627,6 +633,79 @@ function AndroidLoveMod.install(love)
       end
     end
     spatialDirty = false
+  end
+
+  function Object:setEnablePreDraw(value) self._enablePreDraw = not not value end
+  function Object:setPreDrawFunc(callback) self._preDrawFunc = callback end
+  function Object:setEnablePostDraw(value) self._enablePostDraw = not not value end
+  function Object:setPostDrawFunc(callback) self._postDrawFunc = callback end
+  function Object:setEnableMask(value) self._enableMask = not not value end
+  function Object:setMaskFunc(callback) self._maskFunc = callback end
+  function Object:requestOutlineCache()
+    self._outlineRequested = true
+    self._drawOutline = true
+  end
+  function Object:setWhite(enabled, alpha)
+    if enabled then
+      self._whiten = 1
+      self._whiteAlpha = number(alpha, 1)
+    else
+      self._whiten = 0
+      self._whiteAlpha = 0
+    end
+  end
+  function Object:changeSprite(name, image)
+    self.spriteSource = name
+    self._imageName = name
+    self.sprite = image or imageFor(name)
+    self.image = self.sprite
+    self._quad = nil
+    self._offsetX = nil
+    self._offsetY = nil
+    spatialDirty = true
+  end
+  function Object:flash(duration, interval, count)
+    self._flashEffect = {
+      duration = math.max(0, number(duration)),
+      interval = math.max(0.01, number(interval, 0.1)),
+      count = count,
+      elapsed = 0,
+    }
+    self._flashing = true
+  end
+  function Object:alphaFlash(duration, interval, count, minAlpha, maxAlpha)
+    self._alphaFlashEffect = {
+      duration = math.max(0, number(duration)),
+      interval = math.max(0.01, number(interval, 0.1)),
+      count = count,
+      minAlpha = number(minAlpha, 0.2),
+      maxAlpha = number(maxAlpha, 1),
+      elapsed = 0,
+    }
+  end
+  function Object:pulsate(power)
+    self._baseScaleX = self._scaleX
+    self._baseScaleY = self._scaleY
+    self._pulsatePower = math.max(0, number(power))
+    self._pulsateTime = 0
+  end
+  function Object:tryBatchRender(batchFunc)
+    if type(batchFunc) ~= "function" or not self.image then
+      return false
+    end
+    batchFunc(self)
+    return true
+  end
+  function Object:batchRender(batchFunc)
+    if type(batchFunc) == "function" then
+      return batchFunc(self)
+    end
+  end
+  function Object:render()
+    drawObject(self, nil, nil)
+  end
+  function Object:update(dt)
+    updateObject(self, math.max(0, number(dt)), false)
   end
 
   function Object:setDebugDrawFunc(callback)
