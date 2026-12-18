@@ -1,9 +1,6 @@
 name: Diagnose Move or Die Android Runtime
 
 on:
-  # Periodic health checks keep the published APK under recurring test.
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
   push:
     branches:
