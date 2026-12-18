@@ -462,6 +462,57 @@ function AndroidLoveMod.install(love)
     drawObject(object, parentTransform, pass)
   end
 
+  local function renderableMatches(object, pass)
+    if object.visible == false then
+      return false
+    end
+    if pass == "game" then
+      return object.isUI ~= true and object.renderAbove ~= true
+    elseif pass == "ui" then
+      return object.isUI == true and object.renderAbove ~= true
+    elseif pass == "above" then
+      return object.renderAbove == true
+    end
+    return false
+  end
+
+  local function renderPass(pass)
+    local items = {}
+    for i = 1, #objects do
+      local object = objects[i]
+      if not object._parent then
+        items[#items + 1] = {kind = "object", value = object}
+      end
+    end
+    local function appendRenderables(list, kind)
+      for i = 1, #list do
+        local object = list[i]
+        if renderableMatches(object, pass) then
+          items[#items + 1] = {kind = kind, value = object}
+        end
+      end
+    end
+    appendRenderables(luaRenderables, "lua")
+    appendRenderables(batchRenderables, "batch")
+    table.sort(items, function(a, b)
+      return sortByLayerDepth(a.value, b.value)
+    end)
+    for i = 1, #items do
+      local item = items[i]
+      if item.kind == "object" then
+        drawTreeForPass(item.value, pass, nil)
+      elseif item.kind == "batch" then
+        if type(item.value.render) == "function" then
+          item.value:render(true)
+        end
+      elseif item.kind == "lua" then
+        if type(item.value.render) == "function" then
+          item.value:render()
+        end
+      end
+    end
+  end
+
   local function updateObject(object, dt, pauseNonUI)
     if object._destroyed then
       return
@@ -643,7 +694,6 @@ function AndroidLoveMod.install(love)
   function Object:setMaskFunc(callback) self._maskFunc = callback end
   function Object:requestOutlineCache()
     self._outlineRequested = true
-    self._drawOutline = true
   end
   function Object:setWhite(enabled, alpha)
     if enabled then
@@ -931,6 +981,8 @@ function AndroidLoveMod.install(love)
     end
     return height * math.abs(self._scaleY * self._oScaleY * number(self._sheetScale, 1))
   end
+  Object.GetWidth = Object.getWidth
+  Object.GetHeight = Object.getHeight
   function Object:setPupils(imageName, image, quad)
     self._pupilImage = imageFor(imageName, image)
     self._pupilQuad = quad
