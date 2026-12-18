@@ -54,15 +54,19 @@ assert(dynamic and ui, "all three object constructors must return objects")
 ui:setIsUI(true)
 
 local updateOrder = {}
-world:addUpdate(2, world, function(_, dt)
+local updateTwo = function(_, dt)
   assert(dt == 0.25, "update receives frame delta")
   updateOrder[#updateOrder + 1] = 2
-end)
-world:addUpdate(1, world, function()
+end
+local updateOne = function()
   updateOrder[#updateOrder + 1] = 1
-end)
+end
+world:addUpdate(2, world, updateTwo)
+world:addUpdate(1, world, updateOne)
 mod.updateRendering(0.25, 1, false, 1, 1, 0, 0, 0)
 assert(updateOrder[1] == 1 and updateOrder[2] == 2, "update callbacks run by ascending priority")
+world:removeUpdate(updateOne)
+world:removeUpdate(updateTwo)
 
 drawCalls = {}
 mod.renderGame(1, 1, 0, 0, 0)
