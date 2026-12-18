@@ -161,6 +161,7 @@ function AndroidLoveMod.install(love)
       _hardMatrix = nil,
       _hardCodeColor = nil,
       _postColorMatrix = nil,
+      _overwriteColor = nil,
       _whiten = 0,
       _whiteAlpha = 0,
       _flashing = false,
@@ -386,11 +387,18 @@ function AndroidLoveMod.install(love)
     local alpha = number(object._alpha, 1)
     if alpha > 1 then alpha = alpha / 255 end
     local overwrite = {0, 0, 0, 0}
-    if number(object._whiten) > 0 then
-      overwrite = {1, 1, 1, number(object._whiteAlpha, 1)}
-    elseif type(object._hardCodeColor) == "table" then
-      local r, g, b, a = colorValues(object._hardCodeColor, 0)
-      overwrite = {r / 255, g / 255, b / 255, a / 255}
+    local overwriteSource = object._overwriteColor
+    if overwriteSource == nil and number(object._whiten) > 0 then
+      overwriteSource = {1, 1, 1, number(object._whiteAlpha, 1)}
+    end
+    if type(overwriteSource) == "table" then
+      local r, g, b, a = colorValues(overwriteSource, 0)
+      local maxValue = math.max(math.abs(r), math.abs(g), math.abs(b), math.abs(a))
+      if maxValue > 1 then
+        overwrite = {r / 255, g / 255, b / 255, a / 255}
+      else
+        overwrite = {r, g, b, a}
+      end
     end
     if type(shader.send) == "function" then
       pcall(shader.send, shader, "array", matrix)
@@ -1054,7 +1062,7 @@ function AndroidLoveMod.install(love)
     if frame then self._quad = frame.quad end
   end
   function Object:getFrameCount() return #self._frames end
-  function Object:overwriteColor(value) self._renderColor = value end
+  function Object:overwriteColor(value) self._overwriteColor = value end
   function Object:getB2XOffset() return self._b2XOffset end
   function Object:setB2XOffset(value) self._b2XOffset = number(value) end
   function Object:getB2YOffset() return self._b2YOffset end
