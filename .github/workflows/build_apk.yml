@@ -814,6 +814,10 @@ jobs:
                           flags.msaa = flags.fsaa
                       end
                       flags.fsaa = nil
+                      -- LÖVE 0.9 used "normal"; LÖVE 11.5 accepts only "desktop" or "exclusive".
+                      if flags.fullscreentype == "normal" then
+                          flags.fullscreentype = "desktop"
+                      end
                   end
                   return originalSetMode(width, height, flags)
               end
@@ -969,8 +973,9 @@ jobs:
           assert(love.graphics.isSupported("canvas"), "canvas should be supported in LÖVE 11")
           assert(love.graphics.isSupported("shader"), "shader should be supported in LÖVE 11")
           assert(not love.graphics.isSupported("dxt"), "DXT should be false when no DXT format exists")
-          assert(love.window.setMode(960, 540, { fsaa = 4 }), "setMode wrapper failed")
+          assert(love.window.setMode(960, 540, { fsaa = 4, fullscreentype = "normal" }), "setMode wrapper failed")
           assert(modeFlags.msaa == 4 and modeFlags.fsaa == nil, "legacy fsaa flag was not translated")
+          assert(modeFlags.fullscreentype == "desktop", "legacy fullscreen type was not translated")
           print("Android compatibility smoke test passed.")
           LUA
           luajit work/test_android_compat.lua
