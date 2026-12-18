@@ -30,8 +30,6 @@ on:
     types:
       - completed
     branches:
-      - main
-      - fix/lua-bytecode-compatibility
       - fix/love-mod-compatibility
       - "ai-repair/**"
 
