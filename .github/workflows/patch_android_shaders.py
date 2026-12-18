@@ -157,7 +157,6 @@ old_analytics_log = '  analytics:log({"Sessions", "Game_Opened", love._os, 1}, f
 new_analytics_log = '''  if love._os ~= "Android" then
     analytics:log({"Sessions", "Game_Opened", love._os, 1}, finish)
   else
-    _INTERNET = false
     print("[AndroidCompatibility] Skipping optional analytics session upload on Android.")
   end'''
 if game_setup.count(old_analytics_log) != 1:
