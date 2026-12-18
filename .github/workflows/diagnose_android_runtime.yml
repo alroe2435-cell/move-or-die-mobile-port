@@ -186,20 +186,7 @@ jobs:
           test -s diagnostics/app_pid.txt || { echo "::error::Game process exited before the runtime check."; exit 1; }
           grep -q 'SCREENSHOT_VALID=YES' diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot was captured."; exit 1; }
           grep -q 'FOREGROUND_ACTIVITY=YES' diagnostics/foreground_check.txt || { echo "::error::Game activity is not in the foreground; inspect activity.txt and logcat."; exit 1; }
-          grep -q '^STABILITY_SAMPLES=6
-
-      - name: Upload compact diagnostic evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: MoveOrDie-Android-Diagnostics
-          path: |
-            diagnostics/*.txt
-            diagnostics/*.png
-          if-no-files-found: warn
-          retention-days: 7
-          compression-level: 6
- diagnostics/stability_check.txt || { echo "::error::The 120-second stability sampling did not complete."; exit 1; }
+          grep -q '^STABILITY_SAMPLES=6$' diagnostics/stability_check.txt || { echo "::error::The 120-second stability sampling did not complete."; exit 1; }
           if grep -q '=FAIL' diagnostics/stability_check.txt; then
             echo "::error::The game did not remain alive and foreground throughout the 120-second stability test."
             cat diagnostics/stability_check.txt
