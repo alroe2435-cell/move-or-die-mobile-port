@@ -127,7 +127,7 @@ for old, new, expected in replacements:
         raise SystemExit(
             f"Shader GLES audit expected at least {expected} occurrences of {old!r}; found {actual}."
         )
-    # Correct the remaining six expressions identified by the Android GLES compiler.
+# Correct the remaining six expressions identified by the Android GLES compiler.
 replacements.extend([
     ("c.a = 1;", "c.a = 1.0;", 1),                    # YUV: float output alpha
     ("bounds / 2", "bounds / 2.0", 1),                # Censored: vec2 / float
@@ -137,6 +137,13 @@ replacements.extend([
     ("*amp*2;", "*amp*2.0;", 2),                      # Tentacles: float distortion
 ])
 # Some upstream shader variants legitimately repeat the same expression.
+for old, new, expected in replacements:
+    actual = source.count(old)
+    if actual < expected:
+        raise SystemExit(
+            f"Shader GLES audit expected at least {expected} occurrences of {old!r}; found {actual}."
+        )
+    # Some upstream shader variants legitimately repeat the same expression.
     # Replace every occurrence after verifying the minimum expected coverage.
     source = source.replace(old, new)
 
