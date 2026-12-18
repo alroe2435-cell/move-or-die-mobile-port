@@ -127,9 +127,44 @@ for old, new, expected in replacements:
         raise SystemExit(
             f"Shader GLES audit expected at least {expected} occurrences of {old!r}; found {actual}."
         )
-    # Some upstream shader variants legitimately repeat the same expression.
+    # Correct the remaining six expressions identified by the Android GLES compiler.
+replacements.extend([
+    ("c.a = 1;", "c.a = 1.0;", 1),                    # YUV: float output alpha
+    ("bounds / 2", "bounds / 2.0", 1),                # Censored: vec2 / float
+    ("*a*2;", "*a*2.0;", 2),                          # Underwater: float arithmetic
+    ("stc.y = 1-stc.y;", "stc.y = 1.0-stc.y;", 1),   # UpStream: float coordinate
+    ("(1-tint.", "(1.0-tint.", 3),                    # PandorasTint: float blend
+    ("*amp*2;", "*amp*2.0;", 2),                      # Tentacles: float distortion
+])
+# Some upstream shader variants legitimately repeat the same expression.
     # Replace every occurrence after verifying the minimum expected coverage.
     source = source.replace(old, new)
+
+# Analytics uses LuaSocket, which is not shipped by the Android LÖVE runtime.
+# It is telemetry only; keep it disabled on Android instead of crashing startup.
+game_setup_path = root / "Engine" / "GameSetup.lua"
+game_setup = game_setup_path.read_text(encoding="utf-8")
+old_analytics_init = "  analytics:init()"
+new_analytics_init = """  if love._os == "Android" then
+    print("[AndroidCompatibility] Skipping optional desktop analytics: LuaSocket is unavailable.")
+  else
+    analytics:init()
+  end"""
+if game_setup.count(old_analytics_init) != 1:
+    raise SystemExit("Could not uniquely locate Analytics:init() in GameSetup.lua.")
+game_setup = game_setup.replace(old_analytics_init, new_analytics_init, 1)
+old_analytics_log = '  analytics:log({"Sessions", "Game_Opened", love._os, 1}, finish)'
+new_analytics_log = '''  if love._os ~= "Android" then
+    analytics:log({"Sessions", "Game_Opened", love._os, 1}, finish)
+  else
+    _INTERNET = false
+    print("[AndroidCompatibility] Skipping optional analytics session upload on Android.")
+  end'''
+if game_setup.count(old_analytics_log) != 1:
+    raise SystemExit("Could not uniquely locate Analytics session log in GameSetup.lua.")
+game_setup = game_setup.replace(old_analytics_log, new_analytics_log, 1)
+game_setup_path.write_text(game_setup, encoding="utf-8")
+print("Disabled LuaSocket-dependent telemetry on Android; preserved desktop analytics.")
 
 p.write_text(source, encoding="utf-8")
 
