@@ -9,7 +9,7 @@ Restore the missing Move or Die custom `love.mod` runtime interface on Android L
 ## Evidence and current state
 
 - The Android build uses upstream LÖVE Android 11.5a.
-- The original Windows engine DLL contains the custom `luaopen_love_mod` entry point and the 18 identified API names.
+- The original Windows engine DLL contains the custom `luaopen_love_mod` entry point and the 19 identified API names.
 - The original source archive contains no C/C++ or native build-system source for that module.
 - Recovered game-side Lua callers establish the constructors, rendering passes, SpriteBatch registration, face-mask calls, and object methods.
 - The current APK installs and launches, but the game crashes at `RenderingSystem:initBatching()` because `love.mod` is nil.
@@ -19,7 +19,7 @@ Restore the missing Move or Die custom `love.mod` runtime interface on Android L
 
 Implement a clean-room Lua compatibility module, `AndroidLoveMod.lua`, installed before the original game modules load. It will expose the recovered `love.mod` API and return Lua-backed render objects implementing the `c0` methods expected by `Engine/GameObject.lua` and `Engine/JoeClass.lua`.
 
-The compatibility layer will use LÖVE 11.5 graphics primitives and preserve the original game-side Lua code and Box2D world. It will implement object state, updates, children, sprite-sheet animation, render registration, render passes, and face/pupil behavior based on recovered callers. Performance batching may be implemented incrementally, but visual correctness and stable object ordering take priority.
+The compatibility layer will use LÖVE 11.5 graphics primitives and preserve the original game-side Lua code and Box2D world. It will implement object state, updates, children, sprite-sheet animation, SolidAnimation timelines, render registration, render passes, and face/pupil behavior based on recovered callers. Performance batching may be implemented incrementally, but visual correctness and stable object ordering take priority.
 
 ## Alternatives considered
 
