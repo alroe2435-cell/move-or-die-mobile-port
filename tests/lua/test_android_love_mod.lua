@@ -203,7 +203,7 @@ for _, name in ipairs({
   "attachSound", "removeSound", "getFrame", "setFrame", "getFrameCount", "getCurrentFrame",
   "getCurrentFrameName", "getJustCreated", "setJustCreated", "getRandomizePitch",
   "setRandomizePitch", "setGlobalOffsetX", "setGlobalOffsetY", "setAnimationSpeed",
-  "getTotalFrames", "isAtEnd", "destroy",
+  "getTotalFrames", "isAtEnd", "setDelay", "setGameObj", "destroy",
 }) do
   assert(type(animation[name]) == "function", "missing SolidAnimation c0 method " .. name)
 end
@@ -235,6 +235,13 @@ assert(sound.playCount == 1, "frame-bound sound plays on the matching frame")
 mod.updateRendering(1 / 60, 1, false, 1, 1, 0, 0, 0)
 assert(animation:getCurrentFrame() == "Idle", "animation transitions to its next animation")
 animation:removeSound(sound)
+animation:setGameObj(animationParent)
+animation:setDelay("Run", 0.05)
+animation:gotoAndPlay("Run")
+mod.updateRendering(1 / 60, 1, false, 1, 1, 0, 0, 0)
+assert(animation:getFrame() == 1, "per-animation delay holds the current frame")
+mod.updateRendering(0.05, 1, false, 1, 1, 0, 0, 0)
+assert(animation:getFrame() == 2, "per-animation delay advances after its duration")
 animation:gotoAndStop("Run")
 assert(animation:getFrame() == 1, "gotoAndStop selects first frame")
 assert(animation:getTotalFrames() == 3, "animation total frame count")
