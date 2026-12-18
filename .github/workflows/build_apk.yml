@@ -1241,6 +1241,9 @@ jobs:
             work/game_root/Engine/Auto.luac
             work/game_root/Engine/JoeClass.lua
             work/game_root/Engine/LevelLoader.lua
+            work/game_root/Engine/Shaders.lua
+            work/game_root/Engine/Shaders.luac
+            work/game_root/Engine/Shaders.el
             work/game_root/Src/States/AIMode.lua
             work/game_root/Engine/Steam.lua
             work/game_root/Engine/DiscordRPC.lua
