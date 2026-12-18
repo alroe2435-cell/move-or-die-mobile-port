@@ -57,10 +57,6 @@ jobs:
           gh release download Fun             --repo "$GITHUB_REPOSITORY"             --pattern "MoveOrDie.apk"             --dir test-apk             --clobber
           test -s test-apk/MoveOrDie.apk
           sha256sum test-apk/MoveOrDie.apk | tee test-apk/SHA256SUMS
-          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print -quit)"
-          if [ -n "$aapt_path" ]; then
-            "$aapt_path" dump badging test-apk/MoveOrDie.apk | head -n 5
-          fi
 
       - name: Prepare a project-owned Test Lab results bucket
         shell: bash
