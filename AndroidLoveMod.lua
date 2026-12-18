@@ -1,0 +1,1049 @@
+-- Android compatibility implementation for Move or Die's custom love.mod API.
+-- This is a clean-room Lua implementation based on the recovered game-side
+-- callers. It intentionally leaves love.physics / Box2D untouched.
+local AndroidLoveMod = {}
+
+local function copyArray(source, count)
+  local result = {}
+  if type(source) ~= "table" then
+    return result
+  end
+  local limit = count or #source
+  for i = 1, limit do
+    result[i] = source[i]
+  end
+  return result
+end
+
+local function number(value, fallback)
+  if type(value) == "number" then
+    return value
+  end
+  return fallback or 0
+end
+
+local function colorValues(value, alpha)
+  if type(value) ~= "table" then
+    return 255, 255, 255, alpha or 255
+  end
+  local r = value[1] or value.r or 255
+  local g = value[2] or value.g or 255
+  local b = value[3] or value.b or 255
+  local a = value[4] or value.a or alpha or 255
+  return r, g, b, a
+end
+
+function AndroidLoveMod.install(love)
+  assert(type(love) == "table", "AndroidLoveMod.install expects the LÖVE table")
+  assert(type(love.graphics) == "table", "LÖVE graphics module is unavailable")
+
+  if love.mod and love.mod.__androidLoveMod then
+    return love.mod
+  end
+
+  local graphics = love.graphics
+  local Object = {}
+  Object.__index = Object
+
+  local objects = {}
+  local luaRenderables = {}
+  local batchRenderables = {}
+  local pendingDestroy = {}
+  local faceMasks = {}
+  local standardShaders = {}
+  local spatialHash = {}
+  local batchPlan = {}
+  local nextId = 0
+  local spatialDirty = true
+  local batchPlanVersion = 0
+  local faceMasksLoaded = false
+  local unpackValues = unpack or table.unpack
+
+  local function imageFor(name, supplied)
+    if supplied ~= nil then
+      return supplied
+    end
+    local images = rawget(_G, "_Images")
+    if type(images) == "table" then
+      return images[name]
+    end
+    return nil
+  end
+
+  local function imageDimensions(object)
+    local quad = object.quad
+    if quad and type(quad.getViewport) == "function" then
+      local _, _, width, height = quad:getViewport()
+      return number(width), number(height)
+    end
+    local image = object.image or object.sprite
+    if image and type(image.getWidth) == "function" and type(image.getHeight) == "function" then
+      return number(image:getWidth()), number(image:getHeight())
+    end
+    return number(object.width), number(object.height)
+  end
+
+  local function registerObject(object, isRoot)
+    nextId = nextId + 1
+    object._id = nextId
+    object._isRoot = isRoot ~= false
+    if object._isRoot then
+      objects[#objects + 1] = object
+    end
+    spatialDirty = true
+    return object
+  end
+
+  local function makeObject(x, y, imageName, image, kind, parent)
+    local object = setmetatable({
+      _id = 0,
+      _isRoot = parent == nil,
+      _destroyed = false,
+      _updateEnabled = true,
+      _renderEnabled = true,
+      _updates = {},
+      _children = {},
+      _frames = {},
+      _speedEntries = {},
+      _frameIndex = 1,
+      _frameElapsed = 0,
+      _defaultSpeed = 1,
+      _playing = false,
+      _looping = false,
+      _animationUpdate = false,
+      _hasSpriteSheetUpdate = false,
+      _debugDrawFunc = nil,
+      _box2dBody = nil,
+      _parent = parent,
+      _kind = kind or "game",
+      _isUI = kind == "ui",
+      _renderAbove = false,
+      _visible = true,
+      _alwaysRender = false,
+      _fixedRotation = false,
+      _isFlipped = false,
+      _isSheet = false,
+      _initialized = true,
+      _x = number(x),
+      _y = number(y),
+      _px = number(x),
+      _py = number(y),
+      _finalX = number(x),
+      _finalY = number(y),
+      _angle = 0,
+      _finalAngle = 0,
+      _alpha = 1,
+      _layer = 1,
+      _depth = 1,
+      _name = imageName,
+      _imageName = imageName,
+      image = imageFor(imageName, image),
+      sprite = imageFor(imageName, image),
+      spriteSource = imageName,
+      _scaleX = 1,
+      _scaleY = 1,
+      _oScaleX = 1,
+      _oScaleY = 1,
+      _offsetX = nil,
+      _offsetY = nil,
+      _paddingX = 0,
+      _paddingY = 0,
+      _sheetScale = 1,
+      _quad = nil,
+      _tint = nil,
+      _renderColor = nil,
+      _colorTransform = nil,
+      _hardMatrix = nil,
+      _hardCodeColor = nil,
+      _postColorMatrix = nil,
+      _whiten = 0,
+      _whiteAlpha = 0,
+      _flashing = false,
+      _flashWhite = false,
+      _firstDeathTile = nil,
+      _b2XOffset = 0,
+      _b2YOffset = 0,
+      _gravityFlipped = 1,
+      _outlineColor = {255, 255, 255, 255},
+      _outlineThickness = 1,
+      _drawOutline = false,
+      _type = kind or "game",
+      _pupilImage = nil,
+      _pupilQuad = nil,
+      _pupilVisible = true,
+      _pupilTargetScale = 1,
+      _pupilCurrentScale = 1,
+      _pupilSpeed = 10,
+      _pupilFollow = nil,
+      _pupilFollowX = 0,
+      _pupilFollowY = 0,
+      _pupilOffsetX = 0,
+      _pupilOffsetY = 0,
+      _pupilFaceName = nil,
+      _pupilSkinName = nil,
+      _pupilFaceObject = nil,
+      _rollingEyes = false,
+      _childrenDepthDirty = false,
+    }, Object)
+    registerObject(object, parent == nil)
+    if parent then
+      parent._children[#parent._children + 1] = object
+    end
+    return object
+  end
+
+  local function sortByLayerDepth(a, b)
+    local al = number(a._layer or a.layer, 1)
+    local bl = number(b._layer or b.layer, 1)
+    if al ~= bl then
+      return al < bl
+    end
+    local ad = number(a._depth or a.depth, 1)
+    local bd = number(b._depth or b.depth, 1)
+    if ad ~= bd then
+      return ad < bd
+    end
+    return number(a._id, 0) < number(b._id, 0)
+  end
+
+  local function worldTransform(object, parentTransform)
+    local parent = parentTransform or {
+      x = 0, y = 0, angle = 0, sx = 1, sy = 1
+    }
+    local localX = number(object._x)
+    local localY = number(object._y)
+    local radians = number(parent.angle)
+    local scaledX = localX * number(parent.sx, 1)
+    local scaledY = localY * number(parent.sy, 1)
+    local cosine = math.cos(radians)
+    local sine = math.sin(radians)
+    local worldX = number(parent.x) + scaledX * cosine - scaledY * sine
+    local worldY = number(parent.y) + scaledX * sine + scaledY * cosine
+    local scaleX = number(parent.sx, 1) * number(object._scaleX, 1) * number(object._oScaleX, 1)
+    local scaleY = number(parent.sy, 1) * number(object._scaleY, 1) * number(object._oScaleY, 1)
+    if object._isFlipped then
+      scaleX = -scaleX
+    end
+    return {
+      x = worldX,
+      y = worldY,
+      angle = radians + number(object._angle),
+      sx = scaleX,
+      sy = scaleY,
+    }
+  end
+
+  local function objectMatchesPass(object, pass)
+    if object._destroyed or object._visible == false or object._renderEnabled == false then
+      return false
+    end
+    if pass == "game" then
+      return not object._isUI and not object._renderAbove
+    elseif pass == "ui" then
+      return object._isUI and not object._renderAbove
+    elseif pass == "above" then
+      return object._renderAbove == true
+    end
+    return false
+  end
+
+  local function setDrawColor(object)
+    if type(graphics.setColor) ~= "function" then
+      return
+    end
+    local tint = object._renderColor or object._tint
+    local r, g, b, a = colorValues(tint, 255)
+    local alpha = number(object._alpha, 1)
+    if alpha <= 1 then
+      a = a * alpha
+    else
+      a = alpha
+    end
+    graphics.setColor(r, g, b, a)
+  end
+
+  local function polygonCentroid(points)
+    if type(points) ~= "table" or #points < 6 then
+      return 0, 0
+    end
+    local count = math.floor(#points / 2)
+    local area = 0
+    local cx = 0
+    local cy = 0
+    for i = 1, count do
+      local j = i % count + 1
+      local x1 = number(points[i * 2 - 1])
+      local y1 = number(points[i * 2])
+      local x2 = number(points[j * 2 - 1])
+      local y2 = number(points[j * 2])
+      local cross = x1 * y2 - x2 * y1
+      area = area + cross
+      cx = cx + (x1 + x2) * cross
+      cy = cy + (y1 + y2) * cross
+    end
+    if math.abs(area) < 0.0001 then
+      local x, y = 0, 0
+      for i = 1, count do
+        x = x + number(points[i * 2 - 1])
+        y = y + number(points[i * 2])
+      end
+      return x / count, y / count
+    end
+    return cx / (3 * area), cy / (3 * area)
+  end
+
+  local function drawPupils(object)
+    if object._pupilVisible == false or not object._pupilImage or not object._pupilQuad then
+      return
+    end
+    local faceObject = object._pupilFaceObject
+    local faceData = faceMasks[object._pupilSkinName or ""] and faceMasks[object._pupilSkinName or ""][object._pupilFaceName or ""]
+    if not faceObject or not faceData then
+      return
+    end
+    local transform = worldTransform(faceObject, faceObject._parent and worldTransform(faceObject._parent) or nil)
+    local centerX = number(faceData.centerX)
+    local centerY = number(faceData.centerY)
+    local followX, followY = 0, 0
+    if object._pupilFollow then
+      local target = object._pupilFollow
+      local tx = type(target.getX) == "function" and target:getX() or number(target._x)
+      local ty = type(target.getY) == "function" and target:getY() or number(target._y)
+      local fx, fy = transform.x, transform.y
+      local dx, dy = tx - fx, ty - fy
+      local length = math.sqrt(dx * dx + dy * dy)
+      if length > 0.0001 then
+        followX = dx / length * 7 + number(object._pupilFollowX)
+        followY = dy / length * 7 + number(object._pupilFollowY)
+      end
+    else
+      followX = number(object._pupilFollowX)
+      followY = number(object._pupilFollowY)
+    end
+    local targetScale = number(object._pupilTargetScale, 1)
+    local speed = math.max(0, number(object._pupilSpeed, 10))
+    local blend = math.min(1, speed / 60)
+    object._pupilCurrentScale = object._pupilCurrentScale
+      + (targetScale - object._pupilCurrentScale) * blend
+    object._pupilOffsetX = object._pupilOffsetX + (followX - object._pupilOffsetX) * blend
+    object._pupilOffsetY = object._pupilOffsetY + (followY - object._pupilOffsetY) * blend
+
+    local imageWidth = type(object._pupilImage.getWidth) == "function" and object._pupilImage:getWidth() or 16
+    local imageHeight = type(object._pupilImage.getHeight) == "function" and object._pupilImage:getHeight() or 16
+    local _, _, quadWidth, quadHeight = object._pupilQuad:getViewport()
+    quadWidth = number(quadWidth, imageWidth)
+    quadHeight = number(quadHeight, imageHeight)
+    local polygons = {faceData.left or {}, faceData.right or {}}
+    for i = 1, 2 do
+      local points = polygons[i]
+      if type(points) == "table" and #points >= 6 then
+        local cx, cy = polygonCentroid(points)
+        local localX = cx - centerX
+        local localY = cy - centerY
+        local px = transform.x + localX * transform.sx * math.cos(transform.angle)
+          - localY * transform.sy * math.sin(transform.angle)
+        local py = transform.y + localX * transform.sx * math.sin(transform.angle)
+          + localY * transform.sy * math.cos(transform.angle)
+        local offsetX = object._pupilOffsetX * transform.sx
+        local offsetY = object._pupilOffsetY * transform.sy
+        local drawX = px + offsetX
+        local drawY = py + offsetY
+        if type(graphics.stencil) == "function" and type(graphics.setStencilTest) == "function"
+          and type(graphics.polygon) == "function" then
+          local worldPoints = {}
+          for p = 1, #points, 2 do
+            local lx = (number(points[p]) - centerX) * transform.sx
+            local ly = (number(points[p + 1]) - centerY) * transform.sy
+            worldPoints[#worldPoints + 1] = transform.x + lx * math.cos(transform.angle) - ly * math.sin(transform.angle)
+            worldPoints[#worldPoints + 1] = transform.y + lx * math.sin(transform.angle) + ly * math.cos(transform.angle)
+          end
+          graphics.stencil(function()
+            graphics.polygon("fill", unpackValues(worldPoints))
+          end, "replace", 1)
+          graphics.setStencilTest("greater", 0)
+          if type(graphics.draw) == "function" then
+            graphics.draw(object._pupilImage, object._pupilQuad, drawX, drawY,
+              transform.angle, transform.sx * object._pupilCurrentScale,
+              transform.sy * object._pupilCurrentScale, quadWidth / 2, quadHeight / 2)
+          end
+          graphics.setStencilTest()
+        elseif type(graphics.draw) == "function" then
+          graphics.draw(object._pupilImage, object._pupilQuad, drawX, drawY,
+            transform.angle, transform.sx * object._pupilCurrentScale,
+            transform.sy * object._pupilCurrentScale, quadWidth / 2, quadHeight / 2)
+        end
+      end
+    end
+  end
+
+  local function drawObject(object, parentTransform)
+    if object._destroyed or object._visible == false or object._renderEnabled == false then
+      return
+    end
+    local transform = worldTransform(object, parentTransform)
+    local image = object.image or object.sprite
+    if type(image) == "string" then
+      image = imageFor(image)
+    end
+    if image and type(graphics.draw) == "function" then
+      local width, height = imageDimensions(object)
+      local scaleFactor = number(object._sheetScale, 1)
+      local scaleX = transform.sx * scaleFactor
+      local scaleY = transform.sy * scaleFactor
+      local offsetX = object._offsetX
+      local offsetY = object._offsetY
+      if offsetX == nil then offsetX = width / 2 end
+      if offsetY == nil then offsetY = height / 2 end
+      offsetX = offsetX + number(object._paddingX)
+      offsetY = offsetY + number(object._paddingY)
+      setDrawColor(object)
+      if object._quad then
+        graphics.draw(image, object._quad, transform.x, transform.y, transform.angle,
+          scaleX, scaleY, offsetX, offsetY)
+      else
+        graphics.draw(image, transform.x, transform.y, transform.angle,
+          scaleX, scaleY, offsetX, offsetY)
+      end
+      if type(graphics.setColor) == "function" then
+        graphics.setColor(255, 255, 255, 255)
+      end
+    end
+    if object._pupilImage then
+      drawPupils(object)
+    end
+    local children = {}
+    for i = 1, #object._children do
+      children[i] = object._children[i]
+    end
+    table.sort(children, sortByLayerDepth)
+    for i = 1, #children do
+      drawObject(children[i], transform)
+    end
+  end
+
+  local function drawTreeForPass(object, pass, parentTransform)
+    if objectMatchesPass(object, pass) then
+      drawObject(object, parentTransform)
+      return
+    end
+    local transform = worldTransform(object, parentTransform)
+    local children = {}
+    for i = 1, #object._children do
+      children[i] = object._children[i]
+    end
+    table.sort(children, sortByLayerDepth)
+    for i = 1, #children do
+      drawTreeForPass(children[i], pass, transform)
+    end
+  end
+
+  local function renderableMatches(object, pass)
+    if object.visible == false then
+      return false
+    end
+    if pass == "game" then
+      return object.isUI ~= true and object.renderAbove ~= true
+    elseif pass == "ui" then
+      return object.isUI == true and object.renderAbove ~= true
+    elseif pass == "above" then
+      return object.renderAbove == true
+    end
+    return false
+  end
+
+  local function renderPass(pass)
+    local items = {}
+    for i = 1, #objects do
+      local object = objects[i]
+      if not object._parent then
+        items[#items + 1] = {kind = "object", value = object}
+      end
+    end
+    local function appendRenderables(list, kind)
+      for i = 1, #list do
+        local object = list[i]
+        if renderableMatches(object, pass) then
+          items[#items + 1] = {kind = kind, value = object}
+        end
+      end
+    end
+    appendRenderables(luaRenderables, "lua")
+    appendRenderables(batchRenderables, "batch")
+    table.sort(items, function(a, b)
+      return sortByLayerDepth(a.value, b.value)
+    end)
+    for i = 1, #items do
+      local item = items[i]
+      if item.kind == "object" then
+        drawTreeForPass(item.value, pass, nil)
+      elseif item.kind == "batch" then
+        if type(item.value.render) == "function" then
+          item.value:render(true)
+        end
+      elseif item.kind == "lua" then
+        if type(item.value.render) == "function" then
+          item.value:render()
+        end
+      end
+    end
+  end
+
+  local function updateObject(object, dt, pauseNonUI)
+    if object._destroyed then
+      return
+    end
+    local shouldUpdate = object._updateEnabled and (not pauseNonUI or object._isUI)
+    if shouldUpdate then
+      table.sort(object._updates, function(a, b)
+        return a.priority < b.priority
+      end)
+      local updates = {}
+      for i = 1, #object._updates do
+        updates[i] = object._updates[i]
+      end
+      for i = 1, #updates do
+        local entry = updates[i]
+        if entry.active and type(entry.callback) == "function" then
+          entry.callback(entry.owner, dt)
+        end
+      end
+      if object._animationUpdate or object._hasSpriteSheetUpdate then
+        local count = #object._frames
+        if count > 0 and object._playing then
+          local speed = number(object._speedEntries[object._frameIndex], object._defaultSpeed)
+          local interval = math.max(1 / 240, speed / 60)
+          object._frameElapsed = object._frameElapsed + math.max(0, dt)
+          while object._frameElapsed >= interval do
+            object._frameElapsed = object._frameElapsed - interval
+            object._frameIndex = object._frameIndex + 1
+            if object._frameIndex > count then
+              if object._looping then
+                object._frameIndex = 1
+              else
+                object._frameIndex = count
+                object._playing = false
+                break
+              end
+            end
+            local frame = object._frames[object._frameIndex]
+            if frame then
+              object._quad = frame.quad
+            end
+            speed = number(object._speedEntries[object._frameIndex], object._defaultSpeed)
+            interval = math.max(1 / 240, speed / 60)
+          end
+        end
+      end
+    end
+    for i = 1, #object._children do
+      updateObject(object._children[i], dt, pauseNonUI)
+    end
+  end
+
+  local function processPendingDestroy()
+    local pending = pendingDestroy
+    pendingDestroy = {}
+    for i = 1, #pending do
+      local entry = pending[i]
+      if type(entry.callback) == "function" then
+        entry.callback()
+      end
+      local object = entry.object
+      if object then
+        object._destroyed = true
+        object._children = {}
+      end
+    end
+    local kept = {}
+    for i = 1, #objects do
+      if not objects[i]._destroyed then
+        kept[#kept + 1] = objects[i]
+      end
+    end
+    objects = kept
+    spatialDirty = true
+  end
+
+  local function addRenderable(list, object)
+    if type(object) ~= "table" then
+      return
+    end
+    for i = 1, #list do
+      if list[i] == object then
+        return
+      end
+    end
+    list[#list + 1] = object
+  end
+
+  local function removeRenderable(list, object)
+    for i = #list, 1, -1 do
+      if list[i] == object then
+        table.remove(list, i)
+      end
+    end
+  end
+
+  local function buildBatchPlan()
+    local groups = {}
+    for i = 1, #objects do
+      local object = objects[i]
+      if not object._destroyed and object.image then
+        local key = object.imageName or object.image
+        local group = groups[key]
+        if not group then
+          group = {image = object.image, objects = {}}
+          groups[key] = group
+        end
+        group.objects[#group.objects + 1] = object
+      end
+    end
+    batchPlan = groups
+    batchPlanVersion = batchPlanVersion + 1
+  end
+
+  local function buildSpatialHash()
+    spatialHash = {}
+    local cellSize = 512
+    for i = 1, #objects do
+      local object = objects[i]
+      if not object._destroyed and not object._isUI then
+        local transform = worldTransform(object)
+        local width, height = imageDimensions(object)
+        width = width * math.abs(transform.sx * number(object._sheetScale, 1))
+        height = height * math.abs(transform.sy * number(object._sheetScale, 1))
+        local minX = math.floor((transform.x - width / 2) / cellSize)
+        local maxX = math.floor((transform.x + width / 2) / cellSize)
+        local minY = math.floor((transform.y - height / 2) / cellSize)
+        local maxY = math.floor((transform.y + height / 2) / cellSize)
+        for x = minX, maxX do
+          spatialHash[x] = spatialHash[x] or {}
+          for y = minY, maxY do
+            spatialHash[x][y] = spatialHash[x][y] or {}
+            local bucket = spatialHash[x][y]
+            bucket[#bucket + 1] = object
+          end
+        end
+      end
+    end
+    spatialDirty = false
+  end
+
+  function Object:setDebugDrawFunc(callback)
+    self._debugDrawFunc = callback
+  end
+
+  function Object:setBox2dBody(body)
+    self._box2dBody = body
+  end
+
+  function Object:setPadding(x, y)
+    self._paddingX = number(x)
+    self._paddingY = number(y)
+  end
+
+  function Object:setX(value) self._x = number(value); spatialDirty = true end
+  function Object:getX() return self._x end
+  function Object:setY(value) self._y = number(value); spatialDirty = true end
+  function Object:getY() return self._y end
+  function Object:setPX(value) self._px = number(value) end
+  function Object:getPX() return self._px end
+  function Object:setPY(value) self._py = number(value) end
+  function Object:getPY() return self._py end
+  function Object:setAlpha(value) self._alpha = number(value, 1) end
+  function Object:getAlpha() return self._alpha end
+  function Object:setLayer(value) self._layer = number(value, 1) end
+  function Object:getLayer() return self._layer end
+  function Object:setDepth(value) self._depth = number(value, 1) end
+  function Object:getDepth() return self._depth end
+  function Object:setAngle(value) self._angle = number(value); spatialDirty = true end
+  function Object:getAngle() return self._angle end
+  function Object:setName(value) self._name = value end
+  function Object:getName() return self._name end
+  function Object:setVisible(value) self._visible = not not value end
+  function Object:getVisible() return self._visible end
+  function Object:setOffsetX(value) self._offsetX = number(value) end
+  function Object:getOffsetX() return self._offsetX end
+  function Object:setOffsetY(value) self._offsetY = number(value) end
+  function Object:getOffsetY() return self._offsetY end
+  function Object:setRawScaleX(value) self._scaleX = number(value, 1); spatialDirty = true end
+  function Object:getScaleX() return self._scaleX end
+  function Object:setRawScaleY(value) self._scaleY = number(value, 1); spatialDirty = true end
+  function Object:getScaleY() return self._scaleY end
+  function Object:setScaleX(value) self._scaleX = number(value, 1); spatialDirty = true end
+  function Object:setScaleY(value) self._scaleY = number(value, 1); spatialDirty = true end
+  function Object:setScaleXY(x, y)
+    self._scaleX = number(x, 1)
+    self._scaleY = number(y, 1)
+    spatialDirty = true
+  end
+  function Object:setOScaleX(value) self._oScaleX = number(value, 1); spatialDirty = true end
+  function Object:getOScaleX() return self._oScaleX end
+  function Object:setOScaleY(value) self._oScaleY = number(value, 1); spatialDirty = true end
+  function Object:getOScaleY() return self._oScaleY end
+  function Object:setSprite(value)
+    self.sprite = value
+    if type(value) == "string" then
+      self.image = imageFor(value)
+    elseif value ~= nil then
+      self.image = value
+    end
+  end
+  function Object:getSprite() return self.sprite end
+  function Object:setSpriteSource(value)
+    self.spriteSource = value
+    self._imageName = value
+    local image = imageFor(value)
+    if image then self.image = image end
+    spatialDirty = true
+  end
+  function Object:getSpriteSource() return self.spriteSource end
+  function Object:setFixedRotation(value) self._fixedRotation = not not value end
+  function Object:hasFixedRotation() return self._fixedRotation end
+  function Object:setAlwaysRender(value) self._alwaysRender = not not value end
+  function Object:setIsUI(value) self._isUI = not not value end
+  function Object:isUI() return self._isUI end
+  function Object:setRenderAbove(value) self._renderAbove = not not value end
+  function Object:getRenderAbove() return self._renderAbove end
+  function Object:setQuad(value) self._quad = value; spatialDirty = true end
+  function Object:updateQuad(value) self:setQuad(value) end
+  function Object:getQuad() return self._quad end
+  function Object:setSheetScale(value) self._sheetScale = number(value, 1); spatialDirty = true end
+  function Object:getSheetScale() return self._sheetScale end
+  function Object:setLooping(value) self._looping = not not value end
+  function Object:setTint(value) self._tint = value end
+  function Object:getTint() return self._tint end
+  function Object:setRenderColor(value) self._renderColor = value end
+  function Object:getRenderColor() return self._renderColor end
+  function Object:setColorTransform(value) self._colorTransform = value end
+  function Object:getColorTransform() return self._colorTransform end
+  function Object:setFinalX(value) self._finalX = number(value); spatialDirty = true end
+  function Object:getFinalX() return self._finalX end
+  function Object:setFinalY(value) self._finalY = number(value); spatialDirty = true end
+  function Object:getFinalY() return self._finalY end
+  function Object:setFinalAngle(value) self._finalAngle = number(value) end
+  function Object:getFinalAngle() return self._finalAngle end
+  function Object:setInitialized(value) self._initialized = not not value end
+  function Object:getInitialized() return self._initialized end
+  function Object:setIsFlipped(value) self._isFlipped = not not value end
+  function Object:getIsFlipped() return self._isFlipped end
+  function Object:setIsSheet(value) self._isSheet = not not value end
+  function Object:getIsSheet() return self._isSheet end
+  function Object:setHardMatrix(value) self._hardMatrix = value end
+  function Object:setHardCodeColor(value) self._hardCodeColor = value end
+  function Object:setPostColorMatrix(value) self._postColorMatrix = value end
+  function Object:getType() return self._type end
+  function Object:setType(value) self._type = value end
+  function Object:getWhiten() return self._whiten end
+  function Object:setWhiten(value) self._whiten = number(value) end
+  function Object:getWhiteAlpha() return self._whiteAlpha end
+  function Object:setWhiteAlpha(value) self._whiteAlpha = number(value) end
+  function Object:getFlashing() return self._flashing end
+  function Object:getFlashWhite() return self._flashWhite end
+  function Object:setFirstDeathTile(value) self._firstDeathTile = value end
+  function Object:getFirstDeathTile() return self._firstDeathTile end
+  function Object:getIsFirstDeathTile() return self._firstDeathTile ~= nil end
+  function Object:getFrame() return self._frameIndex end
+  function Object:setFrame(value)
+    local index = tonumber(value)
+    if index then
+      self._frameIndex = math.max(1, math.floor(index))
+    else
+      for i = 1, #self._frames do
+        if self._frames[i].name == value then
+          self._frameIndex = i
+          break
+        end
+      end
+    end
+    local frame = self._frames[self._frameIndex]
+    if frame then self._quad = frame.quad end
+  end
+  function Object:getFrameCount() return #self._frames end
+  function Object:overwriteColor(value) self._renderColor = value end
+  function Object:getB2XOffset() return self._b2XOffset end
+  function Object:setB2XOffset(value) self._b2XOffset = number(value) end
+  function Object:getB2YOffset() return self._b2YOffset end
+  function Object:setB2YOffset(value) self._b2YOffset = number(value) end
+  function Object:setGravityFlipped(value) self._gravityFlipped = number(value, 1) end
+  function Object:getDrawOutline() return self._drawOutline end
+  function Object:setDrawOutline(value) self._drawOutline = not not value end
+  function Object:setOutlineParameters(color, thickness)
+    self._outlineColor = color or self._outlineColor
+    self._outlineThickness = number(thickness, 1)
+  end
+  function Object:setOutlineColor(value) self._outlineColor = value end
+  function Object:getOutlineColor() return self._outlineColor end
+  function Object:setDefaultSpeed(value) self._defaultSpeed = number(value, 1) end
+  function Object:clearSpeedTable() self._speedEntries = {} end
+  function Object:setSpeedEntry(index, value)
+    self._speedEntries[index] = number(value, self._defaultSpeed)
+  end
+  function Object:addFrame(name, quad)
+    self._frames[#self._frames + 1] = {name = name, quad = quad}
+    if #self._frames == 1 then
+      self._quad = quad
+    end
+  end
+  function Object:clearFrameArray()
+    self._frames = {}
+    self._frameIndex = 1
+    self._frameElapsed = 0
+  end
+  function Object:setPlaying(value) self._playing = not not value end
+  function Object:setHasSpriteSheetUpdate(value) self._hasSpriteSheetUpdate = not not value end
+  function Object:setAnimationUpdate(value) self._animationUpdate = not not value end
+  function Object:setBox2dBody(body) self._box2dBody = body end
+  function Object:enableUpdate(value) self._updateEnabled = not not value end
+  function Object:getUpdateEnabled() return self._updateEnabled end
+  function Object:enableRender(value) self._renderEnabled = not not value end
+  function Object:getRenderEnabled() return self._renderEnabled end
+  function Object:addUpdate(priority, owner, callback)
+    self._updates[#self._updates + 1] = {
+      priority = number(priority, 1),
+      owner = owner,
+      callback = callback,
+      active = true,
+    }
+  end
+  function Object:removeUpdate(callback)
+    for i = #self._updates, 1, -1 do
+      if self._updates[i].callback == callback then
+        self._updates[i].active = false
+        table.remove(self._updates, i)
+      end
+    end
+  end
+  function Object:refreshHash() spatialDirty = true end
+  function Object:sortChildrenDepth()
+    table.sort(self._children, sortByLayerDepth)
+  end
+  function Object:newChild(x, y, imageName, image)
+    return makeObject(x, y, imageName, image, self._kind, self)
+  end
+  function Object:childrenUpdate(dt)
+    for i = 1, #self._children do
+      updateObject(self._children[i], dt or 0, false)
+    end
+  end
+  function Object:queueForDestroy(callback)
+    if self._destroyed then return end
+    self._destroyed = true
+    pendingDestroy[#pendingDestroy + 1] = {object = self, callback = callback}
+    spatialDirty = true
+  end
+  function Object:swapChildren(other)
+    if not other or not other._children then return end
+    self._children, other._children = other._children, self._children
+    for i = 1, #self._children do self._children[i]._parent = self end
+    for i = 1, #other._children do other._children[i]._parent = other end
+  end
+  function Object:getWidth(noScale)
+    local width = imageDimensions(self)
+    if noScale then
+      return width * number(self._sheetScale, 1)
+    end
+    return width * math.abs(self._scaleX * self._oScaleX * number(self._sheetScale, 1))
+  end
+  function Object:getHeight(noScale)
+    local _, height = imageDimensions(self)
+    if noScale then
+      return height * number(self._sheetScale, 1)
+    end
+    return height * math.abs(self._scaleY * self._oScaleY * number(self._sheetScale, 1))
+  end
+  function Object:setPupils(imageName, image, quad)
+    self._pupilImage = imageFor(imageName, image)
+    self._pupilQuad = quad
+    self._pupilVisible = true
+  end
+  function Object:setPupilTargetScale(value) self._pupilTargetScale = number(value, 1) end
+  function Object:setPupilSpeed(value) self._pupilSpeed = number(value, 10) end
+  function Object:setPupilFollow(x, y, target)
+    self._pupilFollowX = number(x)
+    self._pupilFollowY = number(y)
+    self._pupilFollow = target
+  end
+  function Object:resetPupilDefaults()
+    self._pupilTargetScale = 1
+    self._pupilCurrentScale = 1
+    self._pupilSpeed = 10
+    self._pupilFollow = nil
+    self._pupilFollowX = 0
+    self._pupilFollowY = 0
+    self._pupilOffsetX = 0
+    self._pupilOffsetY = 0
+    self._pupilVisible = true
+    self._rollingEyes = false
+  end
+  function Object:rollEyes() self._rollingEyes = true end
+  function Object:hidePupils() self._pupilVisible = false end
+  function Object:updatePupils(dt, skinName, faceName, faceObject)
+    self._pupilSkinName = skinName
+    self._pupilFaceName = faceName
+    self._pupilFaceObject = faceObject
+    if self._rollingEyes then
+      self._pupilFollowX = 6
+      self._pupilFollowY = 0
+    end
+  end
+
+  local mod = {
+    __androidLoveMod = true,
+    _implementation = "lua-compatibility",
+  }
+
+  function mod.newGameObject(x, y, imageName, image)
+    return makeObject(x, y, imageName, image, "game")
+  end
+
+  function mod.newDynamicObject(x, y, imageName, image)
+    return makeObject(x, y, imageName, image, "dynamic")
+  end
+
+  function mod.newUIObject(x, y, imageName, image)
+    return makeObject(x, y, imageName, image, "ui")
+  end
+
+  function mod.resetRendering()
+    objects = {}
+    luaRenderables = {}
+    batchRenderables = {}
+    pendingDestroy = {}
+    spatialHash = {}
+    batchPlan = {}
+    spatialDirty = true
+  end
+
+  function mod.createDynamicBatches()
+    -- Build the same image-to-object index used by the renderer. Drawing is
+    -- deliberately delegated to LÖVE's public graphics API on this fallback.
+    buildBatchPlan()
+  end
+
+  function mod.updateRendering(dt, b2Factor, pauseNonUI, zoom, localZoom, cameraX, cameraY, cameraRotation)
+    dt = math.max(0, number(dt))
+    for i = 1, #objects do
+      updateObject(objects[i], dt, pauseNonUI == true)
+    end
+    for i = 1, #luaRenderables do
+      local object = luaRenderables[i]
+      if type(object.update) == "function" then
+        object:update(dt)
+      end
+    end
+    for i = 1, #batchRenderables do
+      local object = batchRenderables[i]
+      if type(object.update) == "function" then
+        object:update(dt)
+      end
+    end
+    if spatialDirty then
+      buildSpatialHash()
+    end
+    processPendingDestroy()
+  end
+
+  function mod.renderGame(zoom, localZoom, cameraX, cameraY, cameraRotation)
+    renderPass("game")
+  end
+
+  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)
+    renderPass("ui")
+  end
+
+  function mod.renderUIAbove(zoom, localZoom, cameraX, cameraY, cameraRotation)
+    renderPass("above")
+  end
+
+  function mod.renderDebug(zoom, localZoom, cameraX, cameraY, cameraRotation)
+    for i = 1, #objects do
+      local object = objects[i]
+      if not object._destroyed and object._debugDrawFunc then
+        object._debugDrawFunc()
+      end
+    end
+  end
+
+  function mod.renderOutlineCache(zoom, localZoom, cameraX, cameraY, cameraRotation)
+    if type(graphics.rectangle) ~= "function" then
+      return
+    end
+    for i = 1, #objects do
+      local object = objects[i]
+      if object._drawOutline and not object._destroyed and object._visible then
+        local transform = worldTransform(object)
+        local width = object:getWidth()
+        local height = object:getHeight()
+        local r, g, b, a = colorValues(object._outlineColor, 255)
+        if type(graphics.setColor) == "function" then
+          graphics.setColor(r, g, b, a)
+        end
+        if type(graphics.setLineWidth) == "function" then
+          graphics.setLineWidth(math.max(1, object._outlineThickness))
+        end
+        graphics.rectangle("line", transform.x - width / 2, transform.y - height / 2, width, height)
+      end
+    end
+    if type(graphics.setColor) == "function" then
+      graphics.setColor(255, 255, 255, 255)
+    end
+  end
+
+  function mod.addLuaRenderable(object)
+    addRenderable(luaRenderables, object)
+  end
+
+  function mod.removeLuaRenderable(object)
+    removeRenderable(luaRenderables, object)
+  end
+
+  function mod.addLuaBatchRenderable(object)
+    addRenderable(batchRenderables, object)
+  end
+
+  function mod.updateSpatialHash()
+    buildSpatialHash()
+  end
+
+  function mod.addFace(skinName, faceName, centerX, centerY, leftCount, leftPoints, rightCount, rightPoints)
+    faceMasks[skinName] = faceMasks[skinName] or {}
+    faceMasks[skinName][faceName] = {
+      centerX = number(centerX),
+      centerY = number(centerY),
+      left = copyArray(leftPoints, leftCount),
+      right = copyArray(rightPoints, rightCount),
+    }
+  end
+
+  function mod.loadFaceMasks()
+    faceMasksLoaded = true
+  end
+
+  function mod.removeSkin(skinName)
+    faceMasks[skinName] = nil
+  end
+
+  function mod.setStdShader(name, shader)
+    standardShaders[name] = shader
+  end
+
+  mod.getFaceMasks = function()
+    return faceMasks
+  end
+  mod.getSpatialHash = function()
+    if spatialDirty then buildSpatialHash() end
+    return spatialHash
+  end
+  mod.getBatchPlanVersion = function()
+    return batchPlanVersion
+  end
+  mod.getStandardShaders = function()
+    return standardShaders
+  end
+
+  love.mod = mod
+  return mod
+end
+
+return AndroidLoveMod
