@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Dispatch emulator verification for the active port branch
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
