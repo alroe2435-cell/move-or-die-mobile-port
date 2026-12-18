@@ -1039,9 +1039,83 @@ jobs:
           print("Applied Android-safe launch path and desktop-integration guards.")
           PY
 
+          # GameSetup must load only real Lua state modules. The original loop
+          # strips ".el" from every directory entry, so "AIMode.elc" becomes
+          # the invalid module name "AIModec". Do not treat bytecode/container
+          # sidecars (.el, .elc, .luac) as require()-able Lua source files.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("work/game_root/Engine/GameSetup.lua")
+          source = p.read_text(encoding="utf-8")
+          old = '''  local files = love.filesystem.getDirectoryItems("Src/States")
+          for i = 1, #files do
+            local name = files[i]:gsub("%.lua", "")
+            local name_2 = name:gsub("%.el", "")
+            if name_2:find("Backup") == nil then
+              local obj = require("Src/States/" .. name_2)
+              modes[obj.name] = obj
+            end
+          end'''
+          new = '''  local files = love.filesystem.getDirectoryItems("Src/States")
+          for i = 1, #files do
+            -- Only load actual Lua source modules. Directory entries such as
+            -- AIMode.elc must never be transformed into a fake "AIModec" module.
+            local moduleName = files[i]:match("^(.*)%.lua$")
+            if moduleName and moduleName:find("Backup") == nil then
+              local obj = require("Src/States/" .. moduleName)
+              modes[obj.name] = obj
+            end
+          end'''
+          if source.count(old) != 1:
+              raise SystemExit("Expected original GameSetup state-loading loop was not found exactly once.")
+          source = source.replace(old, new, 1)
+          p.write_text(source, encoding="utf-8")
+          print("GameSetup now loads only .lua state modules.")
+          PY
+
           luajit -b "$ROOT/main.lua" /dev/null
-          echo "Patched original main.lua passes LuaJIT syntax validation."
-          grep -n -E 'loadDesktopIntegration|_Dir =|function love.load' "$ROOT/main.lua"
+          luajit -b "$ROOT/Engine/GameSetup.lua" /dev/null
+
+          # Regression test the exact extension filter against the failing
+          # sidecar name and the corresponding real Lua module.
+          cat > work/test_state_module_filter.lua <<'LUA'
+          local files = {
+              "AIMode.elc",
+              "AIMode.el",
+              "AIMode.luac",
+              "AIMode.lua",
+              "BackupMode.lua"
+          }
+          love = {
+              filesystem = {
+                  getDirectoryItems = function(path)
+                      assert(path == "Src/States")
+                      return files
+                  end
+              }
+          }
+          local loaded = {}
+          package.preload["Src/States/AIMode"] = function()
+              loaded.AIMode = true
+              return { name = "AI" }
+          end
+          local modes = {}
+          local listed = love.filesystem.getDirectoryItems("Src/States")
+          for i = 1, #listed do
+              local moduleName = listed[i]:match("^(.*)%.lua$")
+              if moduleName and moduleName:find("Backup") == nil then
+                  local obj = require("Src/States/" .. moduleName)
+                  modes[obj.name] = obj
+              end
+          end
+          assert(loaded.AIMode == true, "AIMode.lua was not loaded")
+          assert(modes.AI ~= nil, "AI state was not registered")
+          print("State-module extension regression test passed.")
+          LUA
+          luajit work/test_state_module_filter.lua
+          echo "GameSetup state-module patch passed LuaJIT syntax and regression tests."
+          grep -n -A10 -B2 'Only load actual Lua source modules' "$ROOT/Engine/GameSetup.lua"
 
       - name: Capture recovered GlobalVariables source
         if: always()
