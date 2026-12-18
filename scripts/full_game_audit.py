@@ -11,8 +11,12 @@ from pathlib import Path
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "work/game_root")
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "work/full_game_audit")
+if not ROOT.is_dir():
+    raise SystemExit(f"Game root does not exist or is not a directory: {ROOT}")
 OUT.mkdir(parents=True, exist_ok=True)
 files = sorted(p for p in ROOT.rglob("*") if p.is_file())
+if not files:
+    raise SystemExit(f"Game root contains no files; refusing to report an empty audit as success: {ROOT}")
 counts = Counter(p.suffix.lower() or "[no extension]" for p in files)
 issues = []
 inventory = []
@@ -41,16 +45,20 @@ for path in files:
         continue
 
     if path.suffix.lower() == ".lua":
-        check = subprocess.run(
-            ["luajit", "-b", str(path), "/dev/null"],
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-        )
+        try:
+            check = subprocess.run(
+                ["luajit", "-b", str(path), "/dev/null"],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except FileNotFoundError:
+            raise SystemExit("LuaJIT executable not found; cannot validate Lua syntax.")
         lua_rows.append((rel, check.returncode, check.stdout[-1200:].strip()))
         if check.returncode:
             issues.append(("LUA_SYNTAX_ERROR", rel, check.stdout[-1200:].strip()))
 
     if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".ogg", ".wav", ".mp3", ".ttf", ".otf"}:
-        head = path.read_bytes()[:16]
+        with path.open("rb") as asset_file:
+            head = asset_file.read(16)
         valid = True
         ext = path.suffix.lower()
         if ext == ".png": valid = head.startswith(b"\x89PNG\r\n\x1a\n")
