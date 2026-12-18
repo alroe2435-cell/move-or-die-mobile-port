@@ -153,6 +153,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: love-mod-source-inventory
-          path: work/love_mod_source_inventory.txt
+          path: |
+            work/love_mod_source_inventory.txt
+            work/game_sources/
           if-no-files-found: warn
           retention-days: 30
