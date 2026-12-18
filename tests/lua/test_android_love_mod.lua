@@ -27,7 +27,7 @@ for _, name in ipairs({
   "resetRendering", "updateRendering", "createDynamicBatches",
   "renderGame", "renderDebug", "renderUI", "renderUIAbove",
   "renderOutlineCache", "addLuaRenderable", "removeLuaRenderable",
-  "addLuaBatchRenderable", "updateSpatialHash", "addFace",
+  "addLuaBatchRenderable", "updateSpatialHash", "addFace", "newAnimation",
   "loadFaceMasks", "removeSkin", "setStdShader",
 }) do
   assert(type(mod[name]) == "function", "missing love.mod." .. name)
@@ -40,6 +40,7 @@ local image = {
 local world = mod.newGameObject(10, 20, "hero", image)
 assert(world:getX() == 10 and world:getY() == 20, "world object initial position")
 assert(world:getWidth() == 64 and world:getHeight() == 32, "world object image dimensions")
+assert(world:GetWidth() == 64 and world:GetHeight() == 32, "legacy width aliases")
 world:setX(30)
 world:setY(40)
 world:setAngle(0.5)
@@ -144,6 +145,42 @@ frames:setPlaying(true)
 mod.updateRendering(0.2, 1, false, 1, 1, 0, 0, 0)
 assert(frames:getFrameCount() == 2, "sprite sheet frame list is retained")
 assert(frames:getFrame() >= 1, "sprite sheet frame state is valid")
+
+local animationParent = mod.newGameObject(0, 0, "animation-parent", image)
+animationParent:setInitialized(false)
+animationParent:setAnimationUpdate(true)
+local animatedChild = animationParent:newChild(0, 0, "body", image)
+local animation = mod.newAnimation(animationParent, "JoeBlueSheet")
+animation:startAnimationDesc("Run", 2)
+animation:startPartDesc("Run", "Body")
+animation:addFrame("Run", "Body", 10, 20, 2, 3, 0.5, 0.75, 4, nil)
+animation:addFrame("Run", "Body", 20, 30, 1, 1, 0, 1, 5, nil)
+animation:initializeChild("Body", animatedChild)
+animation:gotoAndPlay("Run")
+animation:update(0)
+assert(animatedChild:getX() == 10 and animatedChild:getY() == 20, "animation applies first frame position")
+assert(animatedChild:getScaleX() == 2 and animatedChild:getScaleY() == 3, "animation applies first frame scale")
+assert(animatedChild:getAngle() == 0.5 and animatedChild:getAlpha() == 0.75, "animation applies first frame rotation and alpha")
+assert(animation:getCurrentFrameName() == "Run" and animation:getFrameCount() == 2, "animation frame metadata")
+animation:setPaused(true)
+animation:update(1)
+assert(animation:getFrame() == 1, "paused animation does not advance")
+animation:setPaused(false)
+animation:setAnimationSpeed(60)
+animation:update(1 / 60)
+assert(animation:getFrame() == 2, "playing animation advances by frame duration")
+animation:gotoAndStop("Run", 1)
+assert(animation:getFrame() == 1, "gotoAndStop selects requested frame")
+assert(animation:getTotalFrames() == 2, "animation total frame count")
+assert(animation:isAtEnd() == false, "animation end state is reported")
+animation:toggleWait(true)
+animation:setStopFrame(true)
+local sound = {playCount = 0, Play = function(self) self.playCount = self.playCount + 1 end}
+animation:attachSound("Run", 2, sound)
+animation:removeSound(sound)
+animation:reinitialize()
+animation:destroy()
+assert(animationParent:getInitialized() == true, "animation initialization releases parent render gate")
 
 mod.addFace("skin", "Eyes", 10, 10, 0, {}, 0, {})
 mod.loadFaceMasks()
