@@ -53,7 +53,9 @@ jobs:
           gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "MoveOrDie-Android-Release" --dir diagnostics
           APK_PATH="$(find diagnostics -maxdepth 3 -type f -name '*.apk' -print -quit)"
           test -n "$APK_PATH" && test -s "$APK_PATH"
-          mv "$APK_PATH" diagnostics/MoveOrDie.apk
+          if [[ "$APK_PATH" != "diagnostics/MoveOrDie.apk" ]]; then
+            mv "$APK_PATH" diagnostics/MoveOrDie.apk
+          fi
           sha256sum diagnostics/MoveOrDie.apk | tee diagnostics/apk_sha256.txt
           unzip -Z1 diagnostics/MoveOrDie.apk | grep -E '^lib/[^/]+/.*\.so$' > diagnostics/apk_abis.txt || true
 
