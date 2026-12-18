@@ -32,8 +32,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y binutils unzip
+          sudo apt-get install -y binutils unzip luajit
           unzip -oq audit/downloads/dlls.zip -d audit/unpacked/dlls
+          cp audit/downloads/liblove.dll audit/unpacked/dlls/liblove.dll
           unzip -oq audit/downloads/Decrypted_MoD_Code.zip -d audit/unpacked/game
           mkdir -p audit/unpacked/apk
           unzip -oq audit/downloads/MoveOrDie.apk 'lib/*/*.so' -d audit/unpacked/apk
