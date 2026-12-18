@@ -24,7 +24,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh workflow run diagnose_android_runtime.yml \
-            --repo "$GITHUB_REPOSITORY" \
-            --ref fix/love-mod-compatibility
+          gh workflow run diagnose_android_runtime.yml --repo "$GITHUB_REPOSITORY" --ref fix/love-mod-compatibility
           echo "Scheduled Android emulator QA dispatched for fix/love-mod-compatibility."
