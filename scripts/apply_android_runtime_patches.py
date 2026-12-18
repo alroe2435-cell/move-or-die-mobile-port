@@ -27,8 +27,11 @@ for index, patch in enumerate(patches, 1):
         raise SystemExit(f"Patch {index} may only target .lua source files.")
     if not isinstance(old, str) or not old or not isinstance(new, str) or not isinstance(expected, int) or expected != 1:
         raise SystemExit(f"Patch {index} must provide non-empty old text, new text, and expected_count=1.")
-    target = (ROOT / rel).resolve()
-    if ROOT not in target.parents or target.is_symlink() or not target.is_file():
+    unresolved_target = ROOT / rel
+    if unresolved_target.is_symlink():
+        raise SystemExit(f"Patch {index} target is a symlink; refusing to follow it: {rel}")
+    target = unresolved_target.resolve()
+    if ROOT not in target.parents or not target.is_file():
         raise SystemExit(f"Patch {index} target is missing or escapes the extracted game root: {rel}")
     source = target.read_text(encoding="utf-8")
     count = source.count(old)
