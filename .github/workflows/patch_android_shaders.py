@@ -72,6 +72,51 @@ replacements = [
     ("number stepY = 10/textureDimensions.y;", "number stepY = 10.0/textureDimensions.y;", 1),
     ("number maxr=450;", "number maxr=450.0;", 1),
 ]
+# Strict GLES shader fixes confirmed by the Android emulator's compiler diagnostics.
+replacements.extend([
+    ("hsv(hue, 1, 1)", "hsv(hue, 1.0, 1.0)", 1),
+    ("128.0/255", "128.0/255.0", 2),
+    ("16.0/255", "16.0/255.0", 2),
+    ("2 * uv.x", "2.0 * uv.x", 2),
+    ("* 2 * size", "* 2.0 * size", 1),
+    ("step(1, i)", "step(1.0, i)", 2),
+    ("step(2, i)", "step(2.0, i)", 2),
+    ("step(3, i)", "step(3.0, i)", 2),
+    ("grid / (stepped_passes - 1)", "grid / (float(stepped_passes) - 1.0)", 1),
+    ("mix(stepped_passes * stepped_passes, 1, fraction)", "mix(float(stepped_passes * stepped_passes), 1.0, fraction)", 1),
+    ("tc.x/401", "tc.x/401.0", 1),
+    ("tc.y/409", "tc.y/409.0", 1),
+    ("tc.x/199", "tc.x/199.0", 1),
+    ("tc.y/211", "tc.y/211.0", 1),
+    ("tc.x/223", "tc.x/223.0", 1),
+    ("tc.y/227", "tc.y/227.0", 1),
+    ("tc*2-0.5", "tc*2.0-0.5", 1),
+    ("screen_coords.x/period*2.11+time*2", "screen_coords.x/period*2.11+time*2.0", 1),
+    ("screen_coords.x/period*2.23-time*2", "screen_coords.x/period*2.23-time*2.0", 1),
+    ("screen_coords.x/period*4.01+time*3", "screen_coords.x/period*4.01+time*3.0", 1),
+    ("screen_coords.x/period*4.09-time*3", "screen_coords.x/period*4.09-time*3.0", 1),
+    ("wavePos.x/401", "wavePos.x/401.0", 2),
+    ("wavePos.x/409", "wavePos.x/409.0", 2),
+    ("wavePos.x/211", "wavePos.x/211.0", 2),
+    ("wavePos.x/223", "wavePos.x/223.0", 2),
+    ("pixel_coords.y = 1 - pixel_coords.y;", "pixel_coords.y = 1.0 - pixel_coords.y;", 1),
+    ("1 / (1+f*f)", "1.0 / (1.0+f*f)", 1),
+    ("dist - (pixel_coords.x + dist - right)) / dist, 1)", "dist - (pixel_coords.x + dist - right)) / dist, 1.0)", 1),
+    ("p.x=abs(p.x-1920/2);", "p.x=abs(p.x-1920.0/2.0);", 1),
+    ("length(p-vec2(0, 440))-250", "length(p-vec2(0.0, 440.0))-250.0", 1),
+    ("max(690-p.y, p.y-845)", "max(690.0-p.y, p.y-845.0)", 1),
+    ("vec2(360, 70), 15", "vec2(360.0, 70.0), 15.0", 1),
+    ("1 - (1-2*", "1.0 - (1.0-2.0*", 3),
+    (": 2*res.", ": 2.0*res.", 3),
+    ("27/255.0", "27.0/255.0", 1),
+    ("(237-27)/255.0", "(237.0-27.0)/255.0", 1),
+    ("p.x-=1920/2;", "p.x-=1920.0/2.0;", 1),
+    ("p.y-=1080/2+40;", "p.y-=1080.0/2.0+40.0;", 1),
+    ("time*3", "time*3.0", 2),
+    ("time*2", "time*2.0", 2),
+    ("time*1", "time*1.0", 2),
+    ("a*=15/3.14159265359;", "a*=15.0/3.14159265359;", 1),
+])
 replacements.extend((f"pow(scale, {n})", f"pow(scale, {float(n):.1f})", 1) for n in range(1, 8))
 for old, new, expected in replacements:
     actual = source.count(old)
@@ -139,3 +184,16 @@ if shader_source.count(old_message) != 1:
 shader_source = shader_source.replace(old_message, new_message, 1)
 shader_path.write_text(shader_source, encoding="utf-8")
 print("Applied guarded Android GLES shader fixes and exhaustive runtime shader diagnostics.")
+
+
+old_std = """    love.mod.setStdShader("ColorTransform", array.ColorTransform)
+    love.mod.setStdShader("Outline", array.Outline)"""
+new_std = """    if love.mod and type(love.mod.setStdShader) == "function" then
+      love.mod.setStdShader("ColorTransform", array.ColorTransform)
+      love.mod.setStdShader("Outline", array.Outline)
+    else
+      print("[AndroidCompatibility] love.mod.setStdShader is unavailable in upstream LÖVE 11.5; standard-shader registration skipped.")
+    end"""
+if shader_source.count(old_std) != 1:
+    raise SystemExit("Could not uniquely locate legacy love.mod standard-shader registration.")
+shader_source = shader_source.replace(old_std, new_std, 1)
