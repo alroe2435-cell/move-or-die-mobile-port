@@ -23,6 +23,7 @@ on:
     branches:
       - main
       - fix/lua-bytecode-compatibility
+      - fix/love-mod-compatibility
 
 permissions:
   contents: read
@@ -62,10 +63,10 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Check out trusted default branch only
+      - name: Check out the exact failed run revision
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: true
 
       - name: Select failed build run
@@ -108,10 +109,12 @@ jobs:
       - name: Create isolated repair branch
         env:
           RUN_ID: ${{ steps.target.outputs.run_id }}
+          BASE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
           git switch -c "ai-repair/run-$RUN_ID"
+          echo "base_branch=$BASE_BRANCH" >> "$GITHUB_OUTPUT"
 
       - name: Ask OpenAI to diagnose and propose a constrained patch
         id: ai
@@ -132,6 +135,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ steps.target.outputs.run_id }}
+          BASE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -142,7 +146,7 @@ jobs:
           git push origin "HEAD:ai-repair/run-$RUN_ID"
           gh pr create \
             --repo "$GITHUB_REPOSITORY" \
-            --base main \
+            --base "$BASE_BRANCH" \
             --head "ai-repair/run-$RUN_ID" \
             --title "AI-proposed Android build repair (run $RUN_ID)" \
             --body-file diagnostics/ai-repair-summary.md
