@@ -254,6 +254,26 @@ animation:destroy()
 mod.addFace("skin", "Eyes", 10, 10, 0, {}, 0, {})
 mod.loadFaceMasks()
 mod.removeSkin("skin")
+local colorShaderCalls = {}
+local colorShader = {
+  send = function(_, name, value)
+    colorShaderCalls[name] = value
+  end,
+}
+mod.setStdShader("ColorTransform", colorShader)
+world:setAlpha(0.5)
+world:setColorTransform({
+  1, 0, 0, 0, 0,
+  0, 1, 0, 0, 0,
+  0, 0, 1, 0, 0,
+  0, 0, 0, 1, 0,
+})
+world:render()
+assert(colorShaderCalls.array and colorShaderCalls.array[1] == 1, "ColorTransform shader receives the object matrix")
+assert(colorShaderCalls.Alpha == 0.5, "ColorTransform shader receives object alpha")
+world:setAlpha(1)
+world:setColorTransform(nil)
+
 mod.setStdShader("standard", {})
 mod.createDynamicBatches()
 mod.updateSpatialHash()
