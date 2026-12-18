@@ -3,3 +3,4 @@ Run immediate Android emulator runtime check, then continue scheduled six-hour h
 Trigger read-only native audit for DLL, APK shared libraries, and RenderingSystem.el.
 
 Run emulator against freshly published build 50286575930 APK; capture startup diagnostics.
+Runtime verification requested for current love.mod compatibility APK; test exact build artifact on Android emulator and capture launch, foreground, screenshot, PID, and logcat evidence.
