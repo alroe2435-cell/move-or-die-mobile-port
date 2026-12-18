@@ -11,6 +11,8 @@ on:
       - ".github/workflows/diagnose_android_runtime.yml"
       - ".github/workflows/ai_repair_agent.yml"
       - "scripts/ai_repair_agent.py"
+      - "scripts/apply_android_runtime_patches.py"
+      - "scripts/android_runtime_patches.json"
       - "diagnostics/**"
 
 permissions:
