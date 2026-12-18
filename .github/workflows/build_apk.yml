@@ -1170,8 +1170,42 @@ jobs:
           if new_assignment not in source:
               raise SystemExit("Chromatic GLES float assignment regression check failed.")
 
+          # Audit-confirmed GLSL ES scalar type fixes across the original shader set.
+          # Every replacement is count-guarded so source drift fails safely.
+          shader_fixes = [
+              ("direction * 2", "direction * 2.0", 4),
+              ("direction * 3", "direction * 3.0", 4),
+              ("direction * 4", "direction * 4.0", 4),
+              ("dp.x >= 0 && dp.y >= 0", "dp.x >= 0.0 && dp.y >= 0.0", 5),
+              ("(8-16*abs(x))*x", "(8.0-16.0*abs(x))*x", 5),
+              ("tc.x<0 || tc.x>1 || tc.y<0 || tc.y>1",
+               "tc.x<0.0 || tc.x>1.0 || tc.y<0.0 || tc.y>1.0", 2),
+              ("number alpha = 4 * pixel.a;", "number alpha = 4.0 * pixel.a;", 1),
+              ("number stepX = 10/textureDimensions.x;", "number stepX = 10.0/textureDimensions.x;", 1),
+              ("number stepY = 10/textureDimensions.y;", "number stepY = 10.0/textureDimensions.y;", 1),
+              ("number maxr=450;", "number maxr=450.0;", 1),
+              ("pow(scale, 1)", "pow(scale, 1.0)", 1),
+              ("pow(scale, 2)", "pow(scale, 2.0)", 1),
+              ("pow(scale, 3)", "pow(scale, 3.0)", 1),
+              ("pow(scale, 4)", "pow(scale, 4.0)", 1),
+              ("pow(scale, 5)", "pow(scale, 5.0)", 1),
+              ("pow(scale, 6)", "pow(scale, 6.0)", 1),
+              ("pow(scale, 7)", "pow(scale, 7.0)", 1),
+          ]
+          for old, new, expected in shader_fixes:
+              actual = source.count(old)
+              if actual != expected:
+                  raise SystemExit(
+                      f"Shader GLES audit expected {expected} occurrences of {old!r}; found {actual}."
+                  )
+              source = source.replace(old, new)
+
+          for _, new, _ in shader_fixes:
+              if new not in source:
+                  raise SystemExit(f"Shader GLES regression check failed: {new!r} is absent.")
+
           p.write_text(source, encoding="utf-8")
-          print("Converted extern uniform initializers and corrected Chromatic GLSL ES scalar types.")
+          print("Converted extern uniform initializers and applied count-guarded GLSL ES scalar fixes across the audited shaders.")
           PY
 
           luajit -b "$ROOT/main.lua" /dev/null
