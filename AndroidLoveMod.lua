@@ -1302,6 +1302,14 @@ function AndroidLoveMod.install(love)
     self._animationSpeed = math.max(0, number(value, 1))
   end
 
+  function Animation:setDelay(animationName, seconds)
+    self._delays[animationName] = math.max(1 / 240, number(seconds, 1 / 60))
+  end
+
+  function Animation:setGameObj(gameObject)
+    self._gameObject = gameObject
+  end
+
   function Animation:setPaused(value)
     self._paused = not not value
   end
@@ -1345,9 +1353,10 @@ function AndroidLoveMod.install(love)
     dt = math.max(0, number(dt))
     if self._justCreated then self._justCreated = false end
     if self._playing and not self._paused and not self._waiting then
-      self._elapsed = self._elapsed + dt * 60 * self._animationSpeed
-      while self._elapsed >= 1 do
-        self._elapsed = self._elapsed - 1
+      local delay = math.max(1 / 240, number(self._delays[self._currentAnimation], 1 / 60))
+      self._elapsed = self._elapsed + dt * self._animationSpeed
+      while self._animationSpeed > 0 and self._elapsed >= delay do
+        self._elapsed = self._elapsed - delay
         local data = currentAnimationData(self)
         if not data or data.frameCount <= 0 then
           self._playing = false
@@ -1372,6 +1381,7 @@ function AndroidLoveMod.install(love)
         end
         applyAnimationFrame(self)
         playAnimationSounds(self)
+        delay = math.max(1 / 240, number(self._delays[self._currentAnimation], 1 / 60))
         if not self._playing then break end
       end
     else
@@ -1421,6 +1431,8 @@ function AndroidLoveMod.install(love)
       _frame = 1,
       _elapsed = 0,
       _animationSpeed = 1,
+      _delays = {},
+      _gameObject = nil,
       _playing = false,
       _paused = false,
       _waiting = false,
