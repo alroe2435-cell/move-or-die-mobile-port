@@ -317,17 +317,105 @@ function AndroidLoveMod.install(love)
     return false
   end
 
-  local function setDrawColor(object)
+  local identityColorMatrix = {
+    1, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,
+    0, 0, 1, 0, 0,
+    0, 0, 0, 1, 0,
+  }
+
+  local function normalizeColorMatrix(value)
+    if type(value) ~= "table" then
+      return nil
+    end
+    local result = {}
+    if #value >= 20 then
+      for i = 1, 20 do
+        result[i] = number(value[i], identityColorMatrix[i])
+      end
+      return result
+    end
+    if #value == 4 and type(value[1]) == "table" then
+      for row = 1, 4 do
+        for column = 1, 5 do
+          result[(row - 1) * 5 + column] = number(value[row][column], identityColorMatrix[(row - 1) * 5 + column])
+        end
+      end
+      return result
+    end
+    return nil
+  end
+
+  local function multiplyColorMatrices(a, b)
+    local result = {}
+    for row = 0, 3 do
+      for column = 0, 3 do
+        local value = 0
+        for k = 0, 3 do
+          value = value + a[row * 5 + k + 1] * b[k * 5 + column + 1]
+        end
+        result[row * 5 + column + 1] = value
+      end
+      local bias = a[row * 5 + 5]
+      for k = 0, 3 do
+        bias = bias + a[row * 5 + k + 1] * b[k * 5 + 5]
+      end
+      result[row * 5 + 5] = bias
+    end
+    return result
+  end
+
+  local function matrixForObject(object)
+    local matrix = copyArray(identityColorMatrix, 20)
+    local transform = normalizeColorMatrix(object._colorTransform)
+    local hard = normalizeColorMatrix(object._hardMatrix)
+    local post = normalizeColorMatrix(object._postColorMatrix)
+    if transform then matrix = multiplyColorMatrices(transform, matrix) end
+    if hard then matrix = multiplyColorMatrices(hard, matrix) end
+    if post then matrix = multiplyColorMatrices(post, matrix) end
+    return matrix
+  end
+
+  local function applyColorShader(object)
+    local shader = standardShaders.ColorTransform
+    if not shader or type(graphics.setShader) ~= "function" then
+      return false, nil
+    end
+    local previousShader = type(graphics.getShader) == "function" and graphics.getShader() or nil
+    local matrix = matrixForObject(object)
+    local alpha = number(object._alpha, 1)
+    if alpha > 1 then alpha = alpha / 255 end
+    local overwrite = {0, 0, 0, 0}
+    if number(object._whiten) > 0 then
+      overwrite = {1, 1, 1, number(object._whiteAlpha, 1)}
+    elseif type(object._hardCodeColor) == "table" then
+      local r, g, b, a = colorValues(object._hardCodeColor, 0)
+      overwrite = {r / 255, g / 255, b / 255, a / 255}
+    end
+    if type(shader.send) == "function" then
+      pcall(shader.send, shader, "array", matrix)
+      pcall(shader.send, shader, "Alpha", alpha)
+      pcall(shader.send, shader, "maskOn", 0)
+      pcall(shader.send, shader, "maskXY", {0, 0})
+      pcall(shader.send, shader, "overwriteColor", overwrite)
+    end
+    graphics.setShader(shader)
+    return true, previousShader
+  end
+
+  local function setDrawColor(object, shaderActive)
     if type(graphics.setColor) ~= "function" then
       return
     end
     local tint = object._renderColor or object._tint
     local r, g, b, a = colorValues(tint, 255)
-    local alpha = number(object._alpha, 1)
-    if alpha <= 1 then
-      a = a * alpha
-    else
-      a = alpha
+    if not shaderActive then
+      local alpha = number(object._alpha, 1)
+      if alpha <= 1 then
+        a = a * alpha
+      else
+        a = alpha
+      end
     end
     graphics.setColor(r, g, b, a)
   end
@@ -472,13 +560,17 @@ function AndroidLoveMod.install(love)
           if offsetY == nil then offsetY = height / 2 end
           offsetX = offsetX + number(object._paddingX)
           offsetY = offsetY + number(object._paddingY)
-          setDrawColor(object)
+          local shaderActive, previousShader = applyColorShader(object)
+          setDrawColor(object, shaderActive)
           if object._quad then
             graphics.draw(image, object._quad, transform.x, transform.y, transform.angle,
               scaleX, scaleY, offsetX, offsetY)
           else
             graphics.draw(image, transform.x, transform.y, transform.angle,
               scaleX, scaleY, offsetX, offsetY)
+          end
+          if shaderActive and type(graphics.setShader) == "function" then
+            graphics.setShader(previousShader)
           end
           if type(graphics.setColor) == "function" then
             graphics.setColor(255, 255, 255, 255)
