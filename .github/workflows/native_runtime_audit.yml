@@ -2,9 +2,9 @@ name: Audit Move or Die Native Runtime
 
 on:
   push:
-    branches: [main]
+    branches: [main, diagnostics/love-mod-android-port]
     paths:
-      - "diagnostics/native-audit-trigger.txt"
+      - ".github/workflows/native_runtime_audit.yml"
   workflow_dispatch:
 
 permissions:
