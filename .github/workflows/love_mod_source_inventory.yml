@@ -3,7 +3,7 @@ name: Inspect Original love.mod Source Availability
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/love-mod-contract-audit]
     paths:
       - ".github/workflows/love_mod_source_inventory.yml"
 
@@ -29,6 +29,8 @@ jobs:
             --pattern "src+engine" --pattern "liblove.dll" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" \
             --pattern "dlls.zip" --dir work/downloads
+          gh release download Fun --repo "$GITHUB_REPOSITORY" \
+            --pattern "assets.zip" --dir work/downloads
           file work/downloads/*
           if unzip -tq work/downloads/src+engine >/dev/null 2>&1; then
             unzip -oq work/downloads/src+engine -d work/src_engine
@@ -105,6 +107,45 @@ jobs:
           report = Path("work/love_mod_source_inventory.txt")
           report.write_text("\n".join(lines) + "\n")
           print(report.read_text())
+          PY
+
+      - name: Extract game-side contracts used by love.mod
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/game_sources
+          archive="work/downloads/assets.zip"
+          for path in \
+            Engine/GameObject.lua Engine/GameObject.luac Engine/GameObject.el \
+            Engine/SpriteBatch.lua Engine/SpriteBatch.luac Engine/SpriteBatch.el \
+            Engine/RenderingSystem.lua Engine/RenderingSystem.luac Engine/RenderingSystem.el \
+            Engine/JoeClass.lua Engine/GlobalVariables.lua Engine/ShapeDetection.lua; do
+            out="work/game_sources/$(echo "$path" | tr '/' '_')"
+            if unzip -Z1 "$archive" | grep -Fxq "$path"; then
+              unzip -p "$archive" "$path" > "$out"
+              echo "EXTRACTED $path ($(wc -c < "$out") bytes)"
+            else
+              echo "NOT_FOUND $path"
+            fi
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("work/game_sources")
+          lines = ["GAME-SIDE love.mod CONTRACT EVIDENCE"]
+          for p in sorted(root.glob("*")):
+              data = p.read_bytes()
+              try:
+                  s = data.decode("utf-8")
+              except UnicodeDecodeError:
+                  lines += [f"\\n===== {p.name}: NON-TEXT ({len(data)} bytes; prefix={data[:8].hex()}) ====="]
+                  continue
+              lines += [f"\\n===== {p.name} ({len(data)} bytes) ====="]
+              for i, line in enumerate(s.splitlines(), 1):
+                  if "love.mod" in line or re.search(r"function .*(:new|\\.new|:render|:update)|c0[:.]|SpriteBatch", line):
+                      lines.append(f"{i}: {line[:400]}")
+          Path("work/game_sources/love_mod_contract_evidence.txt").write_text("\\n".join(lines) + "\\n")
+          print("\\n".join(lines))
           PY
 
       - name: Upload inventory report
