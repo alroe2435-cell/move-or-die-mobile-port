@@ -1083,6 +1083,70 @@ jobs:
           print("GameSetup now loads only .lua state modules.")
           PY
 
+          # Android OpenGL ES rejects initializers on LÖVE extern uniforms.
+          # Keep the original shader behavior by moving those defaults to shader:send().
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("work/game_root/Engine/Shaders.lua")
+          source = p.read_text(encoding="utf-8")
+
+          declarations = {
+              "extern int maskOn = 0;": "extern int maskOn;",
+              "extern vec2 maskXY = vec2(0.0);": "extern vec2 maskXY;",
+              "extern vec4 overwriteColor = vec4(0.0);": "extern vec4 overwriteColor;",
+              "extern vec2 param = vec2(0.0,0.003);": "extern vec2 param;",
+              "extern vec2 screenScale = vec2(1, 1);": "extern vec2 screenScale;",
+              "extern number dist = 100.0;": "extern number dist;",
+              "extern number left = 0.0;": "extern number left;",
+              "extern number right = 0.0;": "extern number right;",
+              "extern number radius = 100.0;": "extern number radius;",
+              "extern number padding = 20.0;": "extern number padding;",
+              "extern number feathering = 1.0;": "extern number feathering;",
+          }
+
+          for old, new in declarations.items():
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one occurrence of {old!r}; found {count}.")
+              source = source.replace(old, new, 1)
+
+          defaults = {
+              "ColorTransform": [
+                  'shader:send("maskOn", 0)',
+                  'shader:send("maskXY", {0.0, 0.0})',
+                  'shader:send("overwriteColor", {0.0, 0.0, 0.0, 0.0})',
+              ],
+              "Chromatic": ['shader:send("param", {0.0, 0.003})'],
+              "WaveFill": ['shader:send("screenScale", {1.0, 1.0})'],
+              "HorizontalFade": [
+                  'shader:send("dist", 100.0)',
+                  'shader:send("left", 0.0)',
+                  'shader:send("right", 0.0)',
+              ],
+              "CircularFade": [
+                  'shader:send("radius", 100.0)',
+                  'shader:send("padding", 20.0)',
+                  'shader:send("feathering", 1.0)',
+              ],
+          }
+
+          for name, sends in defaults.items():
+              pattern = re.compile(
+                  rf'(?s)(  {re.escape(name)} = function\(self\).*?)(    return shader\n  end,)'
+              )
+              replacement = lambda m, sends=sends: (
+                  m.group(1) + "".join("    " + line + "\n" for line in sends) + m.group(2)
+              )
+              source, count = pattern.subn(replacement, source, count=1)
+              if count != 1:
+                  raise SystemExit(f"Could not safely add uniform defaults to {name}.")
+
+          p.write_text(source, encoding="utf-8")
+          print("Converted extern uniform initializers to Android-safe shader:send defaults.")
+          PY
+
           luajit -b "$ROOT/main.lua" /dev/null
           luajit -b "$ROOT/Engine/GameSetup.lua" /dev/null
 
