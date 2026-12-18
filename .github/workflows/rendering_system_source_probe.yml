@@ -3,6 +3,7 @@ name: Recover RenderingSystem Lua Source
 on:
   push:
     branches:
+      - main
       - debug/rendering-system-source-recovery
     paths:
       - ".github/workflows/rendering_system_source_probe.yml"
