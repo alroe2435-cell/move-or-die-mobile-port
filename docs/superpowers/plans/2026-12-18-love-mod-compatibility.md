@@ -78,7 +78,23 @@
 - [ ] **Step 4: Run GREEN** with `luajit tests/lua/test_android_love_mod.lua`; expected: all contract tests pass.
 - [ ] **Step 5: Commit** as `implement love.mod sprite and face support`.
 
-### Task 4: Android integration and runtime verification
+### Task 4: SolidAnimation timeline compatibility
+
+**Files:**
+- Modify: `AndroidLoveMod.lua`
+- Modify: `tests/lua/test_android_love_mod.lua`
+
+**Interfaces:**
+- Produces: `newAnimation(parentC0, sheetName)` and the animation object methods called by `Engine/SolidAnimation.lua`: `startAnimationDesc`, `startPartDesc`, `addFrame`, `initializeChild`, `update`, `reinitialize`, `gotoAndPlay`, `gotoAndStop`, `setPaused`, `setStopFrame`, `toggleWait`, sound attachment/removal, frame getters, and destruction.
+- Integrates animation updates with the parent GameObject's `setAnimationUpdate(true)` lifecycle.
+
+- [ ] **Step 1: Add failing tests** named `test_animation_descriptors_and_child_binding`, `test_animation_frame_application`, `test_animation_pause_and_stop`, and `test_animation_sound_lifecycle`.
+- [ ] **Step 2: Run RED** with `luajit tests/lua/test_android_love_mod.lua`; expected: the new animation API assertions fail before implementation.
+- [ ] **Step 3: Implement the timeline engine** from the recovered `Engine/SolidAnimation.lua` caller contract. Apply each frame's position, scale, rotation, alpha, depth, and color matrix to its bound child object; do not change physics bodies.
+- [ ] **Step 4: Run GREEN** with `luajit tests/lua/test_android_love_mod.lua`; expected: all object, rendering, face, and animation contract tests pass.
+- [ ] **Step 5: Commit** as `implement love.mod animation timelines`.
+
+### Task 5: Android integration and runtime verification
 
 **Files:**
 - Modify: `AndroidCompatibility.lua` generation/injection in `.github/workflows/build_apk.yml`
@@ -86,7 +102,7 @@
 - Modify: `tests/lua/test_android_love_mod.lua`
 
 **Interfaces:**
-- Consumes: complete `AndroidLoveMod.install(love)` from Tasks 1–3.
+- Consumes: complete `AndroidLoveMod.install(love)` from Tasks 1–4.
 - Produces: early Android installation of `love.mod` before `Engine/GlobalVariables` and other original modules load.
 
 - [ ] **Step 1: Add failing integration assertion** that loading the Android adapter installs `love.mod` before game modules.
