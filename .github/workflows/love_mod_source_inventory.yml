@@ -59,7 +59,8 @@ jobs:
               "luaopen_love_mod", "createDynamicBatches", "renderGame", "renderUI",
               "renderUIAbove", "renderOutlineCache", "updateRendering", "resetRendering",
               "addFace", "loadFaceMasks", "removeSkin", "addLuaRenderable",
-              "removeLuaRenderable", "updateSpatialHash", "setStdShader"
+              "removeLuaRenderable", "addLuaBatchRenderable", "updateSpatialHash", "setStdShader",
+              "newGameObject", "patchObject", "newDynamicObject", "newUIObject"
           ]
           text_hits = []
           for p in all_files:
@@ -131,6 +132,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import subprocess
           root = Path("work/game_sources")
           lines = ["GAME-SIDE love.mod CONTRACT EVIDENCE"]
           for p in sorted(root.glob("*")):
@@ -138,7 +140,10 @@ jobs:
               try:
                   s = data.decode("utf-8")
               except UnicodeDecodeError:
-                  lines += [f"\n===== {p.name}: NON-TEXT ({len(data)} bytes; prefix={data[:8].hex()}) ====="]
+                  lines += [f"\n===== {p.name}: BYTECODE STRINGS ({len(data)} bytes; prefix={data[:8].hex()}) ====="]
+                  result = subprocess.run(["strings", "-a", str(p)], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                  selected = [line for line in result.stdout.splitlines() if re.search(r"love|mod|render|batch|face|skin|spatial|shader|quad|sprite|hash|GameObject|newDynamicObject|newUIObject|patchObject|newGameObject", line, re.I)]
+                  lines.extend(selected[:160])
                   continue
               lines += [f"\n===== {p.name} ({len(data)} bytes) ====="]
               for i, line in enumerate(s.splitlines(), 1):
@@ -169,36 +174,38 @@ jobs:
           import subprocess
           root = Path("work/game_sources")
           decoder = next(Path("work/decompiler").rglob("lua-decompiler"))
-          targets = ["Engine_GameObject.lua", "Engine_SpriteBatch.lua", "Engine_RenderingSystem.lua", "Engine_JoeClass.lua"]
+          targets = ["Engine_GameObject", "Engine_SpriteBatch", "Engine_RenderingSystem", "Engine_JoeClass"]
           report = []
-          for name in targets:
-              src = root / name
-              if not src.is_file():
-                  report.append(f"MISSING {name}")
-                  continue
-              raw = src.read_bytes()
-              if not raw.startswith(b"\x1bLJ"):
-                  report.append(f"NOT_LUAJIT_BYTECODE {name} header={raw[:4].hex()}")
-                  continue
-              recovered = root / (name[:-4] + ".recovered.lua")
-              temp = root / (name[:-4] + ".decompiled.tmp")
+          for base in targets:
               accepted = False
-              for mode in ("--decompile", "--deobfuscate"):
-                  temp.unlink(missing_ok=True)
-                  result = subprocess.run([str(decoder), str(src), str(temp), mode], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                  if result.returncode == 0 and temp.is_file() and temp.stat().st_size:
-                      check = subprocess.run(["luajit", "-b", str(temp), "/dev/null"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                      if check.returncode == 0:
-                          temp.replace(recovered)
-                          report.append(f"RECOVERED_AND_COMPILE_CHECKED {name} -> {recovered.name} ({recovered.stat().st_size} bytes)")
-                          accepted = True
-                          break
-                      report.append(f"REJECTED {name} {mode}: recovered output did not compile: {check.stdout[-1200:]}")
-                  else:
-                      report.append(f"FAILED {name} {mode}: exit={result.returncode}; {result.stdout[-1200:]}")
+              for suffix in (".luac", ".lua"):
+                  name = base + suffix
+                  src = root / name
+                  if not src.is_file():
+                      continue
+                  raw = src.read_bytes()
+                  if not raw.startswith(b"\\x1bLJ"):
+                      report.append(f"NOT_LUAJIT_BYTECODE {name} header={raw[:4].hex()}")
+                      continue
+                  recovered = root / (base + ".recovered.lua")
+                  temp = root / (base + ".decompiled.tmp")
+                  for mode in ("--decompile", "--deobfuscate"):
+                      temp.unlink(missing_ok=True)
+                      result = subprocess.run([str(decoder), str(src), str(temp), mode], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                      if result.returncode == 0 and temp.is_file() and temp.stat().st_size:
+                          check = subprocess.run(["luajit", "-b", str(temp), "/dev/null"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                          if check.returncode == 0:
+                              temp.replace(recovered)
+                              report.append(f"RECOVERED_AND_COMPILE_CHECKED {name} -> {recovered.name} ({recovered.stat().st_size} bytes)")
+                              accepted = True
+                              break
+                          report.append(f"REJECTED {name} {mode}: recovered output did not compile: {check.stdout[-1200:]}")
+                      else:
+                          report.append(f"FAILED {name} {mode}: exit={result.returncode}; {result.stdout[-1200:]}")
+                  if accepted:
+                      break
               if not accepted:
-                  temp.unlink(missing_ok=True)
-                  report.append(f"NO_VALID_SOURCE_RECOVERED {name}")
+                  report.append(f"NO_VALID_SOURCE_RECOVERED {base}")
           (root / "recovery_report.txt").write_text("\n".join(report) + "\n")
           print("\n".join(report))
           PY
