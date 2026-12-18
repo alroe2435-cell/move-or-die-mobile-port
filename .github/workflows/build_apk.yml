@@ -9,6 +9,8 @@ on:
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/diagnose_android_runtime.yml"
+      - ".github/workflows/ai_repair_agent.yml"
+      - "scripts/ai_repair_agent.py"
       - "diagnostics/**"
 
 permissions:
