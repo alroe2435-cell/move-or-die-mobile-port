@@ -1,0 +1,30 @@
+name: Scheduled Move or Die Android QA
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: move-or-die-scheduled-qa
+  cancel-in-progress: false
+
+jobs:
+  dispatch-runtime-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch emulator verification for the active port branch
+        env:
+          GH_TOKEN: \${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run diagnose_android_runtime.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref fix/love-mod-compatibility
+          echo "Scheduled Android emulator QA dispatched for fix/love-mod-compatibility."
