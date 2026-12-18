@@ -1318,6 +1318,7 @@ jobs:
             echo "::warning::Game tree was not extracted; full audit cannot run."
             exit 0
           fi
+          python3 -m py_compile scripts/full_game_audit.py
           python3 scripts/full_game_audit.py "$GITHUB_WORKSPACE/work/game_root" "$GITHUB_WORKSPACE/work/full_game_audit"
 
       - name: Upload full game-tree audit report
