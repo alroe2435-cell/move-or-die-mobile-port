@@ -251,6 +251,58 @@ function AndroidLoveMod.install(love)
     }
   end
 
+  local function makeCameraTransform(zoom, localZoom, cameraX, cameraY, rotation)
+    local totalZoom = number(zoom, 1) * number(localZoom, 1)
+    local angle = -number(rotation)
+    local centerX = type(graphics.getWidth) == "function" and graphics.getWidth() / 2 or 0
+    local centerY = type(graphics.getHeight) == "function" and graphics.getHeight() / 2 or 0
+    if centerX == 0 or centerY == 0 then
+      local screen = rawget(_G, "_Screen")
+      if screen then
+        centerX = number(screen.width, centerX * 2) / 2
+        centerY = number(screen.height, centerY * 2) / 2
+      end
+    end
+    local cosine = math.cos(angle)
+    local sine = math.sin(angle)
+    local cx = number(cameraX)
+    local cy = number(cameraY)
+    return {
+      x = centerX - totalZoom * (cx * cosine - cy * sine),
+      y = centerY - totalZoom * (cx * sine + cy * cosine),
+      angle = angle,
+      sx = totalZoom,
+      sy = totalZoom,
+      cameraX = cx,
+      cameraY = cy,
+      centerX = centerX,
+      centerY = centerY,
+      zoom = totalZoom,
+    }
+  end
+
+  local function withCameraTransform(camera, callback)
+    if not camera or type(callback) ~= "function" then
+      if type(callback) == "function" then callback() end
+      return
+    end
+    if type(graphics.push) == "function" then graphics.push() end
+    if type(graphics.translate) == "function" then
+      graphics.translate(camera.centerX, camera.centerY)
+    end
+    if type(graphics.scale) == "function" then
+      graphics.scale(camera.zoom, camera.zoom)
+    end
+    if type(graphics.rotate) == "function" then
+      graphics.rotate(camera.angle)
+    end
+    if type(graphics.translate) == "function" then
+      graphics.translate(-camera.cameraX, -camera.cameraY)
+    end
+    callback()
+    if type(graphics.pop) == "function" then graphics.pop() end
+  end
+
   local function objectMatchesPass(object, pass)
     if object._destroyed or object._visible == false or object._renderEnabled == false or object._initialized == false then
       return false
@@ -481,7 +533,7 @@ function AndroidLoveMod.install(love)
     return false
   end
 
-  local function renderPass(pass)
+  local function renderPass(pass, cameraTransform)
     local items = {}
     for i = 1, #objects do
       local object = objects[i]
@@ -505,14 +557,25 @@ function AndroidLoveMod.install(love)
     for i = 1, #items do
       local item = items[i]
       if item.kind == "object" then
-        drawTreeForPass(item.value, pass, nil)
+        local parentTransform = cameraTransform and not item.value._isUI and cameraTransform or nil
+        drawTreeForPass(item.value, pass, parentTransform)
       elseif item.kind == "batch" then
         if type(item.value.render) == "function" then
-          item.value:render(true)
+          local callback = function() item.value:render(true) end
+          if cameraTransform and item.value.isUI ~= true then
+            withCameraTransform(cameraTransform, callback)
+          else
+            callback()
+          end
         end
       elseif item.kind == "lua" then
         if type(item.value.render) == "function" then
-          item.value:render()
+          local callback = function() item.value:render() end
+          if cameraTransform and item.value.isUI ~= true then
+            withCameraTransform(cameraTransform, callback)
+          else
+            callback()
+          end
         end
       end
     end
@@ -1443,7 +1506,7 @@ function AndroidLoveMod.install(love)
   end
 
   function mod.renderUIAbove(zoom, localZoom, cameraX, cameraY, cameraRotation)
-    renderPass("above")
+    renderPass("above", makeCameraTransform(zoom, localZoom, cameraX, cameraY, cameraRotation))
   end
 
   function mod.renderDebug(zoom, localZoom, cameraX, cameraY, cameraRotation)
@@ -1459,12 +1522,14 @@ function AndroidLoveMod.install(love)
     if type(graphics.rectangle) ~= "function" then
       return
     end
+    local camera = makeCameraTransform(zoom, localZoom, cameraX, cameraY, cameraRotation)
     for i = 1, #objects do
       local object = objects[i]
       if object._drawOutline and not object._destroyed and object._visible then
-        local transform = worldTransform(object)
-        local width = object:getWidth()
-        local height = object:getHeight()
+        local transform = worldTransform(object, object._isUI and nil or camera)
+        local cameraScale = object._isUI and 1 or camera.zoom
+        local width = object:getWidth() * cameraScale
+        local height = object:getHeight() * cameraScale
         local r, g, b, a = colorValues(object._outlineColor, 255)
         if type(graphics.setColor) == "function" then
           graphics.setColor(r, g, b, a)
