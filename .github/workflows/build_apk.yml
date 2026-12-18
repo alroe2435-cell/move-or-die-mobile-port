@@ -1083,6 +1083,34 @@ jobs:
           print("GameSetup now loads only .lua state modules.")
           PY
 
+          # The desktop/server MoD analytics initializer currently crashes on Android:
+          # dcData is reported as a boolean instead of the expected data table.
+          # Analytics is non-essential to local gameplay; disable only its Android hooks.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("work/game_root/Engine/GameSetup.lua")
+          source = p.read_text(encoding="utf-8")
+          old_init = "  modAnalytics:init()"
+          new_init = """  if love._os == "Android" then
+              print("[AndroidCompatibility] Skipping server MoD analytics initialization on Android.")
+            else
+              modAnalytics:init()
+            end"""
+          old_update = "    modAnalytics:update()"
+          new_update = """    if love._os ~= "Android" then
+              modAnalytics:update()
+            end"""
+          if source.count(old_init) != 1 or source.count(old_update) != 1:
+              raise SystemExit("Expected exactly one MoD analytics init and update call; refusing an unsafe patch.")
+          source = source.replace(old_init, new_init, 1)
+          source = source.replace(old_update, new_update, 1)
+          p.write_text(source, encoding="utf-8")
+          print("Disabled only MoD server analytics init/update on Android.")
+          PY
+
+          luajit -b "$ROOT/Engine/GameSetup.lua" /dev/null
+
           # Apply the Android GLES fixes and shader runtime diagnostics from a standalone script.
           python3 -m py_compile .github/workflows/patch_android_shaders.py
           python3 .github/workflows/patch_android_shaders.py "$ROOT"
