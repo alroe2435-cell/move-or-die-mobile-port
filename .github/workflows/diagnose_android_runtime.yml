@@ -26,7 +26,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     name: Run existing APK in Android emulator (no build)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Download the already-built APK
         env:
@@ -98,7 +98,7 @@ jobs:
             echo "LAUNCH_EXIT_CODE=$?" >> diagnostics/result.txt
             mkdir -p diagnostics/stability
             : > diagnostics/stability_check.txt
-            for sample in $(seq 1 6); do
+            for sample in $(seq 1 30); do
               sleep 20
               SAMPLE_PID="$(adb shell pidof com.alroe2435.moveordie 2>/dev/null | tr -d '\\r')"
               adb shell dumpsys activity activities > "diagnostics/stability/activity-$sample.txt" 2>&1
@@ -117,7 +117,7 @@ jobs:
                 echo "STABILITY_SAMPLE_${sample}=FAIL_SCREENSHOT" | tee -a diagnostics/stability_check.txt
               fi
             done
-            echo "STABILITY_SAMPLES=6" >> diagnostics/stability_check.txt
+            echo "STABILITY_SAMPLES=30" >> diagnostics/stability_check.txt
             adb exec-out screencap -p > diagnostics/screen.png 2> diagnostics/screenshot_error.txt
             SCREENSHOT_STATUS=$?
             {
@@ -186,7 +186,26 @@ jobs:
           test -s diagnostics/app_pid.txt || { echo "::error::Game process exited before the runtime check."; exit 1; }
           grep -q 'SCREENSHOT_VALID=YES' diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot was captured."; exit 1; }
           grep -q 'FOREGROUND_ACTIVITY=YES' diagnostics/foreground_check.txt || { echo "::error::Game activity is not in the foreground; inspect activity.txt and logcat."; exit 1; }
-          grep -q '^STABILITY_SAMPLES=6$' diagnostics/stability_check.txt || { echo "::error::The 120-second stability sampling did not complete."; exit 1; }
+          grep -q '^STABILITY_SAMPLES=30 diagnostics/stability_check.txt || { echo "::error::The 10-minute stability sampling did not complete."; exit 1; }
+          if grep -q '=FAIL' diagnostics/stability_check.txt; then
+            echo "::error::The game did not remain alive and foreground throughout the 10-minute stability test."
+            cat diagnostics/stability_check.txt
+            exit 1
+          fi
+          echo "APK installed, launched, stayed foreground for 10 minutes, and produced repeated valid screenshots."
+
+      - name: Upload compact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Diagnostics
+          path: |
+            diagnostics/*.txt
+            diagnostics/*.png
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 6
+ diagnostics/stability_check.txt || { echo "::error::The 120-second stability sampling did not complete."; exit 1; }
           if grep -q '=FAIL' diagnostics/stability_check.txt; then
             echo "::error::The game did not remain alive and foreground throughout the 120-second stability test."
             cat diagnostics/stability_check.txt
