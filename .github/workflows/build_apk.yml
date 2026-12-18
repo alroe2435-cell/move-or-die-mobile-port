@@ -1205,7 +1205,65 @@ jobs:
                   raise SystemExit(f"Shader GLES regression check failed: {new!r} is absent.")
 
           p.write_text(source, encoding="utf-8")
-          print("Converted extern uniform initializers and applied count-guarded GLSL ES scalar fixes across the audited shaders.")
+
+          # Make the runtime shader audit exhaustive: one bad constructor must
+          # not abort the loop and hide every shader listed after it.
+          shader_path = Path("work/game_root/Engine/Shaders.lua")
+          shader_source = shader_path.read_text(encoding="utf-8")
+          old_loop = """      for _k0, name in ipairs(shaderNames) do
+        local shader = self[name]()
+        array[name] = shader
+        if not shader then
+          _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
+        end
+      end"""
+          new_loop = """      local fallbackSource = [[
+          vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 pixel_coords) {
+            return Texel(texture, texture_coords) * color;
+          }
+          ]]
+      local fallbackShader = nil
+      local function getFallbackShader()
+        if fallbackShader then return fallbackShader end
+        local ok, result = pcall(love.graphics.newShader, fallbackSource)
+        if ok then
+          fallbackShader = result
+        else
+          print("[ShaderAudit] Could not create neutral fallback shader: " .. tostring(result))
+        end
+        return fallbackShader
+      end
+      for _k0, name in ipairs(shaderNames) do
+        local ok, shader = pcall(self[name])
+        if not ok or not shader then
+          local reason = ok and "constructor returned nil" or tostring(shader)
+          _ShaderErrors = (_ShaderErrors or "") .. "FAIL " .. name .. ": " .. reason .. "\\n"
+          print("[ShaderAudit] FAIL " .. name .. ": " .. reason)
+          shader = getFallbackShader()
+        else
+          print("[ShaderAudit] PASS " .. name)
+        end
+        array[name] = shader
+      end"""
+          if shader_source.count(old_loop) != 1:
+              raise SystemExit("Could not uniquely locate the original all-shader initialization loop.")
+          shader_source = shader_source.replace(old_loop, new_loop, 1)
+
+          old_message = '''      if _ShaderErrors ~= "" then
+        print(_ShaderErrors)
+        love.window.showMessageBox("Failed to create some shaders", "Move or Die failed to create some shaders, please report this to the developers.\\n\\n" .. _ShaderErrors)
+      end'''
+          new_message = '''      if _ShaderErrors ~= "" then
+        print("[ShaderAudit] COMPLETE FAILURE SUMMARY\\n" .. _ShaderErrors)
+      else
+        print("[ShaderAudit] COMPLETE: every registered shader initialized successfully.")
+      end'''
+          if shader_source.count(old_message) != 1:
+              raise SystemExit("Could not uniquely locate the shader error dialog block.")
+          shader_source = shader_source.replace(old_message, new_message, 1)
+          shader_path.write_text(shader_source, encoding="utf-8")
+
+          print("Applied exhaustive runtime shader diagnostics: all registered shaders are attempted, failures are named and logged, and a neutral fallback allows the audit to continue.")
           PY
 
           luajit -b "$ROOT/main.lua" /dev/null
