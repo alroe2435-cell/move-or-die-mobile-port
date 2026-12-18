@@ -541,11 +541,23 @@ jobs:
           # sibling that independently passes LuaJIT 2.1 compilation.
           import re
           suspicious_stub_call = re.compile(r"\(\s*\{\s*\}\s*\)\s*\(\s*\)")
+          # The decompiler also emits indexed-call stubs such as
+          # "({})[4][5]()" (observed in Engine/Auto.lua). These are just as
+          # unusable as "({})()" and must be restored from a verified sibling.
+          suspicious_indexed_stub_call = re.compile(
+              r"\(\s*\{\s*\}\s*\)(?:\s*\[[^\]]+\])+\s*\("
+          )
+          regression_sample = "local _t0 = { Chromatic = ({})[4][5]() }"
+          if not suspicious_indexed_stub_call.search(regression_sample):
+              print("::error::Indexed decompiler-stub regression check failed.")
+              sys.exit(1)
+
           for stub in sorted(root.rglob("*.lua")):
               if not stub.is_file():
                   continue
               current = stub.read_text(errors="replace")
-              if not suspicious_stub_call.search(current):
+              if not (suspicious_stub_call.search(current)
+                      or suspicious_indexed_stub_call.search(current)):
                   continue
               sibling = stub.with_suffix(".luac")
               if not sibling.is_file():
