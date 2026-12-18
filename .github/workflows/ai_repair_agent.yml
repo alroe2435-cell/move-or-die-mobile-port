@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
-      actions: read
+      actions: write
       contents: write
     steps:
       - name: Check out exact failed revision
