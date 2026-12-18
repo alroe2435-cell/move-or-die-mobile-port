@@ -273,6 +273,11 @@ world:setColorTransform({
 world:render()
 assert(colorShaderCalls.array and colorShaderCalls.array[1] == 1, "ColorTransform shader receives the object matrix")
 assert(colorShaderCalls.Alpha == 0.5, "ColorTransform shader receives object alpha")
+world:overwriteColor({1, 0, 0, 0.5})
+world:render()
+assert(colorShaderCalls.overwriteColor[1] == 1 and colorShaderCalls.overwriteColor[2] == 0
+  and colorShaderCalls.overwriteColor[4] == 0.5, "overwriteColor uses normalized shader values")
+world:overwriteColor(nil)
 world:setAlpha(1)
 world:setColorTransform(nil)
 
