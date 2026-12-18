@@ -1211,12 +1211,12 @@ jobs:
           shader_path = Path("work/game_root/Engine/Shaders.lua")
           shader_source = shader_path.read_text(encoding="utf-8")
           old_loop = """      for _k0, name in ipairs(shaderNames) do
-                local shader = self[name]()
-                array[name] = shader
-                if not shader then
-                  _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
-                end
-              end"""
+                  local shader = self[name]()
+                  array[name] = shader
+                  if not shader then
+                    _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
+                  end
+                end"""
           new_loop = """      local fallbackSource = [[
           vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 pixel_coords) {
             return Texel(texture, texture_coords) * color;
