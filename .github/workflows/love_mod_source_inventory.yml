@@ -60,7 +60,7 @@ jobs:
               "renderUIAbove", "renderOutlineCache", "updateRendering", "resetRendering",
               "addFace", "loadFaceMasks", "removeSkin", "addLuaRenderable",
               "removeLuaRenderable", "addLuaBatchRenderable", "updateSpatialHash", "setStdShader",
-              "newGameObject", "patchObject", "newDynamicObject", "newUIObject"
+              "newGameObject", "patchObject", "newDynamicObject", "newUIObject", "newAnimation"
           ]
           text_hits = []
           for p in all_files:
