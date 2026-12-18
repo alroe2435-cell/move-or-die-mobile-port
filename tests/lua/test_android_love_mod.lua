@@ -96,9 +96,17 @@ assert(batchRenderableCalls > 0, "Lua SpriteBatch renderables are invoked")
 
 local parent = mod.newGameObject(100, 100, "parent", image)
 local child = parent:newChild(4, 5, "child", image)
-assert(child:getX() == 104 and child:getY() == 105, "child position is relative to parent")
+assert(child:getX() == 4 and child:getY() == 5, "child keeps local coordinates")
 parent:setX(200)
-assert(child:getX() == 204, "child follows parent movement")
+drawCalls = {}
+mod.renderGame(1, 1, 0, 0, 0)
+local childRenderedAtWorldPosition = false
+for i = 1, #drawCalls do
+  if drawCalls[i][1] == image and drawCalls[i][2] == 204 and drawCalls[i][3] == 105 then
+    childRenderedAtWorldPosition = true
+  end
+end
+assert(childRenderedAtWorldPosition, "child rendering composes the parent transform")
 
 local frames = mod.newDynamicObject(0, 0, "sheet", image)
 frames:addFrame(1, "frame-1")
