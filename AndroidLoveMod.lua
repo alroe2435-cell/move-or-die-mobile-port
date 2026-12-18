@@ -19,6 +19,10 @@ local function number(value, fallback)
   if type(value) == "number" then
     return value
   end
+  local converted = tonumber(value)
+  if converted ~= nil then
+    return converted
+  end
   return fallback or 0
 end
 
@@ -26,10 +30,10 @@ local function colorValues(value, alpha)
   if type(value) ~= "table" then
     return 255, 255, 255, alpha or 255
   end
-  local r = value[1] or value.r or 255
-  local g = value[2] or value.g or 255
-  local b = value[3] or value.b or 255
-  local a = value[4] or value.a or alpha or 255
+  local r = number(value[1] or value.r, 255)
+  local g = number(value[2] or value.g, 255)
+  local b = number(value[3] or value.b, 255)
+  local a = number(value[4] or value.a, alpha or 255)
   return r, g, b, a
 end
 
