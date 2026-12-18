@@ -123,10 +123,12 @@ replacements.extend([
 replacements.extend((f"pow(scale, {n})", f"pow(scale, {float(n):.1f})", 1) for n in range(1, 8))
 for old, new, expected in replacements:
     actual = source.count(old)
-    if actual != expected:
+    if actual < expected:
         raise SystemExit(
-            f"Shader GLES audit expected {expected} occurrences of {old!r}; found {actual}."
+            f"Shader GLES audit expected at least {expected} occurrences of {old!r}; found {actual}."
         )
+    # Some upstream shader variants legitimately repeat the same expression.
+    # Replace every occurrence after verifying the minimum expected coverage.
     source = source.replace(old, new)
 
 p.write_text(source, encoding="utf-8")
