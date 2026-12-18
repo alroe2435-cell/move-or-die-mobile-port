@@ -1,4 +1,5 @@
 name: Bounded AI Android repair loop
+# CI validation covers the AI agent, patch runner, build workflow, and emulator workflow.
 
 on:
   push:
@@ -57,6 +58,7 @@ jobs:
       - name: Validate workflow YAML syntax
         run: |
           ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/ai_repair_agent.yml"); puts "AI workflow YAML syntax passed."'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build_apk.yml"); puts "Android build workflow YAML syntax passed."'
           ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/diagnose_android_runtime.yml"); puts "Android runtime workflow YAML syntax passed."'
 
   analyze-and-rebuild:
