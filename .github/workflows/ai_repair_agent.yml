@@ -60,6 +60,7 @@ jobs:
           ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/ai_repair_agent.yml"); puts "AI workflow YAML syntax passed."'
           ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build_apk.yml"); puts "Android build workflow YAML syntax passed."'
           ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/diagnose_android_runtime.yml"); puts "Android runtime workflow YAML syntax passed."'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/scheduled_android_qa.yml"); puts "Scheduled QA workflow YAML syntax passed."'
 
   analyze-and-rebuild:
     if: >-
