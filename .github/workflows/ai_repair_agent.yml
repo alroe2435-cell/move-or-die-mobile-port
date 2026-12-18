@@ -1,6 +1,14 @@
 name: Bounded AI Android repair loop
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/ai_repair_agent.yml"
+      - ".github/workflows/diagnose_android_runtime.yml"
+      - "scripts/ai_repair_agent.py"
+      - "scripts/apply_android_runtime_patches.py"
   pull_request:
     branches:
       - main
@@ -36,7 +44,7 @@ concurrency:
 
 jobs:
   validate:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
