@@ -1143,8 +1143,22 @@ jobs:
               if count != 1:
                   raise SystemExit(f"Could not safely add uniform defaults to {name}.")
 
+          # GLSL ES is strict about scalar types: the Chromatic shader's
+          # `f` is a floating-point `number`, so comparing/assigning integer
+          # literals (`0`) fails on Android GLES. Preserve the original effect
+          # while using floating-point literals on both sides.
+          old_comparison = "if(f < 0) f = 0;"
+          new_comparison = "if(f < 0.0) f = 0.0;"
+          if source.count(old_comparison) != 1:
+              raise SystemExit(
+                  "Expected exactly one Chromatic float/int comparison; refusing an unsafe shader edit."
+              )
+          source = source.replace(old_comparison, new_comparison, 1)
+          if new_comparison not in source:
+              raise SystemExit("Chromatic GLES float comparison regression check failed.")
+
           p.write_text(source, encoding="utf-8")
-          print("Converted extern uniform initializers to Android-safe shader:send defaults.")
+          print("Converted extern uniform initializers and corrected Chromatic GLSL ES scalar types.")
           PY
 
           luajit -b "$ROOT/main.lua" /dev/null
