@@ -21,6 +21,8 @@ local love = {
     translate = function() end,
     rotate = function() end,
     scale = function() end,
+    rectangle = function() end,
+    setLineWidth = function() end,
   },
   timer = {
     getDelta = function() return 1 / 60 end,
@@ -273,6 +275,18 @@ assert(colorShaderCalls.array and colorShaderCalls.array[1] == 1, "ColorTransfor
 assert(colorShaderCalls.Alpha == 0.5, "ColorTransform shader receives object alpha")
 world:setAlpha(1)
 world:setColorTransform(nil)
+
+local outlineShaderCalls = {}
+local outlineShader = {
+  send = function(_, name, value)
+    outlineShaderCalls[name] = value
+  end,
+}
+mod.setStdShader("Outline", outlineShader)
+above:setDrawOutline(true)
+above:setOutlineParameters({255, 0, 0, 255}, 2)
+mod.renderOutlineCache(1, 1, 0, 0, 0)
+assert(outlineShaderCalls.textureDimensions, "outline shader receives texture dimensions")
 
 mod.setStdShader("standard", {})
 mod.createDynamicBatches()
