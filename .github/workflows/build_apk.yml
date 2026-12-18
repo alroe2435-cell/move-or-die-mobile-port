@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - fix/lua-bytecode-compatibility
+      - fix/love-mod-compatibility
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/diagnose_android_runtime.yml"
@@ -1158,6 +1159,35 @@ jobs:
           echo "GameSetup state-module patch passed LuaJIT syntax and regression tests."
           grep -n -A10 -B2 'Only load actual Lua source modules' "$ROOT/Engine/GameSetup.lua"
 
+      - name: Install Android love.mod compatibility layer
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+
+          test -s AndroidLoveMod.lua
+          test -s "$ROOT/AndroidCompatibility.lua"
+          cp AndroidLoveMod.lua "$ROOT/AndroidLoveMod.lua"
+
+          cat >> "$ROOT/AndroidCompatibility.lua" <<'LUA'
+
+          -- Restore Move or Die's custom native love.mod contract on Android.
+          do
+            local androidLoveMod = require("AndroidLoveMod")
+            local installedLoveMod = androidLoveMod.install(love)
+            assert(type(installedLoveMod) == "table", "Android love.mod installation failed")
+            print("[AndroidCompatibility] Installed Lua love.mod compatibility layer")
+          end
+          LUA
+
+          luajit -b "$ROOT/AndroidLoveMod.lua" /tmp/android-love-mod.luac
+          luajit -b "$ROOT/AndroidCompatibility.lua" /tmp/android-compatibility.luac
+          luajit tests/lua/test_android_love_mod.lua
+
+          grep -n -A6 -B2 "Installed Lua love.mod compatibility layer" "$ROOT/AndroidCompatibility.lua"
+          test -s "$ROOT/AndroidLoveMod.lua"
+          echo "Android love.mod compatibility module integrated and contract tests passed."
+
       - name: Run exhaustive extracted game-tree audit
         if: always()
         shell: bash
@@ -1478,6 +1508,7 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to GitHub Release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
