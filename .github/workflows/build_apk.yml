@@ -1320,6 +1320,11 @@ jobs:
             work/game_root/conf.lua
             work/game_root/AndroidCompatibility.lua
             work/game_root/Engine/GameSetup.lua
+            work/game_root/Src/DailyChallengeData.lua
+            work/game_root/Src/DailyChallengeData.luac
+            work/game_root/Src/DailyChallengeData.el
+            work/game_root/Src/Server/MoDAnalytics.lua
+            work/game_root/Src/Server/MoDAnalytics.luac
             work/game_root/Engine/Auto.lua
             work/game_root/Engine/Auto.luac
             work/game_root/Engine/JoeClass.lua
