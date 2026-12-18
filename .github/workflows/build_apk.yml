@@ -1430,6 +1430,25 @@ jobs:
 
           sha256sum output/MoveOrDie.apk
 
+      - name: Audit APK signature and original application identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/apk_signature_identity_audit.py
+          python3 scripts/apk_signature_identity_audit.py output/MoveOrDie.apk \
+            --out work/apk_signature_audit \
+            --game-root work/game_root
+          echo "APK signature and identity audit completed."
+
+      - name: Upload APK signature and identity audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-signature-identity-audit
+          path: work/apk_signature_audit/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
