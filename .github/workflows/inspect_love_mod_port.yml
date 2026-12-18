@@ -1,0 +1,82 @@
+name: Inspect love.mod Android Portability
+
+on:
+  push:
+    branches:
+      - diagnostics/love-mod-android-port
+    paths:
+      - ".github/workflows/inspect_love_mod_port.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-love-mod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download original release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit/downloads audit/unpacked audit/report
+          for asset in dlls.zip liblove.dll MoveOrDie.apk assets.zip src+engine Decrypted_MoD_Code.zip; do
+            gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir audit/downloads
+          done
+          ls -lh audit/downloads
+      - name: Inspect native module source and binary exports
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y binutils unzip file
+          unzip -oq audit/downloads/dlls.zip -d audit/unpacked/dlls
+          unzip -oq audit/downloads/MoveOrDie.apk 'lib/*/*.so' -d audit/unpacked/apk
+          mkdir -p audit/unpacked/source audit/unpacked/assets
+          if unzip -tq audit/downloads/src+engine >/dev/null 2>&1; then
+            unzip -oq audit/downloads/src+engine -d audit/unpacked/source
+          else
+            tar -xf audit/downloads/src+engine -C audit/unpacked/source
+          fi
+          unzip -oq audit/downloads/assets.zip -d audit/unpacked/assets
+          unzip -oq audit/downloads/Decrypted_MoD_Code.zip -d audit/unpacked/assets
+          {
+            echo "=== GAME love.mod CALL SITES ==="
+            grep -RInE --include='*.lua' 'love[.]mod[.]' audit/unpacked/assets | head -n 500 || true
+            echo
+            echo "=== POSSIBLE NATIVE SOURCE FILES ==="
+            find audit/unpacked/source audit/unpacked/dlls -type f \
+              \( -iname '*.c' -o -iname '*.cc' -o -iname '*.cpp' -o -iname '*.cxx' \
+              -o -iname '*.h' -o -iname '*.hpp' -o -iname '*.cmake' -o -iname '*.vcxproj' \
+              -o -iname '*.sln' -o -iname '*.a' -o -iname '*.lib' \) -print | sort
+            echo
+            echo "=== DLL ARCHIVE INVENTORY ==="
+            find audit/unpacked/dlls -type f -print | sort
+            echo
+            echo "=== NATIVE BINARY DETAILS ==="
+            find audit/unpacked/dlls audit/unpacked/apk/lib -type f \
+              \( -iname '*.dll' -o -iname '*.so' \) -print0 | sort -z |
+            while IFS= read -r -d '' f; do
+              echo "--- FILE: $f"
+              file "$f"
+              sha256sum "$f"
+              echo "[exported symbols]"
+              nm -D --defined-only "$f" 2>&1 | grep -iE 'luaopen.*mod|love.*mod|createDynamicBatches|renderGame|renderUI|updateRendering|resetRendering|renderOutlineCache|addLuaRenderable|removeLuaRenderable|addFace|removeSkin|loadFaceMasks|updateSpatialHash|setStdShader' || true
+              echo "[strings]"
+              strings -a "$f" | grep -iE 'luaopen.*mod|love[._]mod|createDynamicBatches|renderGame|renderUI|updateRendering|resetRendering|renderOutlineCache|addLuaRenderable|removeLuaRenderable|addFace|removeSkin|loadFaceMasks|updateSpatialHash|setStdShader' | sort -u | head -n 300 || true
+              echo "[dynamic dependencies]"
+              readelf -d "$f" 2>&1 | grep -E 'NEEDED|SONAME' || true
+            done
+          } | tee audit/report/love_mod_portability.txt
+      - name: Upload portability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: love-mod-android-portability
+          path: audit/report/
+          if-no-files-found: warn
+          retention-days: 14
