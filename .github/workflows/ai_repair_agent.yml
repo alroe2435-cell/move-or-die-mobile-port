@@ -158,7 +158,7 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_run" && "$EVENT_WORKFLOW" == "Build Original Move or Die Android" ]]; then
             BUILD_RUN_ID="$EVENT_RUN_ID"
           else
-            BUILD_RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$SOURCE_BRANCH" --limit 20 --json databaseId,headSha --jq ".[] | select(.headSha == \\"$HEAD_SHA\\") | .databaseId" | head -n 1)"
+            BUILD_RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$SOURCE_BRANCH" --limit 20 --json databaseId,headSha --jq '.[] | select(.headSha == env.HEAD_SHA) | .databaseId' | head -n 1)"
           fi
           if [[ -n "$BUILD_RUN_ID" ]]; then
             mkdir -p diagnostics/source
