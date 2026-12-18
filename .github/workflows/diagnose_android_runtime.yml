@@ -95,7 +95,7 @@ jobs:
             fi
             adb shell pidof com.alroe2435.moveordie > diagnostics/app_pid.txt 2>&1
             adb shell dumpsys activity activities > diagnostics/activity.txt 2>&1
-            if grep -q 'Resumed: ActivityRecord.*com.alroe2435.moveordie' diagnostics/activity.txt; then
+            if grep -E 'topResumedActivity|ResumedActivity|mResumedActivity|mFocusedApp' diagnostics/activity.txt | grep -q 'com.alroe2435.moveordie'; then
               echo "FOREGROUND_ACTIVITY=YES" > diagnostics/foreground_check.txt
             else
               echo "FOREGROUND_ACTIVITY=NO" > diagnostics/foreground_check.txt
@@ -137,15 +137,44 @@ jobs:
         run: |
           set -euo pipefail
           test -s diagnostics/result.txt || { echo "::error::Emulator test did not produce a result."; exit 1; }
-          grep -q '^INSTALL_EXIT_CODE=0$' diagnostics/result.txt || { echo "::error::APK failed to install in Android emulator."; exit 1; }
-          grep -q '^LAUNCH_EXIT_CODE=0$' diagnostics/result.txt || { echo "::error::Game launch failed in Android emulator."; exit 1; }
-          test -s diagnostics/app_pid.txt || { echo "::error::Game process exited before the runtime check."; exit 1; }
-          grep -q 'SCREENSHOT_VALID=YES' diagnostics/screenshot_check.txt || { echo "::error::No valid game screenshot was captured."; exit 1; }
-          grep -q 'FOREGROUND_ACTIVITY=YES' diagnostics/foreground_check.txt || { echo "::error::Game activity left the foreground before the runtime check."; exit 1; }
-          if grep -qiE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime.*(FATAL|Exception)|LuaError|stack traceback|UnsatisfiedLinkError' diagnostics/errors.txt; then
-            echo "::error::Android runtime crash detected."
+          grep -q '^INSTALL_EXIT_CODE=0
+          echo "APK installed, launched, remained alive, and produced a valid screenshot."
+
+      - name: Upload compact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Diagnostics
+          path: |
+            diagnostics/*.txt
+            diagnostics/*.png
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 6
+ diagnostics/result.txt || { echo "::error::APK failed to install in Android emulator."; exit 1; }
+          grep -q '^LAUNCH_EXIT_CODE=0
+          echo "APK installed, launched, remained alive, and produced a valid screenshot."
+
+      - name: Upload compact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Diagnostics
+          path: |
+            diagnostics/*.txt
+            diagnostics/*.png
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 6
+ diagnostics/result.txt || { echo "::error::Game launch command failed in Android emulator."; exit 1; }
+          if grep -qiE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime.*(FATAL|Exception)|LuaError|stack traceback|UnsatisfiedLinkError|attempt to index local' diagnostics/errors.txt; then
+            echo "::error::Android runtime crash detected. Relevant error evidence:"
+            tail -n 100 diagnostics/errors.txt
             exit 1
           fi
+          test -s diagnostics/app_pid.txt || { echo "::error::Game process exited before the runtime check."; exit 1; }
+          grep -q 'SCREENSHOT_VALID=YES' diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot was captured."; exit 1; }
+          grep -q 'FOREGROUND_ACTIVITY=YES' diagnostics/foreground_check.txt || { echo "::error::Game activity is not in the foreground; inspect activity.txt and logcat."; exit 1; }
           echo "APK installed, launched, remained alive, and produced a valid screenshot."
 
       - name: Upload compact diagnostic evidence
