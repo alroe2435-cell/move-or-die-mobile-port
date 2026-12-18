@@ -2,14 +2,6 @@ name: Diagnose Move or Die Android Runtime
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-      - fix/lua-bytecode-compatibility
-      - fix/love-mod-compatibility
-      - "ai-repair/**"
-    paths:
-      - "diagnostics/trigger.txt"
   workflow_run:
     workflows:
       - "Build Original Move or Die Android"
