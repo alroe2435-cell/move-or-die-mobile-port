@@ -14,6 +14,13 @@ local love = {
     getColor = function() return 1, 1, 1, 1 end,
     setShader = function() end,
     getShader = function() return nil end,
+    getWidth = function() return 800 end,
+    getHeight = function() return 600 end,
+    push = function() end,
+    pop = function() end,
+    translate = function() end,
+    rotate = function() end,
+    scale = function() end,
   },
   timer = {
     getDelta = function() return 1 / 60 end,
@@ -140,6 +147,13 @@ above:setRenderAbove(true)
 drawCalls = {}
 mod.renderUIAbove(1, 1, 0, 0, 0)
 assert(#drawCalls >= 1, "above pass renders renderAbove objects")
+local aboveWasCameraTransformed = false
+for i = 1, #drawCalls do
+  if drawCalls[i][1] == image and drawCalls[i][2] == 411 and drawCalls[i][3] == 312 then
+    aboveWasCameraTransformed = true
+  end
+end
+assert(aboveWasCameraTransformed, "world renderAbove objects are transformed into screen space")
 
 local luaRenderableCalls = 0
 local luaRenderable = {render = function() luaRenderableCalls = luaRenderableCalls + 1 end}
