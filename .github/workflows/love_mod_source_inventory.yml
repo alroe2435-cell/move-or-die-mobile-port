@@ -138,14 +138,14 @@ jobs:
               try:
                   s = data.decode("utf-8")
               except UnicodeDecodeError:
-                  lines += [f"\\n===== {p.name}: NON-TEXT ({len(data)} bytes; prefix={data[:8].hex()}) ====="]
+                  lines += [f"\n===== {p.name}: NON-TEXT ({len(data)} bytes; prefix={data[:8].hex()}) ====="]
                   continue
-              lines += [f"\\n===== {p.name} ({len(data)} bytes) ====="]
+              lines += [f"\n===== {p.name} ({len(data)} bytes) ====="]
               for i, line in enumerate(s.splitlines(), 1):
                   if "love.mod" in line or re.search(r"function .*(:new|\\.new|:render|:update)|c0[:.]|SpriteBatch", line):
                       lines.append(f"{i}: {line[:400]}")
-          Path("work/game_sources/love_mod_contract_evidence.txt").write_text("\\n".join(lines) + "\\n")
-          print("\\n".join(lines))
+          Path("work/game_sources/love_mod_contract_evidence.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
           PY
 
       - name: Recover game-side LuaJIT bytecode for contract inspection
@@ -177,7 +177,7 @@ jobs:
                   report.append(f"MISSING {name}")
                   continue
               raw = src.read_bytes()
-              if not raw.startswith(b"\\x1bLJ"):
+              if not raw.startswith(b"\x1bLJ"):
                   report.append(f"NOT_LUAJIT_BYTECODE {name} header={raw[:4].hex()}")
                   continue
               recovered = root / (name[:-4] + ".recovered.lua")
@@ -199,8 +199,8 @@ jobs:
               if not accepted:
                   temp.unlink(missing_ok=True)
                   report.append(f"NO_VALID_SOURCE_RECOVERED {name}")
-          (root / "recovery_report.txt").write_text("\\n".join(report) + "\\n")
-          print("\\n".join(report))
+          (root / "recovery_report.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
           PY
 
       - name: Upload inventory report
