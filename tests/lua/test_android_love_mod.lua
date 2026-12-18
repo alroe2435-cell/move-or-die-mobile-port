@@ -1,0 +1,127 @@
+-- Contract tests for the Android replacement of the original love.mod module.
+-- These tests intentionally use a tiny fake LÖVE graphics surface so they can
+-- run under LuaJIT in CI without an Android device.
+
+local AndroidLoveMod = dofile("AndroidLoveMod.lua")
+
+local drawCalls = {}
+local love = {
+  graphics = {
+    draw = function(...)
+      drawCalls[#drawCalls + 1] = {...}
+    end,
+    setColor = function() end,
+    getColor = function() return 1, 1, 1, 1 end,
+    setShader = function() end,
+    getShader = function() return nil end,
+  },
+  timer = {
+    getDelta = function() return 1 / 60 end,
+  },
+}
+
+local mod = AndroidLoveMod.install(love)
+assert(type(mod) == "table", "install must return the love.mod API")
+for _, name in ipairs({
+  "newGameObject", "newDynamicObject", "newUIObject",
+  "resetRendering", "updateRendering", "createDynamicBatches",
+  "renderGame", "renderDebug", "renderUI", "renderUIAbove",
+  "renderOutlineCache", "addLuaRenderable", "removeLuaRenderable",
+  "addLuaBatchRenderable", "updateSpatialHash", "addFace",
+  "loadFaceMasks", "removeSkin", "setStdShader",
+}) do
+  assert(type(mod[name]) == "function", "missing love.mod." .. name)
+end
+
+local image = {
+  getWidth = function() return 64 end,
+  getHeight = function() return 32 end,
+}
+local world = mod.newGameObject(10, 20, "hero", image)
+assert(world:getX() == 10 and world:getY() == 20, "world object initial position")
+assert(world:getWidth() == 64 and world:getHeight() == 32, "world object image dimensions")
+world:setX(30)
+world:setY(40)
+world:setAngle(0.5)
+world:setScaleXY(2, 3)
+assert(world:getX() == 30 and world:getY() == 40, "position setters")
+assert(world:getAngle() == 0.5, "angle setter")
+assert(world:getScaleX() == 2 and world:getScaleY() == 3, "scale setters")
+
+local dynamic = mod.newDynamicObject(5, 6, "dynamic", image)
+local ui = mod.newUIObject(7, 8, "ui", image)
+assert(dynamic and ui, "all three object constructors must return objects")
+ui:setIsUI(true)
+
+local updateOrder = {}
+world:addUpdate(2, world, function(_, dt)
+  assert(dt == 0.25, "update receives frame delta")
+  updateOrder[#updateOrder + 1] = 2
+end)
+world:addUpdate(1, world, function()
+  updateOrder[#updateOrder + 1] = 1
+end)
+mod.updateRendering(0.25, 1, false, 1, 1, 0, 0, 0)
+assert(updateOrder[1] == 1 and updateOrder[2] == 2, "update callbacks run by ascending priority")
+
+drawCalls = {}
+mod.renderGame(1, 1, 0, 0, 0)
+assert(#drawCalls >= 2, "world and dynamic objects are rendered")
+for i = 1, #drawCalls do
+  assert(drawCalls[i][1] ~= image or drawCalls[i][2] ~= 7, "UI object must not render in game pass")
+end
+
+drawCalls = {}
+mod.renderUI(1, 1, 0, 0, 0)
+assert(#drawCalls >= 1, "UI pass renders UI objects")
+
+local above = mod.newGameObject(11, 12, "above", image)
+above:setRenderAbove(true)
+drawCalls = {}
+mod.renderUIAbove(1, 1, 0, 0, 0)
+assert(#drawCalls >= 1, "above pass renders renderAbove objects")
+
+local luaRenderableCalls = 0
+local luaRenderable = {render = function() luaRenderableCalls = luaRenderableCalls + 1 end}
+mod.addLuaRenderable(luaRenderable)
+mod.renderGame(1, 1, 0, 0, 0)
+assert(luaRenderableCalls > 0, "Lua renderables are invoked")
+mod.removeLuaRenderable(luaRenderable)
+
+local batchRenderableCalls = 0
+local batchRenderable = {render = function() batchRenderableCalls = batchRenderableCalls + 1 end}
+mod.addLuaBatchRenderable(batchRenderable)
+mod.renderGame(1, 1, 0, 0, 0)
+assert(batchRenderableCalls > 0, "Lua SpriteBatch renderables are invoked")
+
+local parent = mod.newGameObject(100, 100, "parent", image)
+local child = parent:newChild(4, 5, "child", image)
+assert(child:getX() == 104 and child:getY() == 105, "child position is relative to parent")
+parent:setX(200)
+assert(child:getX() == 204, "child follows parent movement")
+
+local frames = mod.newDynamicObject(0, 0, "sheet", image)
+frames:addFrame(1, "frame-1")
+frames:addFrame(2, "frame-2")
+frames:setDefaultSpeed(10)
+frames:setLooping(true)
+frames:setPlaying(true)
+mod.updateRendering(0.2, 1, false, 1, 1, 0, 0, 0)
+assert(frames:getFrameCount() == 2, "sprite sheet frame list is retained")
+assert(frames:getFrame() >= 1, "sprite sheet frame state is valid")
+
+mod.addFace("skin", "Eyes", 10, 10, 0, {}, 0, {})
+mod.loadFaceMasks()
+mod.removeSkin("skin")
+mod.setStdShader("standard", {})
+mod.createDynamicBatches()
+mod.updateSpatialHash()
+mod.renderDebug(1, 1, 0, 0, 0)
+mod.renderOutlineCache(1, 1, 0, 0, 0)
+
+mod.resetRendering()
+drawCalls = {}
+mod.renderGame(1, 1, 0, 0, 0)
+assert(#drawCalls == 0, "resetRendering clears registered render objects")
+
+print("Android love.mod contract tests passed.")
