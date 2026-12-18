@@ -75,16 +75,16 @@ jobs:
       - name: Check out exact failed revision
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: true
 
       - name: Select run and persistent repair branch
         id: target
         env:
-          INPUT_RUN_ID: \${{ inputs.run_id }}
-          EVENT_RUN_ID: \${{ github.event.workflow_run.id }}
-          EVENT_NAME: \${{ github.event_name }}
-          SOURCE_BRANCH: \${{ github.event.workflow_run.head_branch || github.ref_name }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -130,8 +130,8 @@ jobs:
       - name: Download failed run logs
         if: steps.guard.outputs.stop != 'true'
         env:
-          GH_TOKEN: \${{ github.token }}
-          RUN_ID: \${{ steps.target.outputs.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.target.outputs.run_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -144,12 +144,12 @@ jobs:
       - name: Download source inspection from matching build
         if: steps.guard.outputs.stop != 'true'
         env:
-          GH_TOKEN: \${{ github.token }}
-          SOURCE_BRANCH: \${{ steps.target.outputs.source_branch }}
-          HEAD_SHA: \${{ steps.target.outputs.head_sha }}
-          EVENT_RUN_ID: \${{ steps.target.outputs.run_id }}
-          EVENT_NAME: \${{ github.event_name }}
-          EVENT_WORKFLOW: \${{ github.event.workflow_run.name }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ steps.target.outputs.source_branch }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          EVENT_RUN_ID: ${{ steps.target.outputs.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_WORKFLOW: ${{ github.event.workflow_run.name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -170,7 +170,7 @@ jobs:
         if: steps.guard.outputs.stop != 'true'
         id: ai
         env:
-          OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -197,9 +197,9 @@ jobs:
       - name: Commit patch and dispatch next build
         if: steps.guard.outputs.stop != 'true' && steps.ai.outputs.patch_ready == 'true' && steps.repeated.outputs.repeat != 'true'
         env:
-          GH_TOKEN: \${{ github.token }}
-          REPAIR_BRANCH: \${{ steps.target.outputs.repair_branch }}
-          ITERATION: \${{ steps.guard.outputs.iteration }}
+          GH_TOKEN: ${{ github.token }}
+          REPAIR_BRANCH: ${{ steps.target.outputs.repair_branch }}
+          ITERATION: ${{ steps.guard.outputs.iteration }}
         shell: bash
         run: |
           set -euo pipefail
