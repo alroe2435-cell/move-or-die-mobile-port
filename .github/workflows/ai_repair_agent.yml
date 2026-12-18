@@ -6,6 +6,7 @@ on:
       - fix/love-mod-compatibility
     paths:
       - ".github/workflows/ai_repair_agent.yml"
+      - "scripts/ai_repair_agent.py"
   pull_request:
     branches:
       - main
