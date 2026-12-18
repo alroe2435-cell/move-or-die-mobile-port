@@ -1084,6 +1084,7 @@ jobs:
           PY
 
           # Apply the Android GLES fixes and shader runtime diagnostics from a standalone script.
+          python3 -m py_compile .github/workflows/patch_android_shaders.py
           python3 .github/workflows/patch_android_shaders.py "$ROOT"
 
           luajit -b "$ROOT/main.lua" /dev/null
