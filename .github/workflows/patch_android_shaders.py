@@ -87,17 +87,17 @@ p.write_text(source, encoding="utf-8")
 shader_path = root / "Engine" / "Shaders.lua"
 shader_source = shader_path.read_text(encoding="utf-8")
 old_loop = """      for _k0, name in ipairs(shaderNames) do
-                  local shader = self[name]()
-                  array[name] = shader
-                  if not shader then
-                    _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
-                  end
-                end"""
+        local shader = self[name]()
+        array[name] = shader
+        if not shader then
+          _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
+        end
+      end"""
 new_loop = """      local fallbackSource = [[
-          vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 pixel_coords) {
-            return Texel(texture, texture_coords) * color;
-          }
-          ]]
+        vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 pixel_coords) {
+          return Texel(texture, texture_coords) * color;
+        }
+      ]]
       local fallbackShader = nil
       local function getFallbackShader()
         if fallbackShader then return fallbackShader end
@@ -110,7 +110,7 @@ new_loop = """      local fallbackSource = [[
         return fallbackShader
       end
       for _k0, name in ipairs(shaderNames) do
-        local ok, shader = pcall(self[name])
+        local ok, shader = pcall(self[name], self)
         if not ok or not shader then
           local reason = ok and "constructor returned nil" or tostring(shader)
           _ShaderErrors = (_ShaderErrors or "") .. "FAIL " .. name .. ": " .. reason .. "\\n"
