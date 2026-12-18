@@ -120,7 +120,11 @@ jobs:
             Engine/GameObject.lua Engine/GameObject.luac Engine/GameObject.el \
             Engine/SpriteBatch.lua Engine/SpriteBatch.luac Engine/SpriteBatch.el \
             Engine/RenderingSystem.lua Engine/RenderingSystem.luac Engine/RenderingSystem.el \
-            Engine/JoeClass.lua Engine/GlobalVariables.lua Engine/ShapeDetection.lua; do
+            Engine/JoeClass.lua Engine/JoeClass.luac \
+            Engine/ImageManipulator.lua Engine/ImageManipulator.luac \
+            Engine/SpatialHash.lua Engine/SpatialHash.luac \
+            Engine/b2Object.lua Engine/b2Object.luac \
+            Engine/GlobalVariables.lua Engine/ShapeDetection.lua; do
             out="work/game_sources/$(echo "$path" | tr '/' '_')"
             if unzip -Z1 "$archive" | grep -Fxq "$path"; then
               unzip -p "$archive" "$path" > "$out"
@@ -174,7 +178,7 @@ jobs:
           import subprocess
           root = Path("work/game_sources")
           decoder = next(Path("work/decompiler").rglob("lua-decompiler"))
-          targets = ["Engine_GameObject", "Engine_SpriteBatch", "Engine_RenderingSystem", "Engine_JoeClass"]
+          targets = ["Engine_GameObject", "Engine_SpriteBatch", "Engine_RenderingSystem", "Engine_JoeClass", "Engine_ImageManipulator", "Engine_SpatialHash", "Engine_b2Object"]
           report = []
           for base in targets:
               accepted = False
