@@ -11,6 +11,7 @@ on:
       - main
       - fix/lua-bytecode-compatibility
       - fix/love-mod-compatibility
+      - "ai-repair/**"
 
 concurrency:
   group: move-or-die-runtime-check
