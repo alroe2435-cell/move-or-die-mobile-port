@@ -8,6 +8,25 @@ root = Path(sys.argv[1] if len(sys.argv) > 1 else "work/game_root")
 p = root / "Engine" / "Shaders.lua"
 source = p.read_text(encoding="utf-8")
 
+# Emit exact source around every shader that failed the previous device compiler
+# run. This keeps subsequent fixes evidence-based rather than guessing expressions.
+for shader_name in ("Censored", "UpStream", "Tentacles"):
+    match = re.search(r"(?m)^\\s*" + re.escape(shader_name) + r"\\s*=\\s*function", source)
+    if match:
+        start = max(0, source.rfind("\\n", 0, match.start() - 1) + 1)
+        next_match = re.search(r"(?m)^\\s*[A-Za-z0-9_]+\\s*=\\s*function", source[match.end():])
+        end = match.end() + next_match.start() if next_match else min(len(source), match.start() + 5000)
+        print(f"\\n[ShaderSourceDump] {shader_name}\\n" + source[start:min(end, start + 7000)])
+    else:
+        print(f"[ShaderSourceDump] Could not locate constructor for {shader_name}")
+
+analytics_source_path = root / "Src" / "Server" / "MoDAnalytics.lua"
+if analytics_source_path.is_file():
+    analytics_lines = analytics_source_path.read_text(encoding="utf-8").splitlines()
+    print("[MoDAnalyticsSourceDump] lines 748-765\\n" + "\\n".join(
+        f"{i + 1}: {line}" for i, line in enumerate(analytics_lines[747:765], start=747)
+    ))
+
 declarations = {
     "extern int maskOn = 0;": "extern int maskOn;",
     "extern vec2 maskXY = vec2(0.0);": "extern vec2 maskXY;",
