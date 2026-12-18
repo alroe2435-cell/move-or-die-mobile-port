@@ -143,6 +143,105 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
           script: bash diagnostics/test.sh
 
+      - name: Reject blank or black game screenshots
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - diagnostics/screen.png > diagnostics/screenshot_visual_check.txt <<'PY'
+          import struct
+          import sys
+          import zlib
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          data = path.read_bytes()
+          if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+              raise SystemExit("SCREENSHOT_VISUAL=FAIL_INVALID_PNG")
+          pos = 8
+          width = height = depth = color = interlace = None
+          compressed = bytearray()
+          while pos + 12 <= len(data):
+              size = struct.unpack(">I", data[pos:pos+4])[0]
+              kind = data[pos+4:pos+8]
+              chunk = data[pos+8:pos+8+size]
+              pos += size + 12
+              if kind == b"IHDR":
+                  width, height, depth, color, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk)
+              elif kind == b"IDAT":
+                  compressed.extend(chunk)
+              elif kind == b"IEND":
+                  break
+          if not width or not height or depth != 8 or color not in (0, 2, 4, 6) or interlace != 0:
+              raise SystemExit("SCREENSHOT_VISUAL=FAIL_UNSUPPORTED_PNG")
+          bpp = {0: 1, 2: 3, 4: 2, 6: 4}[color]
+          stride = width * bpp
+          raw = zlib.decompress(compressed)
+          if len(raw) != height * (stride + 1):
+              raise SystemExit("SCREENSHOT_VISUAL=FAIL_TRUNCATED_PNG")
+
+          def paeth(a, b, c):
+              p = a + b - c
+              pa, pb, pc = abs(p-a), abs(p-b), abs(p-c)
+              return a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+
+          previous = bytearray(stride)
+          total = dark = 0
+          luminance_sum = 0.0
+          colors = set()
+          cursor = 0
+          for y in range(height):
+              filter_type = raw[cursor]
+              scan = raw[cursor+1:cursor+1+stride]
+              cursor += stride + 1
+              row = bytearray(stride)
+              for i, value in enumerate(scan):
+                  left = row[i-bpp] if i >= bpp else 0
+                  up = previous[i]
+                  upper_left = previous[i-bpp] if i >= bpp else 0
+                  if filter_type == 0:
+                      predictor = 0
+                  elif filter_type == 1:
+                      predictor = left
+                  elif filter_type == 2:
+                      predictor = up
+                  elif filter_type == 3:
+                      predictor = (left + up) // 2
+                  elif filter_type == 4:
+                      predictor = paeth(left, up, upper_left)
+                  else:
+                      raise SystemExit("SCREENSHOT_VISUAL=FAIL_BAD_PNG_FILTER")
+                  row[i] = (value + predictor) & 255
+              if y % 8 == 0:
+                  for x in range(0, width, 8):
+                      i = x * bpp
+                      if color == 0:
+                          red = green = blue = row[i]
+                      elif color == 2:
+                          red, green, blue = row[i:i+3]
+                      elif color == 4:
+                          red = green = blue = row[i]
+                      else:
+                          red, green, blue = row[i:i+3]
+                      lum = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+                      luminance_sum += lum
+                      total += 1
+                      if lum > 12:
+                          dark += 1
+                      colors.add((red >> 5, green >> 5, blue >> 5))
+              previous = row
+
+          mean = luminance_sum / max(total, 1)
+          visible_fraction = dark / max(total, 1)
+          print(f"SCREENSHOT_WIDTH={width}")
+          print(f"SCREENSHOT_HEIGHT={height}")
+          print(f"SCREENSHOT_MEAN_LUMINANCE={mean:.2f}")
+          print(f"SCREENSHOT_NON_DARK_FRACTION={visible_fraction:.4f}")
+          print(f"SCREENSHOT_COLOR_BUCKETS={len(colors)}")
+          if mean < 1.0 or visible_fraction < 0.005 or len(colors) < 4:
+              raise SystemExit("SCREENSHOT_VISUAL=FAIL_BLANK_OR_BLACK")
+          print("SCREENSHOT_VISUAL=PASS")
+          PY
       - name: Enforce runtime and stability requirements
         if: always()
         shell: bash
@@ -158,6 +257,7 @@ jobs:
           fi
           test -s diagnostics/app_pid.txt || { echo "::error::Game process exited."; exit 1; }
           grep -q "SCREENSHOT_VALID=YES" diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot."; exit 1; }
+          grep -q "SCREENSHOT_VISUAL=PASS" diagnostics/screenshot_visual_check.txt || { echo "::error::Screenshot is blank or visually black."; cat diagnostics/screenshot_visual_check.txt; exit 1; }
           grep -q "FOREGROUND_ACTIVITY=YES" diagnostics/foreground_check.txt || { echo "::error::Game left the foreground."; exit 1; }
           grep -q "STABILITY_SAMPLES=30" diagnostics/stability_check.txt || { echo "::error::Ten-minute stability test did not complete."; exit 1; }
           if grep -q "=FAIL" diagnostics/stability_check.txt; then
