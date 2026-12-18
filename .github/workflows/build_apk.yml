@@ -1119,7 +1119,7 @@ jobs:
                   'shader:send("overwriteColor", {0.0, 0.0, 0.0, 0.0})',
               ],
               "Chromatic": ['shader:send("param", {0.0, 0.003})'],
-              "WaveFill": ['shader:send("screenScale", {1.0, 1.0})'],
+              "Underwater": ['shader:send("screenScale", {1.0, 1.0})'],
               "HorizontalFade": [
                   'shader:send("dist", 100.0)',
                   'shader:send("left", 0.0)',
