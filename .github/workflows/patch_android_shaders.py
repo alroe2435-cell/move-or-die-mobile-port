@@ -182,10 +182,6 @@ new_message = '''      if _ShaderErrors ~= "" then
 if shader_source.count(old_message) != 1:
     raise SystemExit("Could not uniquely locate the shader error dialog block.")
 shader_source = shader_source.replace(old_message, new_message, 1)
-shader_path.write_text(shader_source, encoding="utf-8")
-print("Applied guarded Android GLES shader fixes and exhaustive runtime shader diagnostics.")
-
-
 old_std = """    love.mod.setStdShader("ColorTransform", array.ColorTransform)
     love.mod.setStdShader("Outline", array.Outline)"""
 new_std = """    if love.mod and type(love.mod.setStdShader) == "function" then
@@ -197,3 +193,5 @@ new_std = """    if love.mod and type(love.mod.setStdShader) == "function" then
 if shader_source.count(old_std) != 1:
     raise SystemExit("Could not uniquely locate legacy love.mod standard-shader registration.")
 shader_source = shader_source.replace(old_std, new_std, 1)
+shader_path.write_text(shader_source, encoding="utf-8")
+print("Applied guarded Android GLES shader fixes and exhaustive runtime shader diagnostics.")
