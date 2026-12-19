@@ -156,8 +156,18 @@ jobs:
                   echo "Early blank-frame gate stopped the long stability wait; evidence captured."
                   exit 0
                 fi
-                mkdir -p diagnostics/stability
-                : > diagnostics/stability_check.txt
+                GAMEPLAY_STATUS=0
+                if [[ "$SOURCE_BRANCH" != ai-repair/* ]]; then
+                  mkdir -p diagnostics/gameplay
+                  python3 scripts/android_gameplay_smoke.py --max-actions 7 --budget-seconds 240 > diagnostics/gameplay/gameplay-agent.log 2>&1
+                  GAMEPLAY_STATUS=$?
+                  echo "GAMEPLAY_AGENT_EXIT_CODE=$GAMEPLAY_STATUS" > diagnostics/gameplay/gameplay-agent-exit.txt
+                else
+                  echo "Skipped on repair branch; final gameplay proof is reserved for the full acceptance gate." > diagnostics/gameplay-skipped.txt
+                fi
+                if [[ "$SOURCE_BRANCH" == ai-repair/* || "$GAMEPLAY_STATUS" -eq 0 ]]; then
+                  mkdir -p diagnostics/stability
+                  : > diagnostics/stability_check.txt
                 INITIAL_PID=""
                 for boot_sample in $(seq 1 8); do
                   INITIAL_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
@@ -216,6 +226,11 @@ jobs:
                   done
                   echo "STABILITY_SAMPLES=$STABILITY_SAMPLE_COUNT" >> diagnostics/stability_check.txt
                   echo "STABILITY_SAMPLES_COMPLETED=$SAMPLES_COMPLETED" >> diagnostics/stability_check.txt
+                  fi
+                else
+                  echo "STABILITY_ABORT=FAIL_GAMEPLAY_VERIFICATION" > diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES=$STABILITY_SAMPLE_COUNT" >> diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES_COMPLETED=0" >> diagnostics/stability_check.txt
                 fi
               else
                 echo "LAUNCH_EXIT_CODE=1" >> diagnostics/result.txt
@@ -249,6 +264,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           SOURCE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_VISION_MODEL: gpt-6-luna
         with:
           api-level: 34
           target: google_apis
@@ -378,7 +395,13 @@ jobs:
           grep -q "SCREENSHOT_VALID=YES" diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot."; exit 1; }
           grep -q "SCREENSHOT_VISUAL=PASS" diagnostics/screenshot_visual_check.txt || { echo "::error::Screenshot is blank or visually black."; cat diagnostics/screenshot_visual_check.txt; exit 1; }
           grep -q "FOREGROUND_ACTIVITY=YES" diagnostics/foreground_check.txt || { echo "::error::Game left the foreground."; exit 1; }
-          if [[ "$SOURCE_BRANCH" == ai-repair/* ]]; then EXPECTED_SAMPLES=3; else EXPECTED_SAMPLES=30; fi
+          if [[ "$SOURCE_BRANCH" == ai-repair/* ]]; then
+            EXPECTED_SAMPLES=3
+          else
+            EXPECTED_SAMPLES=30
+            grep -q "GAMEPLAY_VERIFIED=YES" diagnostics/gameplay/gameplay-result.txt || { echo "::error::A live Move or Die match was not visually verified."; cat diagnostics/gameplay/gameplay-result.txt 2>/dev/null || true; exit 1; }
+            grep -q "GAMEPLAY_INPUT_RESPONDED=YES" diagnostics/gameplay/gameplay-result.txt || { echo "::error::No visible response to a controlled gameplay input was verified."; exit 1; }
+          fi
           grep -q "STABILITY_SAMPLES=$EXPECTED_SAMPLES" diagnostics/stability_check.txt || { echo "::error::Expected $EXPECTED_SAMPLES stability samples did not complete."; exit 1; }
           if grep -q "=FAIL" diagnostics/stability_check.txt; then
             echo "::error::The game failed one or more configured stability samples."
@@ -399,5 +422,6 @@ jobs:
           path: |
             diagnostics/*.txt
             diagnostics/*.png
+            diagnostics/gameplay/**
           if-no-files-found: warn
           retention-days: 14
