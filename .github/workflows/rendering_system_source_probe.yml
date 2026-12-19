@@ -1,5 +1,7 @@
 name: Recover RenderingSystem Lua Source
 
+# Trigger source recovery for the confirmed initBatching crash at RenderingSystem.lua:295.
+
 on:
   push:
     branches:
