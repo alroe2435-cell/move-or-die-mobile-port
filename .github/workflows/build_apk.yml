@@ -8,6 +8,7 @@ on:
       - fix/lua-bytecode-compatibility
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
+      - ".github/workflows/build_apk.yml"
       - ".github/workflows/diagnose_android_runtime.yml"
       - ".github/workflows/ai_repair_agent.yml"
       - ".github/workflows/scheduled_android_qa.yml"
