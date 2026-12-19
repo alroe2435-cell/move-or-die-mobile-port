@@ -183,6 +183,24 @@ for old, new, expected in replacements:
     # Replace every occurrence after verifying the minimum expected coverage.
     source = source.replace(old, new)
 
+# GLES ES portability: avoid passing an opaque sampler (Image) as a helper-function
+# parameter. Inline the Censored blur body into effect(), where the texture sampler
+# is a legal effect parameter. The emulator compiler identified the unresolved blur()
+# call and vec4 assignment as the remaining shader failure.
+censored_helper = re.compile(
+    r"vec4 blur\\(Image texture, vec2 texture_coords, vec4 res, number i\\)\\n\\t\\t\\{.*?\\n\\t\\t\\}\\n\\n(?=\\t\\tvec4 effect)",
+    re.S,
+)
+source, helper_count = censored_helper.subn("", source, count=1)
+if helper_count != 1:
+    raise SystemExit(f"Expected exactly one Censored blur(Image, ...) helper; found {helper_count}.")
+old_censored_call = r"res = blur(texture, texture_coords, res, i);"
+inline_censored_blur = r"vec2 position = positions_1;\n\t\t\tvec2 bounds = bounds_1;\n\n\t\t\tposition = mix(position, positions_2, step(1.0, float(i)));\n\t\t\tposition = mix(position, positions_3, step(2.0, float(i)));\n\t\t\tposition = mix(position, positions_4, step(3.0, float(i)));\n\n\t\t\tbounds = mix(bounds, bounds_2, step(1.0, float(i)));\n\t\t\tbounds = mix(bounds, bounds_3, step(2.0, float(i)));\n\t\t\tbounds = mix(bounds, bounds_4, step(3.0, float(i)));\n\n\t\t\tposition = snap(position);\n\t\t\tbounds = snap(bounds);\n\n\t\t\tvec2 coords = snap(texture_coords);\n\t\t\tvec2 centered_coords = coords - position - (bounds / 2.0);\n\t\t\tfloat fraction = step(0.5, length(centered_coords / bounds));\n\t\t\tint stepped_passes = int(mix(float(passes), 0.0, fraction));\n\t\t\tvec2 subgrid = grid / (float(stepped_passes) - 1.0);\n\t\t\tvec3 averaged_output = vec3(0.0, 0.0, 0.0);\n\n\t\t\tfor(int x = 0; x < stepped_passes; x++) {\n\t\t\t\tfor(int y = 0; y < stepped_passes; y++) {\n\t\t\t\t\taveraged_output += Texel(texture, coords + (subgrid * vec2(float(x), float(y)))).rgb;\n\t\t\t\t}\n\t\t\t}\n\n\t\t\taveraged_output /= mix(float(stepped_passes * stepped_passes), 1.0, fraction);\n\t\t\tres = mix(vec4(averaged_output, 1.0), res, fraction);"
+if source.count(old_censored_call) != 1:
+    raise SystemExit(f"Expected exactly one Censored blur() call; found {source.count(old_censored_call)}.")
+source = source.replace(old_censored_call, inline_censored_blur, 1)
+print("Rewrote Censored shader to inline its sampler-dependent blur loop for GLES portability.")
+
 # Analytics uses LuaSocket, which is not shipped by the Android LÖVE runtime.
 # It is telemetry only; keep it disabled on Android instead of crashing startup.
 game_setup_path = root / "Engine" / "GameSetup.lua"
