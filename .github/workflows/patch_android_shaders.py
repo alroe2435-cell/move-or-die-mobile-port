@@ -142,6 +142,28 @@ replacements.extend([
 replacements.extend((f"pow(scale, {n})", f"pow(scale, {float(n):.1f})", 1) for n in range(1, 8))
 # Correct the remaining six expressions identified by the Android GLES compiler.
 replacements.extend([
+    ("int stepped_passes = int(mix(passes, 0, fraction));",
+     "int stepped_passes = int(mix(float(passes), 0.0, fraction));", 1),  # Censored: mix requires float overload
+    ("return vec4(spr.rgb*bg.rgb*3, spr.a);",
+     "return vec4(spr.rgb*bg.rgb*3.0, spr.a);", 1),                       # UpStream: vec3 * float
+    ("number af=min(abs(a/3.14159265359-0.5)*1, 1.0);",
+     "number af=min(abs(a/3.14159265359-0.5)*1.0, 1.0);", 1),             # Tentacles: float arithmetic
+    ("r+=wavefunc(a/0.401+t*3)*amp*2.0;",
+     "r+=wavefunc(a/0.401+t*3.0)*amp*2.0;", 1),
+    ("a+=wavefunc(r/0.409+t*3)*amp*2.0;",
+     "a+=wavefunc(r/0.409+t*3.0)*amp*2.0;", 1),
+    ("r+=wavefunc(a/0.199+t*2)*amp;",
+     "r+=wavefunc(a/0.199+t*2.0)*amp;", 1),
+    ("a+=wavefunc(r/0.211+t*2)*amp;",
+     "a+=wavefunc(r/0.211+t*2.0)*amp;", 1),
+    ("r+=wavefunc(a/0.223+t*1)*amp;",
+     "r+=wavefunc(a/0.223+t*1.0)*amp;", 1),
+    ("a+=wavefunc(r/0.227+t*1)*amp;",
+     "a+=wavefunc(r/0.227+t*1.0)*amp;", 1),
+    ("number d=min(0.5-r+a*a*2, 0.5-r+pow(1-a, 2)*2)*maxr;",
+     "number d=min(0.5-r+a*a*2.0, 0.5-r+pow(1.0-a, 2.0)*2.0)*maxr;", 1),
+    ("smoothstep(0.5, 1, length(p-vec2(0, maxr))/maxr*0.7)*0.75+0.25",
+     "smoothstep(0.5, 1.0, length(p-vec2(0.0, maxr))/maxr*0.7)*0.75+0.25", 1),
     ("c.a = 1;", "c.a = 1.0;", 1),                    # YUV: float output alpha
     ("bounds / 2", "bounds / 2.0", 1),                # Censored: vec2 / float
     ("*a*2;", "*a*2.0;", 2),                          # Underwater: float arithmetic
