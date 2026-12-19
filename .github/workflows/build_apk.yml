@@ -1445,6 +1445,67 @@ jobs:
           echo "Configured Android package:"
           grep -E '^app\.(name|application_id|version_code|version_name)=' "$FILE"
 
+      - name: Install crash and error monitoring SDKs
+        working-directory: love-android
+        env:
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          SENTRY_DSN: https://2e9d5ab678911e3c6258ebbe33d7b044@o4512629088124928.ingest.us.sentry.io/4512629097562112
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          gradle = Path("app/build.gradle")
+          source = gradle.read_text(encoding="utf-8")
+          if "com.posthog:posthog-android:" not in source:
+              source = source.replace(
+                  "dependencies {",
+                  "dependencies {\\n    implementation 'com.posthog:posthog-android:4.+'\\n    implementation 'io.sentry:sentry-android:8.69.0'",
+                  1,
+              )
+          if "SENTRY_DSN:" not in source:
+              source = source.replace(
+                  "            ORIENTATION:project.properties[\"app.orientation\"],",
+                  "            ORIENTATION:project.properties[\"app.orientation\"],\\n            SENTRY_DSN:(System.getenv('SENTRY_DSN') ?: ''),",
+                  1,
+              )
+          if "POSTHOG_PROJECT_TOKEN" not in source:
+              source = source.replace(
+                  "    defaultConfig {",
+                  "    defaultConfig {\\n        buildConfigField 'String', 'POSTHOG_PROJECT_TOKEN', '\\"' + (System.getenv('POSTHOG_PROJECT_TOKEN') ?: '') + '\\"'",
+                  1,
+              )
+          gradle.write_text(source, encoding="utf-8")
+
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text(encoding="utf-8")
+          if 'android:name="org.love2d.android.executable.MonitoringApplication"' not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<application android:name="org.love2d.android.executable.MonitoringApplication"',
+                  1,
+              )
+          if 'android:name="io.sentry.dsn"' not in xml:
+              xml = xml.replace(
+                  "</application>",
+                  '    <meta-data android:name="io.sentry.dsn" android:value="${SENTRY_DSN}" />\\n'
+                  '    <meta-data android:name="io.sentry.tombstone.enable" android:value="true" />\\n'
+                  '    <meta-data android:name="io.sentry.data-collection.user-info" android:value="false" />\\n'
+                  '  </application>',
+                  1,
+              )
+          manifest.write_text(xml, encoding="utf-8")
+          PY
+
+          mkdir -p app/src/main/java/org/love2d/android/executable
+          cp "$GITHUB_WORKSPACE/android-monitoring/MonitoringApplication.java" app/src/main/java/org/love2d/android/executable/MonitoringApplication.java
+
+          grep -n "posthog-android\|sentry-android\|POSTHOG_PROJECT_TOKEN\|SENTRY_DSN" app/build.gradle
+          grep -n "MonitoringApplication\|io.sentry" app/src/main/AndroidManifest.xml
+          test -s app/src/main/java/org/love2d/android/executable/MonitoringApplication.java
+
       - name: Build installable Android APK
         working-directory: love-android
         shell: bash
