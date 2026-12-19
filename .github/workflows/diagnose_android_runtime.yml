@@ -191,7 +191,7 @@ jobs:
           fi
           adb logcat -b all -d -v threadtime 2>&1 | tail -c 8388608 > diagnostics/logcat.txt
           adb logcat -b crash -d -v threadtime > diagnostics/crash_logcat.txt 2>&1 || true
-          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|libc\\+\\+_shared|libmpg123|libopenal|dlopen failed|UnsatisfiedLinkError|hidapi|RECEIVER_EXPORTED|ShaderAudit|love\\.mod|initBatching|Engine/|Src/|main.lua|com\\.alroe2435\\.moveordie|ActivityTaskManager.*(START|Displayed)|ActivityManager.*(Start proc|Killing)|attempt to index local' diagnostics/logcat.txt | tail -n 1200 > diagnostics/errors.txt || true
+          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|libc\+\+_shared|libmpg123|libopenal|dlopen failed|UnsatisfiedLinkError|hidapi|RECEIVER_EXPORTED|ShaderAudit|love\.mod|initBatching|Engine/|Src/|main.lua|com\.alroe2435\.moveordie|ActivityTaskManager.*(START|Displayed)|ActivityManager.*(Start proc|Killing)|attempt to index local' diagnostics/logcat.txt | tail -n 1200 > diagnostics/errors.txt || true
           echo "Emulator stability test finished."
           exit 0
           SCRIPT
