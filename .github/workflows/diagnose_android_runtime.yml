@@ -77,7 +77,7 @@ jobs:
             sudo chmod 666 /dev/kvm || true
           fi
 
-      - name: Prepare ten-minute stability test
+      - name: Prepare tiered repair smoke and final stability test
         shell: bash
         run: |
           mkdir -p diagnostics
@@ -381,7 +381,7 @@ jobs:
           if [[ "$SOURCE_BRANCH" == ai-repair/* ]]; then EXPECTED_SAMPLES=3; else EXPECTED_SAMPLES=30; fi
           grep -q "STABILITY_SAMPLES=$EXPECTED_SAMPLES" diagnostics/stability_check.txt || { echo "::error::Expected $EXPECTED_SAMPLES stability samples did not complete."; exit 1; }
           if grep -q "=FAIL" diagnostics/stability_check.txt; then
-            echo "::error::The game failed one or more 20-second stability samples."
+            echo "::error::The game failed one or more configured stability samples."
             cat diagnostics/stability_check.txt
             exit 1
           fi
