@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - fix/lua-bytecode-compatibility
+      - fix/android-x86_64-runtime-abi
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/diagnose_android_runtime.yml"
@@ -1340,6 +1341,24 @@ jobs:
 
           grep -n "ndkVersion" app/build.gradle || true
 
+      - name: Enable x86_64 native libraries in the Release variant
+        shell: bash
+        working-directory: love-android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("love/build.gradle")
+          source = path.read_text(encoding="utf-8")
+          old = "abiFilters 'armeabi-v7a', 'arm64-v8a'"
+          new = "abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'"
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one defaultConfig ABI filter in love/build.gradle")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Enabled armeabi-v7a, arm64-v8a, and x86_64 for Release native builds.")
+          PY
+          grep -n "abiFilters" love/build.gradle
+
       - name: Package original game as game.love
         shell: bash
         run: |
@@ -1467,6 +1486,27 @@ jobs:
           ls -lh output/MoveOrDie.apk
 
           sha256sum output/MoveOrDie.apk
+
+      - name: Verify complete native libraries for all runtime ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          apk = Path("output/MoveOrDie.apk")
+          required = ("liblove.so", "libc++_shared.so")
+          abis = ("armeabi-v7a", "arm64-v8a", "x86_64")
+          with zipfile.ZipFile(apk) as archive:
+              entries = set(archive.namelist())
+          missing = [f"lib/{abi}/{name}" for abi in abis for name in required
+                     if f"lib/{abi}/{name}" not in entries]
+          if missing:
+              raise SystemExit("Missing required native runtime libraries:\n" + "\n".join(missing))
+          for abi in abis:
+              print(f"ABI {abi}: liblove.so and libc++_shared.so present")
+          PY
 
       - name: Audit APK signature and original application identity
         shell: bash
