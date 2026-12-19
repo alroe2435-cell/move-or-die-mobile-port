@@ -96,6 +96,8 @@ def run_action(action, width, height, menu):
     if not isinstance(action, dict):
         raise GateError("No visible safe control was identified.")
     kind, purpose = str(action.get("type", "")).lower(), str(action.get("purpose", ""))
+    if not menu and not re.search(r"\b(move|movement|jump|attack|dash|run|left|right|up|down|control)\b", purpose, re.I):
+        raise GateError("Gameplay action is not clearly a movement or control input.")
     if menu and (kind != "tap" or not re.search(r"\b(play|start|local|match|tutorial|quick|select|ready|versus|minigame|mode)\b", purpose, re.I)):
         raise GateError("Menu action is not clearly a Play/Start/Local Match/Tutorial action.")
     if kind == "tap":
