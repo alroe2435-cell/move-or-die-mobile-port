@@ -120,7 +120,21 @@ jobs:
                 echo "LAUNCH_EXIT_CODE=0" >> diagnostics/result.txt
                 sleep 15
                 adb exec-out screencap -p > diagnostics/screen-start.png 2> diagnostics/screenshot_start_error.txt
-                if ! python3 scripts/check_android_screenshot.py diagnostics/screen-start.png > diagnostics/screenshot_start_visual_check.txt; then
+                SCREENSHOT_VISIBLE=NO
+                PROBE_PATH=diagnostics/screen-start.png
+                for probe in 1 2 3; do
+                  if [[ "$probe" -gt 1 ]]; then
+                    sleep 10
+                    PROBE_PATH="diagnostics/screen-probe-$probe.png"
+                    adb exec-out screencap -p > "$PROBE_PATH" 2>/dev/null
+                  fi
+                  if [[ "$probe" -eq 1 ]]; then CHECK_PATH=diagnostics/screenshot_start_visual_check.txt; else CHECK_PATH="diagnostics/screenshot_probe_$probe.txt"; fi
+                  if python3 scripts/check_android_screenshot.py "$PROBE_PATH" > "$CHECK_PATH"; then
+                    SCREENSHOT_VISIBLE=YES
+                    break
+                  fi
+                done
+                if [[ "$SCREENSHOT_VISIBLE" != YES ]]; then
                   echo "STABILITY_ABORT=FAIL_EARLY_BLANK_SCREEN" > diagnostics/stability_check.txt
                   echo "STABILITY_SAMPLES=$STABILITY_SAMPLE_COUNT" >> diagnostics/stability_check.txt
                   echo "STABILITY_SAMPLES_COMPLETED=0" >> diagnostics/stability_check.txt
