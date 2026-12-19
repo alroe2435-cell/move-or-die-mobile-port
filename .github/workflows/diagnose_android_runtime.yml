@@ -37,13 +37,15 @@ jobs:
           mkdir -p diagnostics
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             BUILD_RUN_ID="$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
-            BUILD_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
+            TARGET_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
+            BUILD_SHA="$TARGET_SHA"
           else
             BUILD_RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$GITHUB_REF_NAME" --status success --limit 100 --json databaseId,headSha --jq ".[] | select(.headSha == \"$GITHUB_SHA\") | .databaseId" | head -n 1)"
-            BUILD_SHA="$GITHUB_SHA"
+            TARGET_SHA="$GITHUB_SHA"
+            BUILD_SHA="$TARGET_SHA"
           fi
-          if [[ "$BUILD_SHA" != "$GITHUB_SHA" ]]; then
-            echo "::error::Refusing to test a stale APK. Build SHA $BUILD_SHA does not match source SHA $GITHUB_SHA."
+          if [[ "$BUILD_SHA" != "$TARGET_SHA" ]]; then
+            echo "::error::Refusing to test a stale APK. Build SHA $BUILD_SHA does not match target source SHA $TARGET_SHA."
             exit 1
           fi
           if [[ ! "$BUILD_RUN_ID" =~ ^[0-9]+$ ]]; then
