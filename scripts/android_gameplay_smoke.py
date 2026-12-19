@@ -72,7 +72,7 @@ def parse_response(payload):
     return result
 
 
-def vision(paths, prompt, key):
+def vision(paths, prompt, key, timeout=55):
     content = [{"type": "input_text", "text": prompt}]
     for path in paths:
         encoded = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -84,7 +84,7 @@ def vision(paths, prompt, key):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=55) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return parse_response(json.loads(response.read().decode()))
     except urllib.error.HTTPError as exc:
         raise GateError(f"Vision API HTTP {exc.code}: {exc.read(1500).decode('utf-8', 'replace')}") from exc
@@ -170,10 +170,13 @@ gameplay_test_action (null or {{type:tap,x:int,y:int,purpose:string}}, {{type:sw
 or {{type:key,key:LEFT|RIGHT|UP|DOWN|SPACE|ENTER|A|D|W|S,purpose:string}}).
 "gameplay" means a live playable match/minigame, never a title menu, lobby, picker, settings,
 loading screen, paused screen, crash, or static art. For gameplay all four flags must be visibly
-true. For a menu, select only a visible Play/Start/Local Match/Quick Play/Tutorial control; never
+true. For a menu, select only a visible Play/Start/Local Match/Quick Play/Tutorial/character/mode selection/Ready/Versus control; never
 settings, exit, purchase, account, ads or network actions. For gameplay choose only a visible
 movement/jump/control instruction. If no control is visible, return null. Do not guess."""
-            visual = vision([current], prompt, token)
+            remaining = int(deadline - time.monotonic())
+            if remaining < 5:
+                raise GateError("Gameplay visual-verification budget expired.")
+            visual = vision([current], prompt, token, timeout=min(55, remaining))
             state = str(visual.get("state", "unknown")).lower()
             confidence = visual.get("confidence", 0)
             if not isinstance(confidence, (int, float)):
@@ -211,13 +214,16 @@ movement/jump/control instruction. If no control is visible, return null. Do not
                 after = OUT / "gameplay-after-input.png"
                 w2, h2, digest2 = capture(after)
                 result["screenshots"].append(str(after))
+                remaining = int(deadline - time.monotonic())
+                if remaining < 5:
+                    raise GateError("Gameplay visual-verification budget expired before input comparison.")
                 compare = vision([before, after], f"""Compare the two screenshots. Input issued: {action}
 Return JSON: {{"gameplay_still_visible":true|false,"input_responded":true|false,
 "response_evidence":"specific visible before/after difference","confidence":0.0}}.
 Both frames must show the same active gameplay scene. input_responded is true only if the
 input caused a visible player movement, jump/attack animation, in-game position change, or
 clear gameplay-state reaction. Ambient animation, noise, colors, or menu transitions do not count.
-Be conservative.""", token)
+Be conservative.""", token, timeout=min(55, remaining))
                 response_confidence = compare.get("confidence", 0)
                 if not isinstance(response_confidence, (int, float)):
                     response_confidence = 0
@@ -226,6 +232,7 @@ Be conservative.""", token)
                     and compare.get("input_responded") is True
                     and response_confidence >= 0.80
                     and digest != digest2
+                    and len(str(compare.get("response_evidence", "")).strip()) >= 12
                 ):
                     result.update({
                         "verified": True, "input_responded": True, "state": "gameplay",
