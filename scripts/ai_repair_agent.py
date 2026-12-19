@@ -43,6 +43,7 @@ for name in (
     "screenshot_visual_check.txt", "stability_check.txt",
     "foreground_check.txt", "errors.txt", "gfxinfo.txt",
     "meminfo.txt", "surfaceflinger_layers.txt",
+    "gameplay-result.txt", "gameplay-agent.log",
 ):
     path = RUNTIME_DIAGNOSTICS / name
     if path.is_file():
