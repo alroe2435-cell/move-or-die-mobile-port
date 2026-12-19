@@ -298,3 +298,5 @@ shader_path.write_text(shader_source, encoding="utf-8")
 print("Applied guarded Android GLES shader fixes and exhaustive runtime shader diagnostics.")
 
 # Re-run the exact-APK emulator diagnostic after the Censored shader patch.
+
+# Trigger a fresh build now that the default-branch runtime workflow accepts this branch.
