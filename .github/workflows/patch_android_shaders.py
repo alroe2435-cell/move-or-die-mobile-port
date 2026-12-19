@@ -296,3 +296,5 @@ if shader_source.count(old_std) != 1:
 shader_source = shader_source.replace(old_std, new_std, 1)
 shader_path.write_text(shader_source, encoding="utf-8")
 print("Applied guarded Android GLES shader fixes and exhaustive runtime shader diagnostics.")
+
+# Re-run the exact-APK emulator diagnostic after the Censored shader patch.
