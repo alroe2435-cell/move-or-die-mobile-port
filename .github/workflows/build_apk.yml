@@ -541,6 +541,46 @@ jobs:
                       rescued.append((slam_lua, slam_luac))
                       print("Recovered Engine/slam.lua from its verified readable .luac sibling.")
 
+          # DailyChallengeData.lua is a known decompiler placeholder in this release:
+          # it contains only "local DC_SCORE_HACK_MUL = nil", while the paired .luac
+          # is readable original Lua source. require() prefers .lua, so leaving the
+          # placeholder causes GameSetup:lateInit() to receive boolean true and crash
+          # at dcData:resetBadges(). Promote only this exact known placeholder, and
+          # only after independently validating the sibling source with LuaJIT 2.1.
+          daily_data_lua = root / "Src" / "DailyChallengeData.lua"
+          daily_data_luac = root / "Src" / "DailyChallengeData.luac"
+          if not daily_data_lua.is_file() or not daily_data_luac.is_file():
+              print("::error::DailyChallengeData source pair is missing; refusing to package an incomplete game.")
+              sys.exit(1)
+          daily_stub = daily_data_lua.read_text(encoding="utf-8", errors="replace").strip()
+          expected_daily_stub = "local DC_SCORE_HACK_MUL = nil"
+          if daily_stub == expected_daily_stub:
+              daily_source = daily_data_luac.read_bytes()
+              if daily_source[:4] in headers:
+                  print("::error::DailyChallengeData.luac is binary bytecode, not recoverable Lua source.")
+                  sys.exit(1)
+              daily_text = daily_source.decode("utf-8", errors="strict")
+              if ("function DailyChallengeData:resetBadges()" not in daily_text
+                      or not daily_text.rstrip().endswith("return DailyChallengeData")):
+                  print("::error::DailyChallengeData.luac does not contain the expected original module API.")
+                  sys.exit(1)
+              sibling_check = compile_check(daily_data_luac)
+              if sibling_check.returncode != 0:
+                  print("::error::DailyChallengeData.luac failed LuaJIT 2.1 source validation.")
+                  print(sibling_check.stdout[-1500:])
+                  sys.exit(1)
+              daily_data_lua.write_bytes(daily_source)
+              promoted_check = compile_check(daily_data_lua)
+              if promoted_check.returncode != 0:
+                  print("::error::Promoted DailyChallengeData.lua failed LuaJIT 2.1 validation.")
+                  print(promoted_check.stdout[-1500:])
+                  sys.exit(1)
+              rescued.append((daily_data_lua, daily_data_luac))
+              print("Recovered original Src/DailyChallengeData.lua from its verified readable .luac sibling.")
+          elif "function DailyChallengeData:resetBadges()" not in daily_data_lua.read_text(encoding="utf-8", errors="replace"):
+              print("::error::DailyChallengeData.lua is neither the known placeholder nor a module with resetBadges(); refusing to package.")
+              sys.exit(1)
+
           # Recover decompiler stubs across the entire game tree. Some broken outputs
           # contain inline expressions such as "local fixer = ({})()", not a line
           # consisting solely of "({})()". Such an expression always attempts to call
@@ -1090,9 +1130,9 @@ jobs:
           print("GameSetup now loads only .lua state modules.")
           PY
 
-          # The desktop/server MoD analytics initializer currently crashes on Android:
-          # dcData is reported as a boolean instead of the expected data table.
-          # Analytics is non-essential to local gameplay; disable only its Android hooks.
+          # Steam-backed server analytics is not available in the Android port.
+          # Keep its initialization and update hooks disabled on Android; the local
+          # DailyChallengeData module is restored separately from its verified source pair.
           python3 - <<'PY'
           from pathlib import Path
 
@@ -1162,7 +1202,26 @@ jobs:
           print("State-module extension regression test passed.")
           LUA
           luajit work/test_state_module_filter.lua
-          echo "GameSetup state-module patch passed LuaJIT syntax and regression tests."
+          cat > work/test_daily_challenge_data.lua <<'LUA'
+          package.path = "work/game_root/?.lua;" .. package.path
+          package.preload["Src/Server/MoDAnalytics"] = function() return {} end
+          package.preload["Engine/Steam"] = function()
+              return { getSteamId = function() return "android-smoke-test" end }
+          end
+          package.preload["Engine/JSON"] = function() return {} end
+          TEXT = function(key) return key end
+
+          local daily = require("Src/DailyChallengeData")
+          assert(type(daily) == "table", "DailyChallengeData must return its module table")
+          assert(type(daily.resetBadges) == "function", "resetBadges was not recovered")
+          daily:resetBadges()
+          assert(#daily.badgeList == 9, "Expected all nine original daily-challenge badges")
+          assert(daily.badgeMap.none and daily.badgeMap.diamond, "Original badge map was not initialized")
+          print("DailyChallengeData regression test passed: original module table and nine badges load.")
+          LUA
+          luajit work/test_daily_challenge_data.lua
+
+          echo "GameSetup and DailyChallengeData startup regression tests passed."
           grep -n -A10 -B2 'Only load actual Lua source modules' "$ROOT/Engine/GameSetup.lua"
 
       - name: Run exhaustive extracted game-tree audit
