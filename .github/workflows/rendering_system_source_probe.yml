@@ -97,6 +97,47 @@ jobs:
           echo "=== Source around reported crash line 295 ===" | tee -a "$REPORT"
           nl -ba "$OUTPUT" | sed -n '280,310p' | tee -a "$REPORT"
 
+      - name: Inventory every love.mod API call in the original asset archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import zipfile
+
+          archive = Path("work/downloads/assets.zip")
+          api_names = (
+              "createDynamicBatches", "renderGame", "renderUI", "renderUIAbove",
+              "renderOutlineCache", "updateRendering", "resetRendering", "addFace",
+              "loadFaceMasks", "removeSkin", "addLuaRenderable", "removeLuaRenderable",
+              "updateSpatialHash", "setStdShader",
+          )
+          hits = []
+          with zipfile.ZipFile(archive) as z:
+              for info in z.infolist():
+                  name = info.filename
+                  if not name.lower().endswith((".lua", ".luac", ".el")) or info.file_size > 8_000_000:
+                      continue
+                  try:
+                      data = z.read(info)
+                  except Exception as exc:
+                      hits.append((name, "READ_ERROR", str(exc)))
+                      continue
+                  for api in api_names:
+                      if api.encode("ascii") in data:
+                          hits.append((name, api, "literal/API reference present"))
+          out = Path("work/source/love_mod_call_inventory.txt")
+          lines = [
+              "love.mod API call inventory from original assets.zip",
+              f"Scanned entries: {len([i for i in zipfile.ZipFile(archive).infolist() if i.filename.lower().endswith(('.lua','.luac','.el'))])}",
+              "",
+          ]
+          lines.extend(f"{path} | {api} | {note}" for path, api, note in hits)
+          out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print(out.read_text(encoding="utf-8"))
+          PY
+
       - name: Upload recovered source and evidence
         if: always()
         uses: actions/upload-artifact@v4
