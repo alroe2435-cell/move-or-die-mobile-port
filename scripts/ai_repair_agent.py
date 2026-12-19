@@ -39,6 +39,7 @@ log_text = "\n".join(evidence[-100:])[-14000:] or raw_log[-14000:]
 diagnostic_parts = []
 for name in (
     "result.txt", "launch.txt", "screenshot_start_visual_check.txt",
+    "screenshot_probe_2.txt", "screenshot_probe_3.txt",
     "screenshot_visual_check.txt", "stability_check.txt",
     "foreground_check.txt", "errors.txt", "gfxinfo.txt",
     "meminfo.txt", "surfaceflinger_layers.txt",
@@ -52,7 +53,7 @@ logcat_path = RUNTIME_DIAGNOSTICS / "logcat.txt"
 if logcat_path.is_file():
     selected = [
         line for line in logcat_path.read_text(errors="replace").splitlines()
-        if re.search(r"FATAL|LuaError|stack traceback|ShaderAudit|SDL/APP|libEGL|EGL_emulation|GameActivity|love\\.mod|attempt to index|dlopen failed", line, re.I)
+        if re.search(r"FATAL|LuaError|stack traceback|ShaderAudit|SDL/APP|libEGL|EGL_emulation|GameActivity|love\.mod|attempt to index|dlopen failed", line, re.I)
     ]
     if selected:
         diagnostic_parts.append("\n===== runtime/logcat key lines =====\n" + "\n".join(selected[-180:]))
