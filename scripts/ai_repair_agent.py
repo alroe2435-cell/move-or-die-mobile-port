@@ -71,8 +71,8 @@ if source_root.is_dir():
     priority = {
         "main.lua": 0,
         "AndroidCompatibility.lua": 1,
-        "GameSetup.lua": 2,
-        "Shaders.lua": 3,
+        "Shaders.lua": 2,
+        "GameSetup.lua": 3,
         "GlobalVariables.lua": 4,
         "src_engine_source_audit.txt": 5,
         "lua_android_compatibility_audit.txt": 6,
@@ -93,7 +93,7 @@ if source_root.is_dir():
                 block = "\n===== shader source excerpts =====\n".join(windows)
         if block.strip():
             source_parts.append(f"\n===== {path.relative_to(source_root)} =====\n{block[:12000]}")
-source_context = "\n".join(source_parts)[:24000] or "No source artifact was available for this failed run."
+source_context = "\n".join(source_parts)[:40000] or "No source artifact was available for this failed run."
 
 current_manifest = PATCH_FILE.read_text(encoding="utf-8")
 patcher = Path("scripts/apply_android_runtime_patches.py").read_text(encoding="utf-8")
