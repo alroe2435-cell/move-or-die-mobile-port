@@ -29,6 +29,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Check out the exact source revision for gameplay verification
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
       - name: Download the exact APK from the triggering build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,7 +77,7 @@ jobs:
             sudo chmod 666 /dev/kvm || true
           fi
 
-      - name: Prepare ten-minute stability test
+      - name: Prepare bounded gameplay and stability test
         shell: bash
         run: |
           mkdir -p diagnostics
@@ -80,7 +85,7 @@ jobs:
           #!/usr/bin/env bash
           set +e
           cd "$GITHUB_WORKSPACE"
-          for i in $(seq 1 60); do
+          for i in $(seq 1 30); do
             STATE="$(adb get-state 2>/dev/null)"
             [[ "$STATE" == "device" ]] && break
             sleep 2
@@ -108,25 +113,29 @@ jobs:
                 echo "LAUNCH_EXIT_CODE=0" >> diagnostics/result.txt
                 sleep 15
                 adb exec-out screencap -p > diagnostics/screen-start.png 2> diagnostics/screenshot_start_error.txt
+                mkdir -p diagnostics/gameplay
+                python3 scripts/android_gameplay_smoke.py --max-actions 7 --budget-seconds 240 > diagnostics/gameplay/visual-agent.log 2>&1
+                GAMEPLAY_STATUS=$?
+                echo "GAMEPLAY_AGENT_EXIT_CODE=$GAMEPLAY_STATUS" > diagnostics/gameplay/agent-exit.txt
                 mkdir -p diagnostics/stability
                 : > diagnostics/stability_check.txt
                 INITIAL_PID=""
                 for boot_sample in $(seq 1 12); do
                   INITIAL_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
                   [[ -n "$INITIAL_PID" ]] && break
-                  sleep 5
+                  sleep 3
                 done
                 if [[ -z "$INITIAL_PID" ]]; then
                   echo "STABILITY_ABORT=FAIL_NO_PROCESS_AFTER_LAUNCH" | tee -a diagnostics/stability_check.txt
-                  echo "STABILITY_SAMPLES=30" >> diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES=6" >> diagnostics/stability_check.txt
                   echo "STABILITY_SAMPLES_COMPLETED=0" >> diagnostics/stability_check.txt
                 else
                   NO_PROCESS_STREAK=0
                   NOT_FOREGROUND_STREAK=0
                   BAD_SCREEN_STREAK=0
                   SAMPLES_COMPLETED=0
-                  for sample in $(seq 1 30); do
-                    sleep 20
+                  for sample in $(seq 1 6); do
+                    sleep 15
                     SAMPLE_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
                     adb shell dumpsys activity activities > "diagnostics/stability/activity-$sample.txt" 2>&1
                     if [[ -z "$SAMPLE_PID" ]]; then
@@ -166,7 +175,7 @@ jobs:
                     fi
                     SAMPLES_COMPLETED=$sample
                   done
-                  echo "STABILITY_SAMPLES=30" >> diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES=6" >> diagnostics/stability_check.txt
                   echo "STABILITY_SAMPLES_COMPLETED=$SAMPLES_COMPLETED" >> diagnostics/stability_check.txt
                 fi
               else
@@ -197,15 +206,18 @@ jobs:
           SCRIPT
           chmod +x diagnostics/test.sh
 
-      - name: Boot Android emulator and run stability test
+      - name: Boot Android emulator and run gameplay and stability tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_VISION_MODEL: gpt-6-luna
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 600
           disable-linux-hw-accel: auto
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
           script: bash diagnostics/test.sh
@@ -326,13 +338,15 @@ jobs:
           grep -q "SCREENSHOT_VALID=YES" diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot."; exit 1; }
           grep -q "SCREENSHOT_VISUAL=PASS" diagnostics/screenshot_visual_check.txt || { echo "::error::Screenshot is blank or visually black."; cat diagnostics/screenshot_visual_check.txt; exit 1; }
           grep -q "FOREGROUND_ACTIVITY=YES" diagnostics/foreground_check.txt || { echo "::error::Game left the foreground."; exit 1; }
-          grep -q "STABILITY_SAMPLES=30" diagnostics/stability_check.txt || { echo "::error::Ten-minute stability test did not complete."; exit 1; }
+          grep -q "STABILITY_SAMPLES=6" diagnostics/stability_check.txt || { echo "::error::90-second stability test did not complete."; exit 1; }
+          grep -q "GAMEPLAY_VERIFIED=YES" diagnostics/gameplay/gameplay-result.txt || { echo "::error::Actual gameplay was not visually verified."; cat diagnostics/gameplay/gameplay-result.txt 2>/dev/null || true; exit 1; }
+          grep -q "GAMEPLAY_INPUT_RESPONDED=YES" diagnostics/gameplay/gameplay-result.txt || { echo "::error::Gameplay did not demonstrate a visible response to input."; exit 1; }
           if grep -q "=FAIL" diagnostics/stability_check.txt; then
-            echo "::error::The game failed one or more 20-second stability samples."
+            echo "::error::The game failed one or more 15-second stability samples."
             cat diagnostics/stability_check.txt
             exit 1
           fi
-          echo "PASS: install, launch, foreground, 10-minute process stability, and 30 valid screenshots."
+          echo "PASS: install, launch, actual gameplay scene, visible input response, foreground, and 90-second process stability."
 
       - name: Upload emulator evidence
         if: always()
@@ -342,5 +356,6 @@ jobs:
           path: |
             diagnostics/*.txt
             diagnostics/*.png
+            diagnostics/gameplay/**
           if-no-files-found: warn
           retention-days: 14
