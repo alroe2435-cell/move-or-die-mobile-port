@@ -1,5 +1,7 @@
 name: Inspect Original love.mod Source Availability
 
+# Trigger read-only inventory for the confirmed missing love.mod runtime API.
+
 on:
   workflow_dispatch:
   push:
