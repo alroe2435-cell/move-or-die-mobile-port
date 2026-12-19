@@ -1535,6 +1535,26 @@ jobs:
             --clobber
           echo "Published Release asset: MoveOrDie.apk"
 
+      - name: Record APK package and launcher provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/apk-provenance
+          AAPT="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt"
+          test -x "$AAPT"
+          "$AAPT" dump badging output/MoveOrDie.apk > work/apk-provenance/aapt-badging.txt
+          sha256sum output/MoveOrDie.apk > work/apk-provenance/apk-sha256.txt
+          git rev-parse HEAD > work/apk-provenance/source-commit.txt
+          grep -E "^(package:|launchable-activity:|sdkVersion:|targetSdkVersion:)" work/apk-provenance/aapt-badging.txt || true
+
+      - name: Upload APK provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-Android-Provenance
+          path: work/apk-provenance/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload Move or Die Android APK
         uses: actions/upload-artifact@v4
         with:
