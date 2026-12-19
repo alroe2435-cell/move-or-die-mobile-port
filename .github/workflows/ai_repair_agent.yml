@@ -10,6 +10,7 @@ on:
       - ".github/workflows/diagnose_android_runtime.yml"
       - "scripts/ai_repair_agent.py"
       - "scripts/apply_android_runtime_patches.py"
+      - "scripts/android_gameplay_smoke.py"
       - "scripts/android_runtime_patches.json"
       - ".github/workflows/scheduled_android_qa.yml"
   pull_request:
@@ -20,6 +21,7 @@ on:
       - ".github/workflows/diagnose_android_runtime.yml"
       - "scripts/ai_repair_agent.py"
       - "scripts/apply_android_runtime_patches.py"
+      - "scripts/android_gameplay_smoke.py"
   workflow_dispatch:
     inputs:
       run_id:
@@ -55,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Python and JSON
         run: |
-          python3 -m py_compile scripts/ai_repair_agent.py scripts/apply_android_runtime_patches.py
+          python3 -m py_compile scripts/ai_repair_agent.py scripts/apply_android_runtime_patches.py scripts/android_gameplay_smoke.py
           python3 -m json.tool scripts/android_runtime_patches.json >/dev/null
       - name: Validate workflow YAML syntax
         run: |
