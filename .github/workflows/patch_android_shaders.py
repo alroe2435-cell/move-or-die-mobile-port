@@ -188,7 +188,7 @@ for old, new, expected in replacements:
 # is a legal effect parameter. The emulator compiler identified the unresolved blur()
 # call and vec4 assignment as the remaining shader failure.
 censored_helper = re.compile(
-    r"vec4 blur\\(Image texture, vec2 texture_coords, vec4 res, number i\\)\\n\\t\\t\\{.*?\\n\\t\\t\\}\\n\\n(?=\\t\\tvec4 effect)",
+    r"vec4 blur\(Image texture, vec2 texture_coords, vec4 res, number i\)\\n\\t\\t\{.*?\\n\\t\\t\}\\n\\n(?=\\t\\tvec4 effect)",
     re.S,
 )
 source, helper_count = censored_helper.subn("", source, count=1)
