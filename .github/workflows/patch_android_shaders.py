@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Apply guarded Android GLES compatibility fixes and runtime shader diagnostics."""
+# Runtime regression target: Censored must compile on Android GLES without sampler parameters.
 from pathlib import Path
 import re
 import sys
