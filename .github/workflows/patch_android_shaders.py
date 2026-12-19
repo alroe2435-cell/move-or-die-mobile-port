@@ -148,10 +148,6 @@ replacements.extend([
      "return vec4(spr.rgb*bg.rgb*3.0, spr.a);", 1),                       # UpStream: vec3 * float
     ("number af=min(abs(a/3.14159265359-0.5)*1, 1.0);",
      "number af=min(abs(a/3.14159265359-0.5)*1.0, 1.0);", 1),             # Tentacles: float arithmetic
-    ("r+=wavefunc(a/0.401+t*3)*amp*2.0;",
-     "r+=wavefunc(a/0.401+t*3.0)*amp*2.0;", 1),
-    ("a+=wavefunc(r/0.409+t*3)*amp*2.0;",
-     "a+=wavefunc(r/0.409+t*3.0)*amp*2.0;", 1),
     ("r+=wavefunc(a/0.199+t*2)*amp;",
      "r+=wavefunc(a/0.199+t*2.0)*amp;", 1),
     ("a+=wavefunc(r/0.211+t*2)*amp;",
@@ -170,6 +166,11 @@ replacements.extend([
     ("stc.y = 1-stc.y;", "stc.y = 1.0-stc.y;", 1),   # UpStream: float coordinate
     ("(1-tint.", "(1.0-tint.", 3),                    # PandorasTint: float blend
     ("*amp*2;", "*amp*2.0;", 2),                      # Tentacles: float distortion
+    # These two expressions are adjusted after the generic *amp*2 conversion above.
+    ("r+=wavefunc(a/0.401+t*3)*amp*2.0;",
+     "r+=wavefunc(a/0.401+t*3.0)*amp*2.0;", 1),
+    ("a+=wavefunc(r/0.409+t*3)*amp*2.0;",
+     "a+=wavefunc(r/0.409+t*3.0)*amp*2.0;", 1),
 ])
 # Some upstream shader variants legitimately repeat the same expression.
 for old, new, expected in replacements:
