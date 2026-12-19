@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - ".github/workflows/ai_repair_agent.yml"
+      - ".github/workflows/build_apk.yml"
       - ".github/workflows/diagnose_android_runtime.yml"
       - "scripts/ai_repair_agent.py"
       - "scripts/apply_android_runtime_patches.py"
@@ -20,6 +21,7 @@ on:
       - main
     paths:
       - ".github/workflows/ai_repair_agent.yml"
+      - ".github/workflows/build_apk.yml"
       - ".github/workflows/diagnose_android_runtime.yml"
       - "scripts/ai_repair_agent.py"
       - "scripts/apply_android_runtime_patches.py"
