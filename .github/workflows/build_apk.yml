@@ -7,6 +7,7 @@ on:
       - main
       - fix/lua-bytecode-compatibility
       - fix/android-gles-shader-types
+      - fix/android-censored-shader-inline
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/build_apk.yml"
