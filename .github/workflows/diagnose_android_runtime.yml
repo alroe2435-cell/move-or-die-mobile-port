@@ -411,7 +411,7 @@ jobs:
           if [[ "$SOURCE_BRANCH" == ai-repair/* ]]; then
             echo "PASS: install, launch, visible rendered frame, foreground, and 30-second repair-iteration smoke stability."
           else
-            echo "PASS: install, launch, visible rendered frame, foreground, 10-minute final stability, and 30 screenshots."
+            echo "PASS: install, launch, live match, visible input response, foreground, 10-minute final stability, and 30 screenshots."
           fi
 
       - name: Upload emulator evidence
