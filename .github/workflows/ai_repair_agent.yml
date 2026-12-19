@@ -269,11 +269,11 @@ jobs:
             exit 0
           fi
           cat > /tmp/verified-repair.md <<EOF
-          This isolated AI repair branch passed the Android emulator gate:
+          This isolated AI repair iteration passed the short Android smoke gate:
           - APK installation and launch succeeded.
-          - The game remained alive and foreground for ten minutes.
-          - Thirty repeated screenshots were captured and no configured crash signature was found.
-          - The repair loop stopped on verified runtime success.
+          - The game process remained alive and foreground for three 10-second samples.
+          - A rendered, non-blank game frame was detected and captured runtime diagnostics contained no configured fatal crash signature.
+          This is an iteration smoke pass, not release acceptance. The main-branch gate still requires the full 10-minute stability test and all final gameplay checks.
           
           Runtime evidence: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID
           
