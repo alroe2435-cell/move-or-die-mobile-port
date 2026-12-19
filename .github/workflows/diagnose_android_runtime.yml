@@ -342,7 +342,7 @@ jobs:
           grep -q "GAMEPLAY_VERIFIED=YES" diagnostics/gameplay/gameplay-result.txt || { echo "::error::Actual gameplay was not visually verified."; cat diagnostics/gameplay/gameplay-result.txt 2>/dev/null || true; exit 1; }
           grep -q "GAMEPLAY_INPUT_RESPONDED=YES" diagnostics/gameplay/gameplay-result.txt || { echo "::error::Gameplay did not demonstrate a visible response to input."; exit 1; }
           if grep -q "=FAIL" diagnostics/stability_check.txt; then
-            echo "::error::The game failed one or more 20-second stability samples."
+            echo "::error::The game failed one or more 15-second stability samples."
             cat diagnostics/stability_check.txt
             exit 1
           fi
