@@ -43,6 +43,7 @@ on:
     branches:
       - main
       - fix/android-x86_64-runtime-abi
+      - fix/android-gles-shader-types
       - "ai-repair/**"
 
 permissions:

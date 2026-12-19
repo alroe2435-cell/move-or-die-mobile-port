@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - fix/lua-bytecode-compatibility
+      - fix/android-gles-shader-types
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/build_apk.yml"

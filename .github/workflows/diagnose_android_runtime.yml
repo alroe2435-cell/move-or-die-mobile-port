@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - fix/lua-bytecode-compatibility
+      - fix/android-gles-shader-types
       - fix/love-mod-compatibility
       - fix/android-x86_64-runtime-abi
       - "ai-repair/**"
