@@ -1477,6 +1477,10 @@ jobs:
               build_field = "    defaultConfig {" + nl + "        buildConfigField 'String', 'POSTHOG_PROJECT_TOKEN', '" + chr(34) + token + chr(34) + "'"
               source = source.replace("    defaultConfig {", build_field, 1)
 
+          # PostHog Android SDK 4.x supports Android API 23+.
+          source = source.replace("        minSdk 16", "        minSdk 23", 1)
+          if "        minSdk 23" not in source:
+              raise SystemExit("Could not safely enforce PostHog's Android API 23 minimum.")
           gradle.write_text(source, encoding="utf-8")
 
           manifest = Path("app/src/main/AndroidManifest.xml")
