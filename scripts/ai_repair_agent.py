@@ -81,7 +81,22 @@ try:
     with urllib.request.urlopen(request, timeout=180) as response:
         payload = json.loads(response.read().decode())
 except urllib.error.HTTPError as exc:
-    fail(f"OpenAI API returned HTTP {exc.code}: {exc.read(2000).decode(errors='replace')}")
+    error_body = exc.read(2000).decode(errors="replace")
+    if exc.code == 429:
+        SUMMARY.parent.mkdir(parents=True, exist_ok=True)
+        SUMMARY.write_text(
+            "# Android runtime AI diagnosis\\n\\n"
+            "## Status\\nRate limited by the OpenAI API. No patch was generated or applied.\\n\\n"
+            "## Failure signature\\n" + signature + "\\n\\n"
+            "## API response\\n\x60\x60\x60json\\n" + error_body + "\\n\x60\x60\x60\\n"
+        )
+        PATCH.write_text("")
+        print("FAILURE_SIGNATURE=" + signature)
+        print("PATCH_READY=false")
+        print("REPAIR_STATUS=RATE_LIMITED")
+        print("::warning::OpenAI API rate limit reached; safely skipped this AI repair iteration.")
+        raise SystemExit(0)
+    fail(f"OpenAI API returned HTTP {exc.code}: {error_body}")
 except Exception as exc:
     fail(f"OpenAI API request failed: {type(exc).__name__}: {exc}")
 
