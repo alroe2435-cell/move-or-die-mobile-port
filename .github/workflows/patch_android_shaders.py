@@ -11,10 +11,10 @@ source = p.read_text(encoding="utf-8")
 # Emit exact source around every shader that failed the previous device compiler
 # run. This keeps subsequent fixes evidence-based rather than guessing expressions.
 for shader_name in ("Censored", "UpStream", "Tentacles"):
-    match = re.search(r"(?m)^\\s*" + re.escape(shader_name) + r"\\s*=\\s*function", source)
+    match = re.search(r"(?m)^\s*" + re.escape(shader_name) + r"\s*=\s*function", source)
     if match:
         start = max(0, source.rfind("\\n", 0, match.start() - 1) + 1)
-        next_match = re.search(r"(?m)^\\s*[A-Za-z0-9_]+\\s*=\\s*function", source[match.end():])
+        next_match = re.search(r"(?m)^\s*[A-Za-z0-9_]+\s*=\s*function", source[match.end():])
         end = match.end() + next_match.start() if next_match else min(len(source), match.start() + 5000)
         print(f"\\n[ShaderSourceDump] {shader_name}\\n" + source[start:min(end, start + 7000)])
     else:
