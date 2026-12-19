@@ -1002,6 +1002,35 @@ jobs:
           echo "Compatibility layer syntax and runtime smoke tests passed."
           echo "Original game modules were not bulk-edited."
 
+      - name: Install Android love.mod compatibility layer
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+
+          test -s AndroidLoveMod.lua
+          test -s "$ROOT/AndroidCompatibility.lua"
+          cp AndroidLoveMod.lua "$ROOT/AndroidLoveMod.lua"
+
+          cat >> "$ROOT/AndroidCompatibility.lua" <<'LUA'
+
+          -- Restore Move or Die's custom native love.mod contract on Android.
+          do
+            local androidLoveMod = require("AndroidLoveMod")
+            local installedLoveMod = androidLoveMod.install(love)
+            assert(type(installedLoveMod) == "table", "Android love.mod installation failed")
+            print("[AndroidCompatibility] Installed Lua love.mod compatibility layer")
+          end
+          LUA
+
+          luajit -b "$ROOT/AndroidLoveMod.lua" /tmp/android-love-mod.luac
+          luajit -b "$ROOT/AndroidCompatibility.lua" /tmp/android-compatibility.luac
+          luajit tests/lua/test_android_love_mod.lua
+
+          grep -n -A6 -B2 "Installed Lua love.mod compatibility layer" "$ROOT/AndroidCompatibility.lua"
+          test -s "$ROOT/AndroidLoveMod.lua"
+          echo "Android love.mod compatibility module integrated and contract tests passed."
+
       - name: Apply Android startup safety fixes without changing game logic
         shell: bash
         run: |
