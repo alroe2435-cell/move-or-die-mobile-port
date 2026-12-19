@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - fix/android-x86_64-runtime-abi
     paths:
       - ".github/workflows/ai_repair_agent.yml"
       - ".github/workflows/diagnose_android_runtime.yml"
@@ -33,7 +34,8 @@ on:
     types:
       - completed
     branches:
-      - fix/love-mod-compatibility
+      - main
+      - fix/android-x86_64-runtime-abi
       - "ai-repair/**"
 
 permissions:
@@ -255,7 +257,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXISTING="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$REPAIR_BRANCH" --base fix/love-mod-compatibility --json number --jq '.[0].number // empty')"
+          EXISTING="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$REPAIR_BRANCH" --base main --json number --jq '.[0].number // empty')"
           if [[ -n "$EXISTING" ]]; then
             echo "Verified repair PR already exists: #$EXISTING"
             exit 0
@@ -271,4 +273,4 @@ jobs:
           
           Review the manifest changes before merging. This PR is not auto-merged.
           EOF
-          gh pr create --repo "$GITHUB_REPOSITORY" --base fix/love-mod-compatibility --head "$REPAIR_BRANCH" --title "Verified AI Android runtime repair" --body-file /tmp/verified-repair.md
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$REPAIR_BRANCH" --title "Verified AI Android runtime repair" --body-file /tmp/verified-repair.md
