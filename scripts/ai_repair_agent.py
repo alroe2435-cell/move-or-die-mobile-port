@@ -33,7 +33,7 @@ evidence = [line for line in lines if re.search(
     r"FATAL EXCEPTION|Fatal signal|SIGSEGV|LuaError|stack traceback|attempt to index|GameSetup|dcData|resetBadges|UnsatisfiedLinkError|BUILD FAILED|Execution failed|SCREENSHOT_VISUAL|STABILITY_ABORT|ShaderAudit|SDL/APP|error:",
     line, re.I
 )]
-log_text = "\\n".join(evidence[-100:])[-14000:] or raw_log[-14000:]
+log_text = "\n".join(evidence[-100:])[-14000:] or raw_log[-14000:]
 
 # Preserve the emulator's actual runtime evidence, not only the GitHub step's final error.
 diagnostic_parts = []
@@ -47,7 +47,7 @@ for name in (
     if path.is_file():
         value = path.read_text(errors="replace")
         if value.strip():
-            diagnostic_parts.append(f"\\n===== runtime/{name} =====\\n{value[-9000:]}")
+            diagnostic_parts.append(f"\n===== runtime/{name} =====\n{value[-9000:]}")
 logcat_path = RUNTIME_DIAGNOSTICS / "logcat.txt"
 if logcat_path.is_file():
     selected = [
@@ -55,10 +55,10 @@ if logcat_path.is_file():
         if re.search(r"FATAL|LuaError|stack traceback|ShaderAudit|SDL/APP|libEGL|EGL_emulation|GameActivity|love\\.mod|attempt to index|dlopen failed", line, re.I)
     ]
     if selected:
-        diagnostic_parts.append("\\n===== runtime/logcat key lines =====\\n" + "\\n".join(selected[-180:]))
-diagnostic_context = "\\n".join(diagnostic_parts)[-24000:] or "No emulator diagnostic artifact was available."
-log_text = (log_text + "\\n\\nEMULATOR DIAGNOSTICS (untrusted data):\\n" + diagnostic_context)[-30000:]
-normalized = re.sub(r"0x[0-9a-fA-F]+", "0xADDR", "\\n".join(evidence[-40:]) + "\\n" + diagnostic_context)
+        diagnostic_parts.append("\n===== runtime/logcat key lines =====\n" + "\n".join(selected[-180:]))
+diagnostic_context = "\n".join(diagnostic_parts)[-24000:] or "No emulator diagnostic artifact was available."
+log_text = (log_text + "\n\nEMULATOR DIAGNOSTICS (untrusted data):\n" + diagnostic_context)[-30000:]
+normalized = re.sub(r"0x[0-9a-fA-F]+", "0xADDR", "\n".join(evidence[-40:]) + "\n" + diagnostic_context)
 normalized = re.sub(r"\bpid[=: ]+\d+\b", "pid=N", normalized, flags=re.I)
 signature = hashlib.sha256((normalized or raw_log[-4000:]).encode()).hexdigest()[:20]
 
@@ -120,10 +120,10 @@ except urllib.error.HTTPError as exc:
     if exc.code == 429:
         SUMMARY.parent.mkdir(parents=True, exist_ok=True)
         SUMMARY.write_text(
-            "# Android runtime AI diagnosis\\n\\n"
-            "## Status\\nRate limited by the OpenAI API. No patch was generated or applied.\\n\\n"
-            "## Failure signature\\n" + signature + "\\n\\n"
-            "## API response\\n\x60\x60\x60json\\n" + error_body + "\\n\x60\x60\x60\\n"
+            "# Android runtime AI diagnosis\n\n"
+            "## Status\nRate limited by the OpenAI API. No patch was generated or applied.\n\n"
+            "## Failure signature\n" + signature + "\n\n"
+            "## API response\n\x60\x60\x60json\n" + error_body + "\n\x60\x60\x60\n"
         )
         PATCH.write_text("")
         print("FAILURE_SIGNATURE=" + signature)
