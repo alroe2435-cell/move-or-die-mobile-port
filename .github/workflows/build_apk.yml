@@ -1499,6 +1499,23 @@ jobs:
               )
               xml = xml.replace("</application>", metadata + "  </application>", 1)
           manifest.write_text(xml, encoding="utf-8")
+
+          # Sentry 8.x references optional framework APIs newer than this
+          # LÖVE 11.5a project's compileSdk 34. They are runtime-gated by Sentry.
+          proguard = Path("app/proguard-rules.pro")
+          rules = (
+              "\\n# Sentry optional Android framework APIs absent from compileSdk 34.\\n"
+              "-dontwarn android.app.AnrWarningResult\\n"
+              "-dontwarn android.app.ApplicationStartInfo\\n"
+              "-dontwarn android.os.ProfilingManager\\n"
+              "-dontwarn android.os.ProfilingResult\\n"
+          )
+          existing = proguard.read_text(encoding="utf-8") if proguard.exists() else ""
+          for rule in rules.strip().splitlines():
+              if rule not in existing.splitlines():
+                  existing += rule + "\\n"
+          proguard.write_text(existing, encoding="utf-8")
+
           PY
 
           mkdir -p app/src/main/java/org/love2d/android/executable
