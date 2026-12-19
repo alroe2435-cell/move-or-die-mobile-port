@@ -77,7 +77,8 @@ if source_root.is_dir():
         "src_engine_source_audit.txt": 5,
         "lua_android_compatibility_audit.txt": 6,
     }
-    for path in sorted(source_root.rglob("*.txt"), key=lambda p: (priority.get(p.name, 20), str(p))):
+    source_files = [p for p in source_root.rglob("*") if p.is_file() and p.suffix.lower() in {".txt", ".lua"}]
+    for path in sorted(source_files, key=lambda p: (priority.get(p.name, 20), str(p))):
         try:
             block = path.read_text(errors="replace")
         except OSError:
@@ -91,7 +92,7 @@ if source_root.is_dir():
             if windows:
                 block = "\n===== shader source excerpts =====\n".join(windows)
         if block.strip():
-            source_parts.append(f"\n===== {path.name} =====\n{block[:12000]}")
+            source_parts.append(f"\n===== {path.relative_to(source_root)} =====\n{block[:12000]}")
 source_context = "\n".join(source_parts)[:24000] or "No source artifact was available for this failed run."
 
 current_manifest = PATCH_FILE.read_text(encoding="utf-8")
