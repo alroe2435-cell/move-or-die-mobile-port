@@ -107,28 +107,68 @@ jobs:
               if [[ "$LAUNCH_STATUS" -eq 0 ]] && grep -q "Status: ok" diagnostics/launch.txt; then
                 echo "LAUNCH_EXIT_CODE=0" >> diagnostics/result.txt
                 sleep 15
+                adb exec-out screencap -p > diagnostics/screen-start.png 2> diagnostics/screenshot_start_error.txt
                 mkdir -p diagnostics/stability
                 : > diagnostics/stability_check.txt
-                for sample in $(seq 1 30); do
-                  sleep 20
-                  SAMPLE_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
-                  adb shell dumpsys activity activities > "diagnostics/stability/activity-$sample.txt" 2>&1
-                  if [[ -z "$SAMPLE_PID" ]]; then
-                    echo "STABILITY_SAMPLE_$sample=FAIL_NO_PROCESS" | tee -a diagnostics/stability_check.txt
-                    continue
-                  fi
-                  if ! grep -E 'topResumedActivity|ResumedActivity|mResumedActivity|mFocusedApp' "diagnostics/stability/activity-$sample.txt" | grep -q "$PACKAGE"; then
-                    echo "STABILITY_SAMPLE_$sample=FAIL_NOT_FOREGROUND" | tee -a diagnostics/stability_check.txt
-                    continue
-                  fi
-                  adb exec-out screencap -p > "diagnostics/stability/sample-$sample.png" 2>/dev/null
-                  if file "diagnostics/stability/sample-$sample.png" | grep -q "PNG image data"; then
-                    echo "STABILITY_SAMPLE_$sample=PASS" | tee -a diagnostics/stability_check.txt
-                  else
-                    echo "STABILITY_SAMPLE_$sample=FAIL_SCREENSHOT" | tee -a diagnostics/stability_check.txt
-                  fi
+                INITIAL_PID=""
+                for boot_sample in $(seq 1 12); do
+                  INITIAL_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
+                  [[ -n "$INITIAL_PID" ]] && break
+                  sleep 5
                 done
-                echo "STABILITY_SAMPLES=30" >> diagnostics/stability_check.txt
+                if [[ -z "$INITIAL_PID" ]]; then
+                  echo "STABILITY_ABORT=FAIL_NO_PROCESS_AFTER_LAUNCH" | tee -a diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES=30" >> diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES_COMPLETED=0" >> diagnostics/stability_check.txt
+                else
+                  NO_PROCESS_STREAK=0
+                  NOT_FOREGROUND_STREAK=0
+                  BAD_SCREEN_STREAK=0
+                  SAMPLES_COMPLETED=0
+                  for sample in $(seq 1 30); do
+                    sleep 20
+                    SAMPLE_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')"
+                    adb shell dumpsys activity activities > "diagnostics/stability/activity-$sample.txt" 2>&1
+                    if [[ -z "$SAMPLE_PID" ]]; then
+                      NO_PROCESS_STREAK=$((NO_PROCESS_STREAK + 1))
+                      echo "STABILITY_SAMPLE_$sample=FAIL_NO_PROCESS" | tee -a diagnostics/stability_check.txt
+                      SAMPLES_COMPLETED=$sample
+                      if [[ "$NO_PROCESS_STREAK" -ge 3 ]]; then
+                        echo "STABILITY_ABORT=FAIL_NO_PROCESS" | tee -a diagnostics/stability_check.txt
+                        break
+                      fi
+                      continue
+                    fi
+                    NO_PROCESS_STREAK=0
+                    if ! grep -E 'topResumedActivity|ResumedActivity|mResumedActivity|mFocusedApp' "diagnostics/stability/activity-$sample.txt" | grep -q "$PACKAGE"; then
+                      NOT_FOREGROUND_STREAK=$((NOT_FOREGROUND_STREAK + 1))
+                      echo "STABILITY_SAMPLE_$sample=FAIL_NOT_FOREGROUND" | tee -a diagnostics/stability_check.txt
+                      SAMPLES_COMPLETED=$sample
+                      if [[ "$NOT_FOREGROUND_STREAK" -ge 3 ]]; then
+                        echo "STABILITY_ABORT=FAIL_NOT_FOREGROUND" | tee -a diagnostics/stability_check.txt
+                        break
+                      fi
+                      continue
+                    fi
+                    NOT_FOREGROUND_STREAK=0
+                    adb exec-out screencap -p > "diagnostics/stability/sample-$sample.png" 2>/dev/null
+                    if file "diagnostics/stability/sample-$sample.png" | grep -q "PNG image data"; then
+                      BAD_SCREEN_STREAK=0
+                      echo "STABILITY_SAMPLE_$sample=PASS" | tee -a diagnostics/stability_check.txt
+                    else
+                      BAD_SCREEN_STREAK=$((BAD_SCREEN_STREAK + 1))
+                      echo "STABILITY_SAMPLE_$sample=FAIL_SCREENSHOT" | tee -a diagnostics/stability_check.txt
+                      if [[ "$BAD_SCREEN_STREAK" -ge 3 ]]; then
+                        echo "STABILITY_ABORT=FAIL_SCREENSHOT" | tee -a diagnostics/stability_check.txt
+                        SAMPLES_COMPLETED=$sample
+                        break
+                      fi
+                    fi
+                    SAMPLES_COMPLETED=$sample
+                  done
+                  echo "STABILITY_SAMPLES=30" >> diagnostics/stability_check.txt
+                  echo "STABILITY_SAMPLES_COMPLETED=$SAMPLES_COMPLETED" >> diagnostics/stability_check.txt
+                fi
               else
                 echo "LAUNCH_EXIT_CODE=1" >> diagnostics/result.txt
               fi
@@ -151,7 +191,7 @@ jobs:
           fi
           adb logcat -b all -d -v threadtime 2>&1 | tail -c 8388608 > diagnostics/logcat.txt
           adb logcat -b crash -d -v threadtime > diagnostics/crash_logcat.txt 2>&1 || true
-          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|UnsatisfiedLinkError|Engine/|Src/|main.lua|com\\.alroe2435\\.moveordie|ActivityTaskManager.*(START|Displayed)|ActivityManager.*(Start proc|Killing)|attempt to index local' diagnostics/logcat.txt | tail -n 1000 > diagnostics/errors.txt || true
+          grep -iE 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|LuaError|stack traceback|liblove|libc\\+\\+_shared|libmpg123|libopenal|dlopen failed|UnsatisfiedLinkError|hidapi|RECEIVER_EXPORTED|ShaderAudit|love\\.mod|initBatching|Engine/|Src/|main.lua|com\\.alroe2435\\.moveordie|ActivityTaskManager.*(START|Displayed)|ActivityManager.*(Start proc|Killing)|attempt to index local' diagnostics/logcat.txt | tail -n 1200 > diagnostics/errors.txt || true
           echo "Emulator stability test finished."
           exit 0
           SCRIPT
