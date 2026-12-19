@@ -19,7 +19,7 @@ public final class MonitoringApplication extends Application {
             try {
                 PostHogAndroidConfig config = new PostHogAndroidConfig(projectToken, POSTHOG_HOST);
                 config.getErrorTrackingConfig().setAutoCapture(true);
-                PostHogAndroid.setup(this, config);
+                PostHogAndroid.Companion.setup(this, config);
                 Log.i(TAG, "PostHog Android error tracking initialized.");
             } catch (Throwable error) {
                 // Monitoring must never prevent the game from starting.
