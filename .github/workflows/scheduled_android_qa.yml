@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Dispatch emulator verification for the active port branch
+      - name: Build the active port branch before emulator verification
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh workflow run diagnose_android_runtime.yml --repo "$GITHUB_REPOSITORY" --ref fix/love-mod-compatibility
-          echo "Scheduled Android emulator QA dispatched for fix/love-mod-compatibility."
+          gh workflow run build_apk.yml --repo "$GITHUB_REPOSITORY" --ref fix/love-mod-compatibility
+          echo "Scheduled fresh APK build dispatched for fix/love-mod-compatibility. The exact-build workflow_run trigger will launch emulator verification after the build completes."
