@@ -85,9 +85,9 @@ if source_root.is_dir():
             windows = []
             for index, line in enumerate(shader_lines):
                 if re.search(r"Censored|UpStream|Tentacles", line, re.I):
-                    windows.append("\\n".join(shader_lines[max(0, index - 18):min(len(shader_lines), index + 55)]))
+                    windows.append("\n".join(shader_lines[max(0, index - 18):min(len(shader_lines), index + 55)]))
             if windows:
-                block = "\\n===== shader source excerpts =====\\n".join(windows)
+                block = "\n===== shader source excerpts =====\n".join(windows)
         if block.strip():
             source_parts.append(f"\n===== {path.name} =====\n{block[:12000]}")
 source_context = "\n".join(source_parts)[:24000] or "No source artifact was available for this failed run."
