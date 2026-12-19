@@ -1455,28 +1455,28 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          import re
+          import os
 
           gradle = Path("app/build.gradle")
           source = gradle.read_text(encoding="utf-8")
+          nl = chr(10)
+
           if "com.posthog:posthog-android:" not in source:
-              source = source.replace(
-                  "dependencies {",
-                  "dependencies {\\n    implementation 'com.posthog:posthog-android:4.+'\\n    implementation 'io.sentry:sentry-android:8.69.0'",
-                  1,
-              )
+              dependency_block = "dependencies {" + nl + "    implementation 'com.posthog:posthog-android:4.+'" + nl + "    implementation 'io.sentry:sentry-android:8.69.0'"
+              source = source.replace("dependencies {", dependency_block, 1)
+
           if "SENTRY_DSN:" not in source:
               source = source.replace(
-                  "            ORIENTATION:project.properties[\"app.orientation\"],",
-                  "            ORIENTATION:project.properties[\"app.orientation\"],\\n            SENTRY_DSN:(System.getenv('SENTRY_DSN') ?: ''),",
+                  '            ORIENTATION:project.properties["app.orientation"],',
+                  '            ORIENTATION:project.properties["app.orientation"],' + nl + "            SENTRY_DSN:(System.getenv('SENTRY_DSN') ?: ''),",
                   1,
               )
+
           if "POSTHOG_PROJECT_TOKEN" not in source:
-              source = source.replace(
-                  "    defaultConfig {",
-                  "    defaultConfig {\\n        buildConfigField 'String', 'POSTHOG_PROJECT_TOKEN', '\\"' + (System.getenv('POSTHOG_PROJECT_TOKEN') ?: '') + '\\"'",
-                  1,
-              )
+              token = os.environ.get("POSTHOG_PROJECT_TOKEN", "")
+              build_field = "    defaultConfig {" + nl + "        buildConfigField 'String', 'POSTHOG_PROJECT_TOKEN', '" + chr(34) + token + chr(34) + "'"
+              source = source.replace("    defaultConfig {", build_field, 1)
+
           gradle.write_text(source, encoding="utf-8")
 
           manifest = Path("app/src/main/AndroidManifest.xml")
@@ -1488,14 +1488,12 @@ jobs:
                   1,
               )
           if 'android:name="io.sentry.dsn"' not in xml:
-              xml = xml.replace(
-                  "</application>",
-                  '    <meta-data android:name="io.sentry.dsn" android:value="${SENTRY_DSN}" />\\n'
-                  '    <meta-data android:name="io.sentry.tombstone.enable" android:value="true" />\\n'
-                  '    <meta-data android:name="io.sentry.data-collection.user-info" android:value="false" />\\n'
-                  '  </application>',
-                  1,
+              metadata = (
+                  '    <meta-data android:name="io.sentry.dsn" android:value="${SENTRY_DSN}" />' + nl
+                  + '    <meta-data android:name="io.sentry.tombstone.enable" android:value="true" />' + nl
+                  + '    <meta-data android:name="io.sentry.data-collection.user-info" android:value="false" />' + nl
               )
+              xml = xml.replace("</application>", metadata + "  </application>", 1)
           manifest.write_text(xml, encoding="utf-8")
           PY
 
