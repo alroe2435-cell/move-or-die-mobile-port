@@ -14,17 +14,17 @@ source = p.read_text(encoding="utf-8")
 for shader_name in ("Censored", "UpStream", "Tentacles"):
     match = re.search(r"(?m)^\s*" + re.escape(shader_name) + r"\s*=\s*function", source)
     if match:
-        start = max(0, source.rfind("\\n", 0, match.start() - 1) + 1)
+        start = max(0, source.rfind("\n", 0, match.start() - 1) + 1)
         next_match = re.search(r"(?m)^\s*[A-Za-z0-9_]+\s*=\s*function", source[match.end():])
         end = match.end() + next_match.start() if next_match else min(len(source), match.start() + 5000)
-        print(f"\\n[ShaderSourceDump] {shader_name}\\n" + source[start:min(end, start + 7000)])
+        print(f"\n[ShaderSourceDump] {shader_name}\n" + source[start:min(end, start + 7000)])
     else:
         print(f"[ShaderSourceDump] Could not locate constructor for {shader_name}")
 
 analytics_source_path = root / "Src" / "Server" / "MoDAnalytics.lua"
 if analytics_source_path.is_file():
     analytics_lines = analytics_source_path.read_text(encoding="utf-8").splitlines()
-    print("[MoDAnalyticsSourceDump] lines 748-765\\n" + "\\n".join(
+    print("[MoDAnalyticsSourceDump] lines 748-765\n" + "\n".join(
         f"{i + 1}: {line}" for i, line in enumerate(analytics_lines[747:765], start=747)
     ))
 
@@ -189,7 +189,7 @@ for old, new, expected in replacements:
 # is a legal effect parameter. The emulator compiler identified the unresolved blur()
 # call and vec4 assignment as the remaining shader failure.
 censored_helper = re.compile(
-    r"vec4 blur\(Image texture, vec2 texture_coords, vec4 res, number i\)\\n\\t\\t\{.*?\\n\\t\\t\}\\n\\n(?=\\t\\tvec4 effect)",
+    r"vec4 blur\(Image texture, vec2 texture_coords, vec4 res, number i\)\n\\t\\t\{.*?\n\\t\\t\}\n\n(?=\\t\\tvec4 effect)",
     re.S,
 )
 source, helper_count = censored_helper.subn("", source, count=1)
@@ -232,15 +232,15 @@ print("Disabled LuaSocket-dependent telemetry on Android; preserved desktop anal
 game_setup_path = root / "Engine" / "GameSetup.lua"
 game_setup = game_setup_path.read_text(encoding="utf-8")
 late_init_markers = [
-    ("function GameSetup:lateInit()\\n", 'function GameSetup:lateInit()\\n  print("[AndroidStartup] lateInit begin")\\n'),
-    ('  self:startFade(0)\\n', '  self:startFade(0)\\n  print("[AndroidStartup] startFade complete")\\n'),
-    ('  Localization:loadCsv("Lib/UI/Localization - All Lang.csv", _LANGUAGE)\\n', '  Localization:loadCsv("Lib/UI/Localization - All Lang.csv", _LANGUAGE)\\n  print("[AndroidStartup] localization complete")\\n'),
-    ('  dcData:resetBadges()\\n', '  dcData:resetBadges()\\n  print("[AndroidStartup] resetBadges complete")\\n'),
-    ('  dcData:requestSeasonInfo()\\n', '  dcData:requestSeasonInfo()\\n  print("[AndroidStartup] requestSeasonInfo complete")\\n'),
-    ('  modManager:loadMods()\\n', '  modManager:loadMods()\\n  print("[AndroidStartup] loadMods complete")\\n'),
-    ('  Announcer:reloadLastAnnouncer()\\n', '  Announcer:reloadLastAnnouncer()\\n  print("[AndroidStartup] reloadLastAnnouncer complete")\\n'),
-    ('  Soundtrack:reload()\\n', '  Soundtrack:reload()\\n  print("[AndroidStartup] Soundtrack reload complete")\\n'),
-    ('  ShopManager:scanConsumableFolders()\\n', '  ShopManager:scanConsumableFolders()\\n  print("[AndroidStartup] lateInit complete")\\n'),
+    ("function GameSetup:lateInit()\n", 'function GameSetup:lateInit()\n  print("[AndroidStartup] lateInit begin")\n'),
+    ('  self:startFade(0)\n', '  self:startFade(0)\n  print("[AndroidStartup] startFade complete")\n'),
+    ('  Localization:loadCsv("Lib/UI/Localization - All Lang.csv", _LANGUAGE)\n', '  Localization:loadCsv("Lib/UI/Localization - All Lang.csv", _LANGUAGE)\n  print("[AndroidStartup] localization complete")\n'),
+    ('  dcData:resetBadges()\n', '  dcData:resetBadges()\n  print("[AndroidStartup] resetBadges complete")\n'),
+    ('  dcData:requestSeasonInfo()\n', '  dcData:requestSeasonInfo()\n  print("[AndroidStartup] requestSeasonInfo complete")\n'),
+    ('  modManager:loadMods()\n', '  modManager:loadMods()\n  print("[AndroidStartup] loadMods complete")\n'),
+    ('  Announcer:reloadLastAnnouncer()\n', '  Announcer:reloadLastAnnouncer()\n  print("[AndroidStartup] reloadLastAnnouncer complete")\n'),
+    ('  Soundtrack:reload()\n', '  Soundtrack:reload()\n  print("[AndroidStartup] Soundtrack reload complete")\n'),
+    ('  ShopManager:scanConsumableFolders()\n', '  ShopManager:scanConsumableFolders()\n  print("[AndroidStartup] lateInit complete")\n'),
 ]
 for old_marker, new_marker in late_init_markers:
     if game_setup.count(old_marker) != 1:
@@ -252,8 +252,8 @@ print("Inserted ordered Android startup checkpoints in GameSetup:lateInit.")
 main_path = root / "main.lua"
 main_source = main_path.read_text(encoding="utf-8")
 for old_call, new_call in [
-    ("\\tgamesetup:init();", '\\tprint("[AndroidStartup] before gamesetup:init")\\n\\tgamesetup:init();\\n\\tprint("[AndroidStartup] after gamesetup:init")'),
-    ("\\tgamesetup:loadMode(_StartMode);", '\\tprint("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\\n\\tgamesetup:loadMode(_StartMode);\\n\\tprint("[AndroidStartup] after loadMode")'),
+    ("\\tgamesetup:init();", '\\tprint("[AndroidStartup] before gamesetup:init")\n\\tgamesetup:init();\n\\tprint("[AndroidStartup] after gamesetup:init")'),
+    ("\\tgamesetup:loadMode(_StartMode);", '\\tprint("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\n\\tgamesetup:loadMode(_StartMode);\n\\tprint("[AndroidStartup] after loadMode")'),
 ]:
     if main_source.count(old_call) != 1:
         raise SystemExit("Could not uniquely instrument main.lua call: " + old_call.strip())
@@ -270,7 +270,7 @@ old_loop = """      for _k0, name in ipairs(shaderNames) do
         local shader = self[name]()
         array[name] = shader
         if not shader then
-          _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
+          _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\n"
         end
       end"""
 new_loop = """      local fallbackSource = [[
@@ -293,7 +293,7 @@ new_loop = """      local fallbackSource = [[
         local ok, shader = pcall(self[name], self)
         if not ok or not shader then
           local reason = ok and "constructor returned nil" or tostring(shader)
-          _ShaderErrors = (_ShaderErrors or "") .. "FAIL " .. name .. ": " .. reason .. "\\n"
+          _ShaderErrors = (_ShaderErrors or "") .. "FAIL " .. name .. ": " .. reason .. "\n"
           print("[ShaderAudit] FAIL " .. name .. ": " .. reason)
           shader = getFallbackShader()
         else
@@ -307,10 +307,10 @@ shader_source = shader_source.replace(old_loop, new_loop, 1)
 
 old_message = '''      if _ShaderErrors ~= "" then
         print(_ShaderErrors)
-        love.window.showMessageBox("Failed to create some shaders", "Move or Die failed to create some shaders, please report this to the developers.\\n\\n" .. _ShaderErrors)
+        love.window.showMessageBox("Failed to create some shaders", "Move or Die failed to create some shaders, please report this to the developers.\n\n" .. _ShaderErrors)
       end'''
 new_message = '''      if _ShaderErrors ~= "" then
-        print("[ShaderAudit] COMPLETE FAILURE SUMMARY\\n" .. _ShaderErrors)
+        print("[ShaderAudit] COMPLETE FAILURE SUMMARY\n" .. _ShaderErrors)
       else
         print("[ShaderAudit] COMPLETE: every registered shader initialized successfully.")
       end'''
