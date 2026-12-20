@@ -175,6 +175,11 @@ def main():
         if count < 2:
             raise SystemExit(f"Frame extraction produced only {count} frames for {src}")
         print(f"{name}: extracted {count} frames at {FPS} fps from original WebM.")
+    for audio_name in ("sfx_misc@splash_pub.ogg", "sfx_misc@splash_dev.ogg"):
+        audio_path = ROOT / "Lib/Sound/Effects" / audio_name
+        if not audio_path.is_file():
+            raise SystemExit(f"Required original splash audio is missing: {audio_path}")
+        print(f"Preserving original splash audio: {audio_path}")
     patch_video_player(ROOT / "Engine/VideoPlayer.lua")
 
 if __name__ == "__main__":
