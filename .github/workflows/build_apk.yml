@@ -54,6 +54,9 @@ jobs:
       - name: Test Android LÖVE window API patch
         run: python3 tests/test_patch_android_window_api.py
 
+      - name: Test Android render-path guard and probes
+        run: python3 tests/test_patch_android_render_path.py
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
@@ -1175,6 +1178,8 @@ jobs:
           python3 scripts/patch_android_private_ip.py "$ROOT"
           python3 -m py_compile scripts/patch_android_window_api.py
           python3 scripts/patch_android_window_api.py "$ROOT"
+          python3 -m py_compile scripts/patch_android_render_path.py
+          python3 scripts/patch_android_render_path.py "$ROOT"
 
           python3 - <<'PY'
           from pathlib import Path
