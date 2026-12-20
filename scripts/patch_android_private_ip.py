@@ -22,7 +22,7 @@ guard = """function GetPrivateIP(callback)
   end"""
 
 if guard not in source:
-    pattern = re.compile(r"(?m)^function GetPrivateIP\\s*\\(\\s*callback\\s*\\)\\s*$")
+    pattern = re.compile(r"(?m)^function GetPrivateIP\s*\(\s*callback\s*\)\s*$")
     source, count = pattern.subn(lambda _: guard, source, count=1)
     if count != 1:
         raise SystemExit("Could not uniquely locate GetPrivateIP(callback); refusing an unsafe patch.")
