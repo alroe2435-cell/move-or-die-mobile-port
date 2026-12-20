@@ -45,3 +45,5 @@ class CanvasSettingsPatchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Trigger a clean CI run that includes the LÖVE 11.5 canvas compatibility fix.
