@@ -42,4 +42,4 @@ audio.newSource = function(...)
     return installSourceMethod(originalNewSource(...))
 end
 
-print("[AndroidAudioCompatibility] SLAM low-pass filter bridge installed")
+print("[AndroidAudioCompatibility] SLAM low-pass filter bridge installed; native LÖVE filter API retained")
