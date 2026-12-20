@@ -2,6 +2,11 @@ name: Clean Artifacts and Rebuild Move or Die Android
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ai-repair/networkplay-module-audit
+    paths:
+      - ci/clean-rebuild-once.trigger
 
 permissions:
   actions: write
@@ -13,6 +18,7 @@ concurrency:
 
 jobs:
   clean-artifacts:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'ci: run one-time clean rebuild'
     name: Delete and verify all old Actions artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 20
