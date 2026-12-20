@@ -1346,6 +1346,11 @@ jobs:
           p.write_text(source, encoding="utf-8")
           PY
 
+          # Engine Analytics init is intentionally skipped on Android; guard its update/quit hooks too.
+          python3 -m py_compile scripts/patch_android_analytics_lifecycle.py
+          python3 tests/test_patch_android_analytics_lifecycle.py -v
+          python3 scripts/patch_android_analytics_lifecycle.py "$ROOT"
+
           luajit -b "$ROOT/Engine/GameSetup.lua" /dev/null
 
           # Android has no Steam Workshop. The desktop-integration proxy must expose
