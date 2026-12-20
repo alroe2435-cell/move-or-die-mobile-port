@@ -1,0 +1,71 @@
+name: Full Android Compatibility Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ai-repair/networkplay-module-audit
+    paths:
+      - "scripts/audit_android_compatibility.py"
+      - ".github/workflows/android_compatibility_audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v4
+      - name: Install source inspection tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip luajit file
+      - name: Download original game archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/downloads work/game_root work/src_engine
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads --clobber
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads --clobber
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "src+engine" --dir work/downloads --clobber
+          unzip -oq work/downloads/assets.zip -d work/game_root
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/game_root
+          if unzip -tq work/downloads/src+engine >/dev/null 2>&1; then
+            unzip -oq work/downloads/src+engine -d work/src_engine
+          elif tar -tf work/downloads/src+engine >/dev/null 2>&1; then
+            tar -xf work/downloads/src+engine -C work/src_engine
+          else
+            echo "::error::Original src+engine archive format is unsupported."
+            exit 1
+          fi
+          echo "ASSETS_ARCHIVE_BYTES=$(stat -c%s work/downloads/assets.zip)" >> "$GITHUB_STEP_SUMMARY"
+          echo "GAME_ROOT_FILES=$(find work/game_root -type f | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          echo "SOURCE_ARCHIVE_FILES=$(find work/src_engine -type f | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run full static compatibility inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/audit_android_compatibility.py work/game_root work/src_engine --out work/android-compatibility-audit.txt
+          cp work/android-compatibility-audit.txt android-compatibility-audit.txt
+          {
+            echo "## Android compatibility audit"
+            echo ""
+            echo '```text'
+            sed -n '1,60p' android-compatibility-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload complete audit report and inventories
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-or-die-android-compatibility-audit
+          path: |
+            work/android-compatibility-audit.txt
+            work/downloads/
+          if-no-files-found: warn
+          retention-days: 30
