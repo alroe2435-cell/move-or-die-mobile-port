@@ -30,13 +30,9 @@ jobs:
           sudo apt-get install -y -qq luajit
           find work/source -type f \( -iname '*analytics*' -o -iname '*thread*' \) -print -exec file {} \; > work/analytics-files.txt
           while IFS= read -r file; do
-            case "$file" in
-              *.el|*.luac)
-                echo "===== BYTECODE DISASSEMBLY: $file =====" >> work/analytics-disassembly.txt
-                luajit -bl "$file" >> work/analytics-disassembly.txt 2>&1 || true
-                ;;
-            esac
-          done < <(find work/source -type f \( -iname '*analytics*.el' -o -iname '*analytics*.luac' -o -iname '*thread*.el' -o -iname '*thread*.luac' \))
+            echo "===== BYTECODE DISASSEMBLY: $file =====" >> work/analytics-disassembly.txt
+            luajit -bl "$file" >> work/analytics-disassembly.txt 2>&1 || true
+          done < <(find work/source -type f \( -iname '*analytics*' -o -iname '*thread*' \))
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
