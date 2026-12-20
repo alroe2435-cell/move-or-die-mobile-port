@@ -1053,6 +1053,28 @@ jobs:
                   end
               end
 
+              -- LÖVE 0.9 blend names were renamed in 0.10.0.
+              -- Translate only legacy names; preserve native LÖVE 11 names.
+              if type(g.setBlendMode) == "function" then
+                  local originalSetBlendMode = g.setBlendMode
+                  local legacyBlendModes = {
+                      additive = "add",
+                      subtractive = "subtract",
+                      multiplicative = "multiply"
+                  }
+                  g.setBlendMode = function(mode, alphaMode)
+                      local mappedMode = legacyBlendModes[mode]
+                      if mappedMode then
+                          if mode == "multiplicative" then
+                              -- LÖVE 11 requires premultiplied alpha for multiply.
+                              alphaMode = "premultiplied"
+                          end
+                          mode = mappedMode
+                      end
+                      return originalSetBlendMode(mode, alphaMode)
+                  end
+              end
+
               for _, name in ipairs({"setColor", "setBackgroundColor"}) do
                   if type(g[name]) == "function" then
                       local original = g[name]
@@ -1127,6 +1149,7 @@ jobs:
           # Execute a small mocked-runtime test so removed 0.9.1 APIs cannot silently regress.
           cat > work/test_android_compat.lua <<'LUA'
           local modeFlags
+          local blendCalls = {}
           love = {
               system = { getOS = function() return "Android" end },
               filesystem = { getSaveDirectory = function() return "/save" end },
@@ -1138,7 +1161,10 @@ jobs:
                   getSupported = function() return {} end,
                   getImageFormats = function() return { DXT1 = false, DXT3 = false, DXT5 = false } end,
                   setColor = function() end,
-                  setBackgroundColor = function() end
+                  setBackgroundColor = function() end,
+                  setBlendMode = function(mode, alphaMode)
+                      blendCalls[#blendCalls + 1] = {mode, alphaMode}
+                  end
               }
           }
           dofile("work/game_root/AndroidCompatibility.lua")
@@ -1149,7 +1175,18 @@ jobs:
           assert(love.window.setMode(960, 540, { fsaa = 4, fullscreentype = "normal" }), "setMode wrapper failed")
           assert(modeFlags.msaa == 4 and modeFlags.fsaa == nil, "legacy fsaa flag was not translated")
           assert(modeFlags.fullscreentype == "desktop", "legacy fullscreen type was not translated")
-          print("Android compatibility smoke test passed.")
+
+          love.graphics.setBlendMode("additive")
+          assert(blendCalls[#blendCalls][1] == "add", "legacy additive blend mode was not translated")
+          love.graphics.setBlendMode("subtractive")
+          assert(blendCalls[#blendCalls][1] == "subtract", "legacy subtractive blend mode was not translated")
+          love.graphics.setBlendMode("multiplicative")
+          assert(blendCalls[#blendCalls][1] == "multiply", "legacy multiplicative blend mode was not translated")
+          assert(blendCalls[#blendCalls][2] == "premultiplied",
+              "legacy multiplicative blend mode must use LÖVE 11 premultiplied alpha")
+          love.graphics.setBlendMode("screen")
+          assert(blendCalls[#blendCalls][1] == "screen", "native LÖVE blend modes must remain unchanged")
+          print("Android compatibility smoke test passed, including legacy blend-mode translation.")
           LUA
           luajit work/test_android_compat.lua
 
