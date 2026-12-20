@@ -2,6 +2,11 @@ name: Diagnose Move or Die Android Runtime
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "ai-repair/networkplay-module-audit"
+    paths:
+      - "diagnostics/retest.txt"
   workflow_run:
     workflows:
       - "Build Original Move or Die Android"
