@@ -1577,6 +1577,11 @@ jobs:
             work/game_root/AndroidCompatibility.lua
             work/game_root/Engine/GameSetup.lua
             work/game_root/Engine/VideoPlayer.lua
+            work/game_root/Engine/RenderingSystem.lua
+            work/game_root/Engine/RenderingSystem.luac
+            work/game_root/Engine/AspectRatioFix.lua
+            work/game_root/AndroidLoveMod.lua
+            work/game_root/AndroidAudioCompatibility.lua
             work/game_root/Src/States/SplashMode.lua
             work/game_root/Src/DailyChallengeData.lua
             work/game_root/Src/DailyChallengeData.luac
