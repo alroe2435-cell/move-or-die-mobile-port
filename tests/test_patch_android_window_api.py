@@ -77,5 +77,11 @@ class WindowApiPatchTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), original)
 
 
+    def test_build_evidence_uploads_rendering_system_source(self) -> None:
+        workflow = (REPO_ROOT / ".github" / "workflows" / "build_apk.yml").read_text(encoding="utf-8")
+        self.assertIn("work/game_root/Engine/RenderingSystem.lua", workflow)
+        self.assertIn("work/game_root/AndroidLoveMod.lua", workflow)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
