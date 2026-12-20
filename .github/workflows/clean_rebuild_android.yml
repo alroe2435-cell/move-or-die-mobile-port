@@ -1,0 +1,54 @@
+name: Clean Artifacts and Rebuild Move or Die Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: move-or-die-clean-rebuild-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  clean-artifacts:
+    name: Delete and verify all old Actions artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Delete every existing repository artifact in parallel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pass in 1 2 3 4 5; do
+            mapfile -t IDS < <(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .id')
+            echo "Pass $pass: ${#IDS[@]} active artifacts found."
+            if [ "${#IDS[@]}" -eq 0 ]; then
+              echo "Artifact store is clean."
+              exit 0
+            fi
+            printf '%s\n' "${IDS[@]}" | xargs -r -P 20 -I '{}' bash -c '
+              set -euo pipefail
+              gh api --silent --method DELETE "repos/$GH_REPO/actions/artifacts/$1"
+              echo "Deleted $1"
+            ' _ '{}'
+            sleep 2
+          done
+          REMAINING=$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false)] | length' | awk '{s+=$1} END {print s+0}')
+          if [ "$REMAINING" -ne 0 ]; then
+            echo "::error::Artifact cleanup incomplete: $REMAINING active artifacts remain."
+            exit 1
+          fi
+          echo "Artifact store is clean."
+
+  build-apk:
+    name: Build fresh APK after cleanup
+    needs: clean-artifacts
+    uses: ./.github/workflows/build_apk.yml
+    permissions:
+      actions: write
+      contents: write
