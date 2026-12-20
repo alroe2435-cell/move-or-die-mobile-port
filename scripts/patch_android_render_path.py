@@ -83,6 +83,25 @@ def main() -> None:
         "RenderingSystem entry probe",
     )
     patch(
+        "Engine/RenderingSystem.lua",
+        "  local _v4 = _cam\\n  _cam.y = camy\\n  _v4.x = camx\\nend\\nreturn RenderingSystem",
+        '  if love._os == "Android" and not RenderingSystem._androidFrameStateLogged then\\n'
+        '    RenderingSystem._androidFrameStateLogged = true\\n'
+        '    local width, height = love.graphics.getDimensions()\\n'
+        '    local activeCanvas = love.graphics.getCanvas()\\n'
+        '    local stats = love.graphics.getStats() or {}\\n'
+        '    print("[AndroidRender] frame-state; window=" .. tostring(width) .. "x" .. tostring(height)\\n'
+        '      .. "; gameScreen=" .. tostring(_Screen.width) .. "x" .. tostring(_Screen.height)\\n'
+        '      .. "; shader=" .. tostring(_SHADER) .. "; canvasEnabled=" .. tostring(_CANVAS)\\n'
+        '      .. "; postprocess=" .. tostring(_POSTPROCESS) .. "; postprocessUI=" .. tostring(_POSTPROCESS_UI)\\n'
+        '      .. "; drawToBuffer=" .. tostring(drawToBuffer ~= nil) .. "; activeCanvas=" .. tostring(activeCanvas)\\n'
+        '      .. "; drawcalls=" .. tostring(stats.drawcalls) .. "; canvases=" .. tostring(stats.canvases))\\n'
+        '  end\\n'
+        '  local _v4 = _cam\\n  _cam.y = camy\\n  _v4.x = camx\\nend\\nreturn RenderingSystem',
+        "[AndroidRender] frame-state;",
+        "post-render framebuffer and resolution probe",
+    )
+    patch(
         "AndroidLoveMod.lua",
         "  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n"
         '    renderPass("ui")',
@@ -113,8 +132,16 @@ def main() -> None:
         "function VideoPlayer:render()\n"
         '  if love._os == "Android" and not self._androidRenderProbeLogged then\n'
         '    self._androidRenderProbeLogged = true\n'
-        '    print("[AndroidVideo] render callback reached; frameIndex=" .. tostring(self.frameIndex)\n'
-        '      .. "; frameImage=" .. tostring(self.frameImage ~= nil))\n'
+        '    local px, py = fixer:UIToScreen(self.x, self.y)\n'
+        '    local scale = fixer:GetScale()\n'
+        '    local iw = self.frameImage and self.frameImage:getWidth() or -1\n'
+        '    local ih = self.frameImage and self.frameImage:getHeight() or -1\n'
+        '    print("[AndroidVideo] render callback; frame=" .. tostring(self.frameIndex)\n'
+        '      .. "; image=" .. tostring(iw) .. "x" .. tostring(ih)\n'
+        '      .. "; screen=" .. tostring(_Screen.width) .. "x" .. tostring(_Screen.height)\n'
+        '      .. "; position=" .. tostring(px) .. "," .. tostring(py)\n'
+        '      .. "; size=" .. tostring(self.width * scale) .. "x" .. tostring(self.height * scale)\n'
+        '      .. "; scale=" .. tostring(scale))\n'
         "  end\n",
         "[AndroidVideo] render callback reached",
         "VideoPlayer render probe",
