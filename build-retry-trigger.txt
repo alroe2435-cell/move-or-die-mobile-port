@@ -1,1 +1,1 @@
-Trigger Android build after making the GameSetup patch scripts idempotent.
+Trigger Android APK build after fixing escaped Censored shader source matching and idempotent analytics guards.
