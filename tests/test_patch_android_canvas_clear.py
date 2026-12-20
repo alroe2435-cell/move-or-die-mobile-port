@@ -66,3 +66,5 @@ class CanvasClearPatchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Regression coverage for the removed Canvas:clear API in LÖVE 11.5.
