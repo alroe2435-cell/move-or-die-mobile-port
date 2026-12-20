@@ -14,12 +14,12 @@ def module_is_complete(source: str) -> bool:
     """Require all methods called by GameSetup and a returned module table."""
     for method in ("render", "update", "endUpdate"):
         patterns = (
-            rf"\\bfunction\\s+TouchOverlay\\s*[:.]\\s*{method}\\s*\\(",
-            rf"\\bTouchOverlay\\s*[:.]\\s*{method}\\s*=\\s*function\\b",
+            rf"\bfunction\s+TouchOverlay\s*[:.]\s*{method}\s*\(",
+            rf"\bTouchOverlay\s*[:.]\s*{method}\s*=\s*function\b",
         )
         if not any(re.search(pattern, source) for pattern in patterns):
             return False
-    return re.search(r"\\breturn\\s+TouchOverlay\\b", source) is not None
+    return re.search(r"\breturn\s+TouchOverlay\b", source) is not None
 
 
 def compile_source(path: Path) -> subprocess.CompletedProcess[str]:
@@ -47,7 +47,7 @@ def recover(root: Path) -> str:
             return "TouchOverlay.lua already contains the complete, compile-valid module."
 
     sibling_bytes = sibling_path.read_bytes()
-    if sibling_bytes.startswith(b"\\x1bLJ"):
+    if sibling_bytes.startswith(b"\x1bLJ"):
         raise RuntimeError("TouchOverlay.luac is binary LuaJIT bytecode, not recoverable source.")
     try:
         sibling_text = sibling_bytes.decode("utf-8", errors="strict")

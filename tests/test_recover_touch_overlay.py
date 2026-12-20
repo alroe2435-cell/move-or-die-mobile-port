@@ -2,8 +2,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import recover_touch_overlay as recovery
@@ -31,7 +31,7 @@ class TouchOverlayRecoveryTests(unittest.TestCase):
     @patch.object(recovery, "compile_source", return_value=SimpleNamespace(returncode=0, stdout="", stderr=""))
     def test_recovers_noop_decompiler_stub_from_verified_sibling(self, _compile):
         with tempfile.TemporaryDirectory() as directory:
-            lua, _ = self.make_pair(Path(directory), "local overlayAlpha = 0.5\\n")
+            lua, _ = self.make_pair(Path(directory), "local overlayAlpha = 0.5\n")
             result = recovery.recover(Path(directory))
             self.assertIn("Recovered Engine/TouchOverlay.lua", result)
             self.assertEqual(lua.read_text(encoding="utf-8"), VALID_MODULE)
@@ -46,7 +46,7 @@ class TouchOverlayRecoveryTests(unittest.TestCase):
 
     def test_fails_closed_when_sibling_lacks_required_api(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.make_pair(Path(directory), "local overlayAlpha = 0.5", "local TouchOverlay = {}\\nreturn TouchOverlay")
+            self.make_pair(Path(directory), "local overlayAlpha = 0.5", "local TouchOverlay = {}\nreturn TouchOverlay")
             with patch.object(recovery, "compile_source", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")):
                 with self.assertRaisesRegex(RuntimeError, "does not expose"):
                     recovery.recover(Path(directory))
