@@ -41,7 +41,7 @@ jobs:
       - name: Check out the exact source revision for diagnostics
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || (github.event_name == 'push' && github.event.before || github.sha) }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Download the exact APK from the triggering build
         env:
@@ -55,16 +55,18 @@ jobs:
             TARGET_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
             BUILD_SHA="$TARGET_SHA"
           else
-            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-              TARGET_SHA="$(jq -r '.before' "$GITHUB_EVENT_PATH")"
-            else
-              TARGET_SHA="$GITHUB_SHA"
-            fi
-            BUILD_RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$GITHUB_REF_NAME" --status success --limit 100 --json databaseId,headSha --jq ".[] | select(.headSha == \"$TARGET_SHA\") | .databaseId" | head -n 1)"
+            # Push-triggered diagnostics are used to re-test the newest already-built
+            # APK after diagnostics-only workflow edits. The build workflow intentionally
+            # ignores workflow-file changes, so requiring the push SHA here guarantees
+            # a false "no build found" failure. Select the latest successful build on
+            # this exact branch and record its immutable source SHA.
+            BUILD_ROW="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId,headSha)"
+            BUILD_RUN_ID="$(jq -r '.[0].databaseId // empty' <<< "$BUILD_ROW")"
+            TARGET_SHA="$(jq -r '.[0].headSha // empty' <<< "$BUILD_ROW")"
             BUILD_SHA="$TARGET_SHA"
           fi
-          if [[ "$BUILD_SHA" != "$TARGET_SHA" ]]; then
-            echo "::error::Refusing to test a stale APK. Build SHA $BUILD_SHA does not match target source SHA $TARGET_SHA."
+          if [[ -z "$TARGET_SHA" || "$BUILD_SHA" != "$TARGET_SHA" ]]; then
+            echo "::error::Could not identify an exact successful APK build for this branch."
             exit 1
           fi
           if [[ ! "$BUILD_RUN_ID" =~ ^[0-9]+$ ]]; then
