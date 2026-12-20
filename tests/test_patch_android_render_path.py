@@ -54,7 +54,11 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("[AndroidRender] love.mod.renderUI reached", (root / "AndroidLoveMod.lua").read_text(encoding="utf-8"))
             video = (root / "Engine" / "VideoPlayer.lua").read_text(encoding="utf-8")
             self.assertIn("[AndroidVideo] update reached", video)
-            self.assertIn("[AndroidVideo] render callback reached", video)
+            self.assertIn("[AndroidVideo] render callback;", video)
+            self.assertIn("screen=", video)
+            render_source = (root / "Engine" / "RenderingSystem.lua").read_text(encoding="utf-8")
+            self.assertIn("[AndroidRender] frame-state;", render_source)
+            self.assertIn("activeCanvas=", render_source)
             second = subprocess.run(
                 [sys.executable, str(PATCHER), str(root)],
                 text=True, capture_output=True, check=False,
