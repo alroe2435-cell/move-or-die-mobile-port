@@ -66,6 +66,5 @@ jobs:
           name: move-or-die-android-compatibility-audit
           path: |
             work/android-compatibility-audit.txt
-            work/downloads/
           if-no-files-found: warn
           retention-days: 30
