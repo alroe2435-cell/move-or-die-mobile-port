@@ -266,7 +266,7 @@ for call, label, before, after in [
     if before in main_source and after in main_source:
         print(f"main.lua {label} checkpoints already present; skipping.")
         continue
-    pattern = re.compile(r"(?m)^([ \\t]*)" + re.escape(call) + r";?[ \\t]*$")
+    pattern = re.compile(r"(?m)^([ \t]*)" + re.escape(call) + r";?[ \t]*$")
     matches = list(pattern.finditer(main_source))
     if len(matches) != 1:
         raise SystemExit(
@@ -276,14 +276,14 @@ for call, label, before, after in [
     indent = match.group(1)
     if label == "init":
         inserted = (
-            indent + 'print("[AndroidStartup] before gamesetup:init")\\n' +
-            indent + "gamesetup:init()\\n" +
+            indent + 'print("[AndroidStartup] before gamesetup:init")\n' +
+            indent + "gamesetup:init()\n" +
             indent + 'print("[AndroidStartup] after gamesetup:init")'
         )
     else:
         inserted = (
-            indent + 'print("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\\n' +
-            indent + "gamesetup:loadMode(_StartMode)\\n" +
+            indent + 'print("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\n' +
+            indent + "gamesetup:loadMode(_StartMode)\n" +
             indent + 'print("[AndroidStartup] after loadMode")'
         )
     main_source = main_source[:match.start()] + inserted + main_source[match.end():]
