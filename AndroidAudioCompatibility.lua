@@ -1,4 +1,5 @@
 -- Android bridge for the original SLAM audio wrapper.
+-- This source file is copied into the extracted game before Android packaging.
 -- LÖVE 11.x exposes Source:setFilter; the game's legacy SLAM wrapper calls
 -- Source:setLowPassFilter. Preserve the original low-pass behavior by mapping
 -- that call to LÖVE's native low-pass filter instead of disabling audio.
