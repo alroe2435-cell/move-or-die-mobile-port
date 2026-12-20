@@ -9,7 +9,7 @@ on:
       - ".github/workflows/diagnose_android_runtime.yml"
   workflow_run:
     workflows:
-      - "Build Move or Die APK"
+      - "Build Original Move or Die Android"
     types:
       - completed
     branches:
