@@ -1204,6 +1204,22 @@ jobs:
           if s.count(old_load) != 1:
               raise SystemExit("Could not safely locate love.load path initialization.")
           s = s.replace(old_load, new_load, 1)
+
+          # LÖVE 11.5 removed love.window.isCreated(); use its supported
+          # replacement so the original main loop can reach the splash draw.
+          old_window_check = "love.window.isCreated()"
+          new_window_check = "love.window.isOpen()"
+          if new_window_check not in s:
+              if s.count(old_window_check) != 1:
+                  raise SystemExit("Could not uniquely locate the removed LÖVE window API call.")
+              s = s.replace(old_window_check, new_window_check, 1)
+              print("Replaced removed love.window.isCreated() with LÖVE 11.5 love.window.isOpen().")
+          else:
+              print("LÖVE 11.5 window API compatibility fix already present.")
+
+          if old_window_check in s:
+              raise SystemExit("Removed love.window.isCreated() call remains in Android main.lua.")
+
           p.write_text(s, encoding="utf-8")
           print("Applied Android-safe launch path and desktop-integration guards.")
           PY
