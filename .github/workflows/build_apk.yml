@@ -1169,11 +1169,9 @@ jobs:
           set -euo pipefail
           ROOT="$GITHUB_WORKSPACE/work/game_root"
 
-          # The original private-IP probe starts a LuaSocket UDP thread. LuaSocket
-          # is not shipped by the Android LÖVE runtime; that thread crashes the app.
-          # Android does not need desktop LAN-IP discovery for offline/local play.
+          python3 scripts/patch_android_private_ip.py "$ROOT"
+
           python3 - <<'PY'
-          from pathlib import Path
           import re
           p = Path("work/game_root/Engine/GlobalVariables.lua")
           source = p.read_text(encoding="utf-8")
