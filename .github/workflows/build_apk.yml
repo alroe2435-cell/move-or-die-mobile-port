@@ -10,6 +10,7 @@ on:
       - fix/android-censored-shader-inline
       - fix/android-mod-loader-portability
       - fix/android-audio-source-compatibility
+      - ai-repair/networkplay-module-audit
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/build_apk.yml"
@@ -1495,6 +1496,9 @@ jobs:
             work/game_root/Src/DailyChallengeData.lua
             work/game_root/Src/DailyChallengeData.luac
             work/game_root/Src/DailyChallengeData.el
+            work/game_root/Src/Server/NetworkPlay.lua
+            work/game_root/Src/Server/NetworkPlay.luac
+            work/game_root/Src/Server/NetworkPlay.el
             work/game_root/Src/Server/MoDAnalytics.lua
             work/game_root/Src/Server/MoDAnalytics.luac
             work/game_root/Engine/Auto.lua
