@@ -2,6 +2,7 @@ name: Build Original Move or Die Android
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches:
       - main
@@ -48,24 +49,6 @@ jobs:
     timeout-minutes: 180
 
     steps:
-      - name: Delete all existing repository Actions artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t ARTIFACT_IDS < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[].id')
-          echo "Found ${#ARTIFACT_IDS[@]} existing Actions artifacts."
-          if [ "${#ARTIFACT_IDS[@]}" -eq 0 ]; then
-            echo "No existing artifacts to delete."
-            exit 0
-          fi
-          printf '%s\n' "${ARTIFACT_IDS[@]}" | xargs -r -P 16 -I '{}' bash -c '
-            set -euo pipefail
-            gh api --silent --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$1"
-            echo "Deleted artifact $1"
-          ' _ '{}'
-          echo "Finished deleting all listed repository artifacts."
       - name: Checkout game repository
         uses: actions/checkout@v4
 
