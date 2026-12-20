@@ -37,6 +37,7 @@ def patch_video_player(path: Path):
   self.frameFiles = nil
   self.frameIndex = nil
   self.frameRate = nil
+  self.frameDir = nil
 end""",
         1,
     )
@@ -47,7 +48,7 @@ end""",
   -- Decode the original WebM into numbered frames during CI; the original
   -- SplashMode still plays its untouched OGG sound on the normal audio path.
   if love._os == "Android" then
-    local frameDir = filename:gsub("%\\.webm$", "") .. ".frames"
+    local frameDir = filename:gsub("%.webm$", "") .. ".frames"
     local files = love.filesystem.getDirectoryItems(frameDir)
     local frames = {}
     for i = 1, #files do
@@ -98,10 +99,12 @@ end""",
       end
       if nextIndex ~= self.frameIndex then
         self.frameIndex = nextIndex
+        local previousFrame = self.frameImage
         self.frameImage = love.graphics.newImage(
           self.frameDir .. "/" .. self.frameFiles[self.frameIndex]
         )
         self.frameImage:setFilter("linear", "linear")
+        if previousFrame then previousFrame:release() end
       end
     end
     return
