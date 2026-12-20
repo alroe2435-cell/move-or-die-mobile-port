@@ -1,1 +1,1 @@
-Trigger Android APK build after fixing escaped Censored shader source matching and idempotent analytics guards.
+Trigger Android APK build after making main.lua startup checkpoint insertion tolerant of decompiler formatting.
