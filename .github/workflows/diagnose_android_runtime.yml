@@ -2,6 +2,11 @@ name: Diagnose Move or Die Android Runtime
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ai-repair/networkplay-module-audit
+    paths:
+      - ".github/workflows/diagnose_android_runtime.yml"
   workflow_run:
     workflows:
       - "Build Original Move or Die Android"
@@ -36,7 +41,7 @@ jobs:
       - name: Check out the exact source revision for diagnostics
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || (github.event_name == 'push' && github.event.before || github.sha) }}
 
       - name: Download the exact APK from the triggering build
         env:
@@ -50,7 +55,11 @@ jobs:
             TARGET_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
             BUILD_SHA="$TARGET_SHA"
           else
-            TARGET_SHA="$GITHUB_SHA"
+            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              TARGET_SHA="$(jq -r '.before' "$GITHUB_EVENT_PATH")"
+            else
+              TARGET_SHA="$GITHUB_SHA"
+            fi
             BUILD_RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$GITHUB_REF_NAME" --status success --limit 100 --json databaseId,headSha --jq ".[] | select(.headSha == \"$TARGET_SHA\") | .databaseId" | head -n 1)"
             BUILD_SHA="$TARGET_SHA"
           fi
