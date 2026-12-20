@@ -1,1 +1,1 @@
-Trigger Android APK build after fixing tab-aware startup checkpoint matching (1ade823c01c6e8d55ddfe3c6f0bf8c64f6c2a335).
+Trigger a full APK rebuild after restoring the Android packaging, signing, collection, and artifact-upload stages (commit 2a8d50ac2fe7334277b0622c87f697852469818f).
