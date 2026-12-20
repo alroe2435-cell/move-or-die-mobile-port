@@ -12,10 +12,10 @@ if not TARGET.is_file() or TARGET.is_symlink():
 source = TARGET.read_text(encoding="utf-8")
 
 patterns = (
-    (re.compile(r'love\\.graphics\\.newCanvas\\(([^,\\n]+),\\s*([^,\\n]+),\\s*"normal",\\s*_FSAA\\)'),
-     r'love.graphics.newCanvas(\\1, \\2, {format = "normal", msaa = _FSAA})', 8, "_FSAA"),
-    (re.compile(r'love\\.graphics\\.newCanvas\\(([^,\\n]+),\\s*([^,\\n]+),\\s*"normal",\\s*0\\)'),
-     r'love.graphics.newCanvas(\\1, \\2, {format = "normal", msaa = 0})', 8, "zero MSAA"),
+    (re.compile(r'love\.graphics\.newCanvas\(([^,\n]+),\s*([^,\n]+),\s*"normal",\s*_FSAA\)'),
+     r'love.graphics.newCanvas(\1, \2, {format = "normal", msaa = _FSAA})', 8, "_FSAA"),
+    (re.compile(r'love\.graphics\.newCanvas\(([^,\n]+),\s*([^,\n]+),\s*"normal",\s*0\)'),
+     r'love.graphics.newCanvas(\1, \2, {format = "normal", msaa = 0})', 8, "zero MSAA"),
 )
 for pattern, replacement, expected, label in patterns:
     count = len(pattern.findall(source))
@@ -30,7 +30,7 @@ for pattern, replacement, expected, label in patterns:
     if replaced != expected:
         raise SystemExit(f"Could not convert all {label} canvas calls.")
 
-if re.search(r'love\\.graphics\\.newCanvas\\([^\\n]*,\\s*"normal",', source):
+if re.search(r'love\.graphics\.newCanvas\([^\n]*,\s*"normal",', source):
     raise SystemExit("Legacy positional newCanvas arguments remain in RenderingSystem.lua.")
 if source.count('{format = "normal", msaa = _FSAA}') != 8 or source.count('{format = "normal", msaa = 0}') != 8:
     raise SystemExit("Converted canvas settings count failed verification.")
