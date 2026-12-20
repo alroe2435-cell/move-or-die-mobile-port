@@ -1,0 +1,1 @@
+Temporary CI trigger for the isolated NetworkPlay module source audit. No game behavior is changed by this file.
