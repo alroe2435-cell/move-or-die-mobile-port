@@ -730,6 +730,22 @@ jobs:
           PY
 
           echo "Converted staged game files in place; original release archives remain untouched."
+
+      - name: Capture exact private-IP thread source for Android repair
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          echo "===== PRIVATE-IP REFERENCES IN LUA SOURCE ====="
+          grep -Rni -E -C 5 'privateip|newThread|socket[.]udp|Networking:Disconnect' "$ROOT" --include='*.lua' | head -n 500 || true
+          echo "===== NETWORKING MODULE THREAD SOURCE ====="
+          for f in "$ROOT/Src/Server/Networking.lua" "$ROOT/Src/Server/NetworkPlay.lua"; do
+            if [ -f "$f" ]; then
+              echo "----- $f -----"
+              grep -ni -E -C 8 'privateip|newThread|socket|Disconnect' "$f" | head -n 500 || true
+            fi
+          done
+
           cat "$REPORT"
 
       - name: Test recovered SLAM audio wrapper
