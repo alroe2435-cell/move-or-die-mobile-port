@@ -1053,6 +1053,20 @@ jobs:
                   end
               end
 
+              -- LÖVE 0.9 setStencil was removed in 0.10.0.
+              -- Recreate its mask-and-test behavior using the replacement APIs.
+              if type(g.setStencil) ~= "function" and type(g.stencil) == "function"
+                  and type(g.setStencilTest) == "function" then
+                  function g.setStencil(stencilFunction)
+                      if type(stencilFunction) == "function" then
+                          g.stencil(stencilFunction, "replace", 1, false)
+                          g.setStencilTest("greater", 0)
+                      else
+                          g.setStencilTest()
+                      end
+                  end
+              end
+
               -- LÖVE 0.9 blend names were renamed in 0.10.0.
               -- Translate only legacy names; preserve native LÖVE 11 names.
               if type(g.setBlendMode) == "function" then
@@ -1150,6 +1164,8 @@ jobs:
           cat > work/test_android_compat.lua <<'LUA'
           local modeFlags
           local blendCalls = {}
+          local stencilCalls = {}
+          local stencilTestCalls = {}
           love = {
               system = { getOS = function() return "Android" end },
               filesystem = { getSaveDirectory = function() return "/save" end },
@@ -1162,6 +1178,12 @@ jobs:
                   getImageFormats = function() return { DXT1 = false, DXT3 = false, DXT5 = false } end,
                   setColor = function() end,
                   setBackgroundColor = function() end,
+                  stencil = function(fn, action, value, keepvalues)
+                      stencilCalls[#stencilCalls + 1] = {fn, action, value, keepvalues}
+                  end,
+                  setStencilTest = function(mode, value)
+                      stencilTestCalls[#stencilTestCalls + 1] = {mode, value}
+                  end,
                   setBlendMode = function(mode, alphaMode)
                       blendCalls[#blendCalls + 1] = {mode, alphaMode}
                   end
@@ -1186,7 +1208,20 @@ jobs:
               "legacy multiplicative blend mode must use LÖVE 11 premultiplied alpha")
           love.graphics.setBlendMode("screen")
           assert(blendCalls[#blendCalls][1] == "screen", "native LÖVE blend modes must remain unchanged")
-          print("Android compatibility smoke test passed, including legacy blend-mode translation.")
+
+          local legacyStencil = function() end
+          love.graphics.setStencil(legacyStencil)
+          assert(stencilCalls[#stencilCalls][1] == legacyStencil, "legacy stencil callback was not forwarded")
+          assert(stencilCalls[#stencilCalls][2] == "replace" and stencilCalls[#stencilCalls][3] == 1,
+              "legacy stencil mask was not initialized with replacement semantics")
+          assert(stencilTestCalls[#stencilTestCalls][1] == "greater"
+              and stencilTestCalls[#stencilTestCalls][2] == 0,
+              "legacy stencil mask did not enable stencil testing")
+          love.graphics.setStencil()
+          assert(stencilTestCalls[#stencilTestCalls + 1] == nil, "unreachable")
+          assert(stencilTestCalls[#stencilTestCalls][1] == nil,
+              "legacy stencil release did not disable stencil testing")
+          print("Android compatibility smoke test passed, including legacy blend and stencil APIs.")
           LUA
           luajit work/test_android_compat.lua
 
