@@ -1000,7 +1000,27 @@ jobs:
           log("LÖVE " .. tostring(love._version or "11.x") .. " compatibility shims installed")
           LUA
 
-          # Insert the adapter before the first original engine require, without
+          # Install the SLAM audio API bridge as a separate, testable source file.
+          cp AndroidAudioCompatibility.lua "$ROOT/AndroidAudioCompatibility.lua"
+          luajit -b "$ROOT/AndroidAudioCompatibility.lua" /dev/null
+          cat > work/test_android_audio_compat.lua <<'LUA'
+          local methods = {}
+          function methods:setFilter(filter) self.filter = filter; return true end
+          local sourceMeta = { __index = methods }
+          love = { audio = { newSource = function() return setmetatable({}, sourceMeta) end } }
+          dofile("AndroidAudioCompatibility.lua")
+          local source = love.audio.newSource("smoke-test.ogg", "stream")
+          assert(type(source.setLowPassFilter) == "function", "SLAM low-pass bridge was not installed")
+          assert(source:setLowPassFilter(0.25) == true, "SLAM low-pass bridge did not call setFilter")
+          assert(source.filter.type == "lowpass" and source.filter.highgain == 0.25,
+              "SLAM low-pass parameters were not preserved")
+          source:setLowPassFilter(nil)
+          assert(source.filter == nil, "SLAM low-pass filter did not clear")
+          print("Android SLAM low-pass compatibility smoke test passed.")
+          LUA
+          luajit work/test_android_audio_compat.lua
+
+          # Insert adapters before the first original engine require, without
           # rewriting the game's original modules or removing its source notice.
           python3 - <<'PY'
           from pathlib import Path
@@ -1010,7 +1030,9 @@ jobs:
           if entry not in source:
               raise SystemExit("Could not find the original main.lua engine entry point")
           if 'require("AndroidCompatibility")' not in source:
-              source = source.replace(entry, 'require("AndroidCompatibility"); -- Android LÖVE API bridge\n\n' + entry, 1)
+              source = source.replace(entry, 'require("AndroidCompatibility"); -- Android LÖVE API bridge\nrequire("AndroidAudioCompatibility"); -- legacy SLAM audio bridge\n\n' + entry, 1)
+          elif 'require("AndroidAudioCompatibility")' not in source:
+              source = source.replace(entry, 'require("AndroidAudioCompatibility"); -- legacy SLAM audio bridge\n\n' + entry, 1)
           p.write_text(source)
           print("Installed AndroidCompatibility before Engine/GlobalVariables.")
           PY
