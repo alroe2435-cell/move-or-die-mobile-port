@@ -1780,3 +1780,5 @@ jobs:
             love-android/app/build/outputs/logs/
           if-no-files-found: ignore
           retention-days: 7
+
+# Rebuild after enabling runtime diagnostics for this workflow's exact APK artifact.
