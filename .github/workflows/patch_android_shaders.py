@@ -227,6 +227,40 @@ game_setup = game_setup.replace(old_analytics_log, new_analytics_log, 1)
 game_setup_path.write_text(game_setup, encoding="utf-8")
 print("Disabled LuaSocket-dependent telemetry on Android; preserved desktop analytics.")
 
+
+# Add narrow startup checkpoints around the first unobserved Android initialization path.
+game_setup_path = root / "Engine" / "GameSetup.lua"
+game_setup = game_setup_path.read_text(encoding="utf-8")
+late_init_markers = [
+    ("function GameSetup:lateInit()\\n", 'function GameSetup:lateInit()\\n  print("[AndroidStartup] lateInit begin")\\n'),
+    ('  self:startFade(0)\\n', '  self:startFade(0)\\n  print("[AndroidStartup] startFade complete")\\n'),
+    ('  Localization:loadCsv("Lib/UI/Localization - All Lang.csv", _LANGUAGE)\\n', '  Localization:loadCsv("Lib/UI/Localization - All Lang.csv", _LANGUAGE)\\n  print("[AndroidStartup] localization complete")\\n'),
+    ('  dcData:resetBadges()\\n', '  dcData:resetBadges()\\n  print("[AndroidStartup] resetBadges complete")\\n'),
+    ('  dcData:requestSeasonInfo()\\n', '  dcData:requestSeasonInfo()\\n  print("[AndroidStartup] requestSeasonInfo complete")\\n'),
+    ('  modManager:loadMods()\\n', '  modManager:loadMods()\\n  print("[AndroidStartup] loadMods complete")\\n'),
+    ('  Announcer:reloadLastAnnouncer()\\n', '  Announcer:reloadLastAnnouncer()\\n  print("[AndroidStartup] reloadLastAnnouncer complete")\\n'),
+    ('  Soundtrack:reload()\\n', '  Soundtrack:reload()\\n  print("[AndroidStartup] Soundtrack reload complete")\\n'),
+    ('  ShopManager:scanConsumableFolders()\\n', '  ShopManager:scanConsumableFolders()\\n  print("[AndroidStartup] lateInit complete")\\n'),
+]
+for old_marker, new_marker in late_init_markers:
+    if game_setup.count(old_marker) != 1:
+        raise SystemExit("Could not uniquely instrument GameSetup checkpoint: " + old_marker.splitlines()[0])
+    game_setup = game_setup.replace(old_marker, new_marker, 1)
+game_setup_path.write_text(game_setup, encoding="utf-8")
+print("Inserted ordered Android startup checkpoints in GameSetup:lateInit.")
+
+main_path = root / "main.lua"
+main_source = main_path.read_text(encoding="utf-8")
+for old_call, new_call in [
+    ("\\tgamesetup:init();", '\\tprint("[AndroidStartup] before gamesetup:init")\\n\\tgamesetup:init();\\n\\tprint("[AndroidStartup] after gamesetup:init")'),
+    ("\\tgamesetup:loadMode(_StartMode);", '\\tprint("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\\n\\tgamesetup:loadMode(_StartMode);\\n\\tprint("[AndroidStartup] after loadMode")'),
+]:
+    if main_source.count(old_call) != 1:
+        raise SystemExit("Could not uniquely instrument main.lua call: " + old_call.strip())
+    main_source = main_source.replace(old_call, new_call, 1)
+main_path.write_text(main_source, encoding="utf-8")
+print("Inserted main.lua loadMode lifecycle checkpoints.")
+
 p.write_text(source, encoding="utf-8")
 
 # Continue initialization after an individual shader constructor fails.
