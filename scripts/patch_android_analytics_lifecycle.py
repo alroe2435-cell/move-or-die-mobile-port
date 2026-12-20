@@ -19,25 +19,35 @@ for path in (GAME_SETUP, MAIN):
     if not path.is_file() or path.is_symlink():
         raise SystemExit(f"Missing or unsafe source file: {path}")
 
+
 def guard_call(source: str, call: str, label: str) -> str:
+    escaped_call = re.escape(call)
+    already_guarded = re.compile(
+        r'(?m)^(?P<indent>[ \t]*)if love\._os ~= "Android" then\n'
+        r'(?P=indent)[ \t]+' + escaped_call + r'\n'
+        r'(?P=indent)end$'
+    )
+    if already_guarded.search(source):
+        return source
+
     pattern = re.compile(
-        r'(?m)^(?P<indent>[ \t]*)' + re.escape(call) + r'[ \t]*$'
+        r'(?m)^(?P<indent>[ \t]*)' + escaped_call + r'[ \t]*$'
     )
     matches = list(pattern.finditer(source))
     if len(matches) != 1:
         raise SystemExit(
             f"Expected exactly one {label} call before patching; found {len(matches)}."
         )
+
     match = matches[0]
     indent = match.group("indent")
     guarded = (
         f'{indent}if love._os ~= "Android" then\n'
-        f'{indent}\t{call}\n'
+        f'{indent}  {call}\n'
         f'{indent}end'
     )
-    if guarded in source:
-        return source
     return source[:match.start()] + guarded + source[match.end():]
+
 
 game_source = GAME_SETUP.read_text(encoding="utf-8")
 main_source = MAIN.read_text(encoding="utf-8")
@@ -51,6 +61,7 @@ main_source = guard_call(
     "blocking menu analytics upload",
 )
 
+# Write only after all expected call sites have been found and validated.
 GAME_SETUP.write_text(game_source, encoding="utf-8")
 MAIN.write_text(main_source, encoding="utf-8")
 print("Android Engine Analytics lifecycle guards applied and verified.")
