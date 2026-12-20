@@ -1196,6 +1196,13 @@ jobs:
           python3 -m py_compile scripts/patch_android_render_path.py
           python3 scripts/patch_android_render_path.py "$ROOT"
 
+          # LÖVE 11.5 requires a settings table as newCanvas argument 3.
+          # The original 0.9 source passes the legacy "normal", msaa positional pair.
+          python3 -m py_compile scripts/patch_android_canvas_settings.py
+          python3 tests/test_patch_android_canvas_settings.py -v
+          python3 scripts/patch_android_canvas_settings.py "$ROOT"
+          luajit -b "$ROOT/Engine/RenderingSystem.lua" /dev/null
+
           python3 - <<'PY'
           from pathlib import Path
           p = Path("work/game_root/main.lua")
