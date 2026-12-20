@@ -1,1 +1,2 @@
 Rebuild after Android blank-frame investigation probes: log real video draw coordinates, window/game dimensions, active canvas and draw-call stats. 2026-12-20
+Fix render-probe regression test fixture: include RenderingSystem tail anchor. 2026-12-20
