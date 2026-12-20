@@ -1,1 +1,1 @@
-Rebuild after LÖVE 0.9.1 legacy blend, stencil, and newMesh compatibility fixes. 2026-12-20
+Rebuild after Android blank-frame investigation probes: log real video draw coordinates, window/game dimensions, active canvas and draw-call stats. 2026-12-20
