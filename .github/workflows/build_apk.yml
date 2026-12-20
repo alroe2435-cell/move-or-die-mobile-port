@@ -16,6 +16,7 @@ on:
     paths-ignore:
       - ".github/workflows/build_apk.yml"
       - ".github/workflows/clean_rebuild_android.yml"
+      - "ci/clean-rebuild-once.trigger"
       - ".github/workflows/ai_repair_agent.yml"
       - ".github/workflows/scheduled_android_qa.yml"
       - ".github/workflows/love_mod_source_inventory.yml"
