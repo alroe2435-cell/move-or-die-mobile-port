@@ -36,6 +36,7 @@ for _, name in ipairs({
   "resetRendering", "updateRendering", "createDynamicBatches",
   "renderGame", "renderDebug", "renderUI", "renderUIAbove",
   "renderOutlineCache", "addLuaRenderable", "removeLuaRenderable",
+  "addLuaUIRenderable", "removeLuaUIRenderable",
   "addLuaBatchRenderable", "updateSpatialHash", "addFace", "newAnimation",
   "loadFaceMasks", "removeSkin", "setStdShader",
 }) do
@@ -163,6 +164,21 @@ mod.addLuaRenderable(luaRenderable)
 mod.renderGame(1, 1, 0, 0, 0)
 assert(luaRenderableCalls > 0, "Lua renderables are invoked")
 mod.removeLuaRenderable(luaRenderable)
+
+local uiRenderableCalls = 0
+local uiRenderable = {
+  isUI = false,
+  render = function() uiRenderableCalls = uiRenderableCalls + 1 end,
+}
+mod.addLuaUIRenderable(uiRenderable)
+assert(uiRenderable.isUI == true, "UI renderable registration marks the object as UI")
+mod.renderGame(1, 1, 0, 0, 0)
+assert(uiRenderableCalls == 0, "UI renderable is excluded from the game pass")
+mod.renderUI(1, 1, 0, 0, 0)
+assert(uiRenderableCalls == 1, "UI renderable is drawn in the UI pass")
+mod.removeLuaUIRenderable(uiRenderable)
+mod.renderUI(1, 1, 0, 0, 0)
+assert(uiRenderableCalls == 1, "removed UI renderable is no longer drawn")
 
 local batchRenderableCalls = 0
 local batchRenderable = {render = function() batchRenderableCalls = batchRenderableCalls + 1 end}
