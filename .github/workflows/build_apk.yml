@@ -750,6 +750,46 @@ jobs:
 
           cat "$REPORT"
 
+      - name: Capture original MakeList runtime failure source
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/makelist-crash-source
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          TARGET="$ROOT/Src/Menu/State_MakeList.lua"
+          REPORT="$GITHUB_WORKSPACE/work/makelist-crash-source/State_MakeList_context.txt"
+          {
+            echo "BUILD_COMMIT=$GITHUB_SHA"
+            echo "TARGET=$TARGET"
+            if [ -f "$TARGET" ]; then
+              file "$TARGET" || true
+              sha256sum "$TARGET" || true
+              echo "===== lines 195-245 ====="
+              nl -ba "$TARGET" | sed -n '195,245p'
+            else
+              echo "TARGET_NOT_FOUND"
+              find "$ROOT" -iname '*MakeList*' -type f -print
+            fi
+            for f in "$ROOT/Src/Menu/State_MakeList.luac" "$ROOT/Src/Menu/State_MakeList.el"; do
+              if [ -f "$f" ]; then
+                echo "===== $f ====="
+                file "$f" || true
+                sha256sum "$f" || true
+              fi
+            done
+          } > "$REPORT"
+          cat "$REPORT"
+
+      - name: Upload MakeList crash source context
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: makelist-crash-source
+          path: work/makelist-crash-source/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Recover original Android touch overlay module
         shell: bash
         run: |
