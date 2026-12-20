@@ -36,9 +36,11 @@ class AndroidAnalyticsLifecycleTests(unittest.TestCase):
 
             game = (root / "Engine" / "GameSetup.lua").read_text(encoding="utf-8")
             main = (root / "main.lua").read_text(encoding="utf-8")
-            self.assertRegex(game, r'if love\\._os ~= "Android" then\\n\\s+analytics:update\\(dt\\)\\n\\s+end')
-            self.assertRegex(main, r'if love\\._os ~= "Android" then\\n\\s+analytics:sendSessionAnalytics\\(\\)\\n\\s+end')
-            self.assertRegex(main, r'if love\\._os ~= "Android" then\\n\\s+analytics:logBlocking\\(.*menu.timeInMenu.*\\)\\n\\s+end')
+            compact_game = " ".join(game.split())
+            compact_main = " ".join(main.split())
+            self.assertIn('if love._os ~= "Android" then analytics:update(dt) end', compact_game)
+            self.assertIn('if love._os ~= "Android" then analytics:sendSessionAnalytics() end', compact_main)
+            self.assertIn('if love._os ~= "Android" then analytics:logBlocking({"Time","Time_In_Menu","-",menu.timeInMenu}) end', compact_main)
             self.assertIn("menu.timeInMenu = nil", main)
 
             before = (game, main)
