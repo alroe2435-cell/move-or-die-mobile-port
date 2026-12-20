@@ -7,8 +7,6 @@ ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "work/game_root").resolve()
 
 def patch(rel: str, old: str, new: str, marker: str, label: str) -> None:
     path = ROOT / rel
-    if not path.is_file():
-        raise SystemExit(f"Required Android render diagnostic source is missing: {rel}")
     source = path.read_text(encoding="utf-8")
     if marker in source:
         print(f"Already instrumented: {rel} ({label})")
@@ -20,6 +18,16 @@ def patch(rel: str, old: str, new: str, marker: str, label: str) -> None:
     print(f"Instrumented Android render path: {rel} ({label})")
 
 def main() -> None:
+    required = (
+        "main.lua",
+        "Engine/RenderingSystem.lua",
+        "AndroidLoveMod.lua",
+        "Engine/VideoPlayer.lua",
+    )
+    missing = [rel for rel in required if not (ROOT / rel).is_file()]
+    if missing:
+        raise SystemExit(f"Required Android render diagnostic source is missing: {missing[0]}")
+
     patch(
         "main.lua",
         "local shouldDraw = false\n",

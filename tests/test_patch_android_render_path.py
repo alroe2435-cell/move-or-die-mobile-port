@@ -62,13 +62,15 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
     def test_fails_closed_when_required_render_source_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "main.lua").write_text("local shouldDraw = false\n", encoding="utf-8")
+            original = "local shouldDraw = false\n"
+            (root / "main.lua").write_text(original, encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, str(PATCHER), str(root)],
                 text=True, capture_output=True, check=False,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Required Android render diagnostic source is missing", result.stderr)
+            self.assertEqual((root / "main.lua").read_text(encoding="utf-8"), original)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
