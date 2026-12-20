@@ -1155,14 +1155,17 @@ jobs:
               modes[obj.name] = obj
             end
           end"""
-          source, count = pattern.subn(lambda _: new, source, count=1)
-          if count != 1:
-              raise SystemExit(
-                  "Could not uniquely match the original GameSetup state loader; "
-                  "refusing to modify it."
-              )
+          if 'local moduleName = files[i]:match("^(.*)%.lua$")' in source:
+              print("GameSetup state-loader patch already present; skipping.")
+          else:
+              source, count = pattern.subn(lambda _: new, source, count=1)
+              if count != 1:
+                  raise SystemExit(
+                      "Could not uniquely match the original GameSetup state loader; "
+                      "refusing to modify it."
+                  )
+              print("Applied GameSetup .lua-only state-loader patch.")
           p.write_text(source, encoding="utf-8")
-          print("GameSetup now loads only .lua state modules.")
           PY
 
           # Steam-backed server analytics is not available in the Android port.
@@ -1183,12 +1186,21 @@ jobs:
           new_update = """    if love._os ~= "Android" then
               modAnalytics:update()
             end"""
-          if source.count(old_init) != 1 or source.count(old_update) != 1:
-              raise SystemExit("Expected exactly one MoD analytics init and update call; refusing an unsafe patch.")
-          source = source.replace(old_init, new_init, 1)
-          source = source.replace(old_update, new_update, 1)
+          if new_init not in source:
+              if source.count(old_init) != 1:
+                  raise SystemExit("Expected exactly one unpatched MoD analytics init call; refusing an unsafe patch.")
+              source = source.replace(old_init, new_init, 1)
+              print("Patched MoD analytics initialization for Android.")
+          else:
+              print("MoD analytics initialization patch already present; skipping.")
+          if new_update not in source:
+              if source.count(old_update) != 1:
+                  raise SystemExit("Expected exactly one unpatched MoD analytics update call; refusing an unsafe patch.")
+              source = source.replace(old_update, new_update, 1)
+              print("Patched MoD analytics update for Android.")
+          else:
+              print("MoD analytics update patch already present; skipping.")
           p.write_text(source, encoding="utf-8")
-          print("Disabled only MoD server analytics init/update on Android.")
           PY
 
           luajit -b "$ROOT/Engine/GameSetup.lua" /dev/null
