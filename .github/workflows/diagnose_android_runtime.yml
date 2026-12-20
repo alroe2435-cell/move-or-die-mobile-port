@@ -15,6 +15,7 @@ on:
       - fix/love-mod-compatibility
       - fix/android-x86_64-runtime-abi
       - fix/android-mod-loader-portability
+      - fix/android-audio-source-compatibility
       - "ai-repair/**"
 
 concurrency:
