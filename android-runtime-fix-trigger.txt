@@ -1,1 +1,0 @@
-Build with verified Engine/*.lua source recovery logic. 2026-12-17

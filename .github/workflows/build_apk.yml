@@ -186,6 +186,12 @@ jobs:
           luajit -v
           unzip -v | head -n 2
 
+      - name: Test Android touch overlay source recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_recover_touch_overlay.py' -v
+
       - name: Download original Move or Die release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -738,6 +744,12 @@ jobs:
           echo "Converted staged game files in place; original release archives remain untouched."
 
           cat "$REPORT"
+
+      - name: Recover original Android touch overlay module
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/recover_touch_overlay.py --root work/game_root
 
       - name: Test recovered SLAM audio wrapper
         shell: bash

@@ -1,1 +1,0 @@
-Rebuild after correcting the embedded LuaSocket source guard.
