@@ -1,1 +1,1 @@
-Rebuild after LÖVE 0.9.1 legacy blend and stencil compatibility fixes. 2026-12-20
+Rebuild after LÖVE 0.9.1 legacy blend, stencil, and newMesh compatibility fixes. 2026-12-20
