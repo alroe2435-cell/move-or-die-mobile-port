@@ -438,3 +438,5 @@ jobs:
             diagnostics/gameplay/**
           if-no-files-found: warn
           retention-days: 14
+
+# Re-run runtime diagnostics against the exact successful splash-video repair build.
