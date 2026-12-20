@@ -51,6 +51,9 @@ jobs:
       - name: Checkout game repository
         uses: actions/checkout@v4
 
+      - name: Test Android LÖVE window API patch
+        run: python3 tests/test_patch_android_window_api.py
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
