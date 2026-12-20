@@ -12,3 +12,11 @@ The final gate requires:
 - stability samples taken while the game remains in the foreground.
 
 A diagnostics run from a different source SHA or build run is not evidence about the current APK. The `main.lua:399 isCreated` error found in the older run must not be attributed to a newer APK until that exact APK reproduces it.
+
+## Legacy blend-mode compatibility
+
+The original game targets LÖVE 0.9.1, while the Android package runs LÖVE 11.5. LÖVE renamed the legacy blend modes in 0.10.0: `additive` to `add`, `subtractive` to `subtract`, and `multiplicative` to `multiply`. In LÖVE 11, `multiply` must use the `premultiplied` alpha mode.
+
+The Android compatibility layer now translates these names at the `love.graphics.setBlendMode` boundary. Keep original game modules unchanged, and retain mocked-runtime regression assertions for all three legacy names plus a native mode.
+
+The December 20, 2026 runtime trace identified the first actual crash at `Engine/RenderingSystem.lua:661`, called from `Src/States/SplashMode.lua:62`: LÖVE rejected `multiplicative`. The screenshot validator also accepted the Android launcher after the process exited, so foreground/stability checks remain mandatory; a non-black PNG alone is not proof of game rendering.
