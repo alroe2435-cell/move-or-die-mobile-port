@@ -1,0 +1,287 @@
+name: Bounded AI Android repair loop
+# CI validation covers the AI agent, patch runner, build workflow, and emulator workflow.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/ai_repair_agent.yml"
+      - ".github/workflows/build_apk.yml"
+      - ".github/workflows/diagnose_android_runtime.yml"
+      - "scripts/ai_repair_agent.py"
+      - "scripts/apply_android_runtime_patches.py"
+      - "scripts/android_runtime_patches.json"
+      - "scripts/check_android_screenshot.py"
+      - "scripts/android_gameplay_smoke.py"
+      - "tests/test_android_screenshot.py"
+      - ".github/workflows/scheduled_android_qa.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/ai_repair_agent.yml"
+      - ".github/workflows/build_apk.yml"
+      - ".github/workflows/diagnose_android_runtime.yml"
+      - "scripts/ai_repair_agent.py"
+      - "scripts/apply_android_runtime_patches.py"
+      - "scripts/check_android_screenshot.py"
+      - "scripts/android_gameplay_smoke.py"
+      - "tests/test_android_screenshot.py"
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Failed Android build or runtime run ID"
+        required: false
+        type: string
+  workflow_run:
+    workflows:
+      - "Build Original Move or Die Android"
+      - "Diagnose Move or Die Android Runtime"
+    types:
+      - completed
+    branches:
+      - main
+      - fix/android-x86_64-runtime-abi
+      - fix/android-gles-shader-types
+      - "ai-repair/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: move-or-die-ai-repair
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Python and JSON
+        run: |
+          python3 -m py_compile scripts/ai_repair_agent.py scripts/apply_android_runtime_patches.py scripts/check_android_screenshot.py scripts/android_gameplay_smoke.py
+          python3 -m unittest discover -s tests -p 'test_android_screenshot.py'
+          python3 -m json.tool scripts/android_runtime_patches.json >/dev/null
+      - name: Validate workflow YAML syntax
+        run: |
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/ai_repair_agent.yml"); puts "AI workflow YAML syntax passed."'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build_apk.yml"); puts "Android build workflow YAML syntax passed."'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/diagnose_android_runtime.yml"); puts "Android runtime workflow YAML syntax passed."'
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/scheduled_android_qa.yml"); puts "Scheduled QA workflow YAML syntax passed."'
+
+  analyze-and-rebuild:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Check out exact failed revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: true
+
+      - name: Select run and persistent repair branch
+        id: target
+        env:
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            RUN_ID="$EVENT_RUN_ID"
+          else
+            RUN_ID="$INPUT_RUN_ID"
+          fi
+          if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::A failed run ID is required."
+            exit 1
+          fi
+          if [[ "$SOURCE_BRANCH" == ai-repair/* ]]; then
+            REPAIR_BRANCH="$SOURCE_BRANCH"
+          else
+            REPAIR_BRANCH="ai-repair/loop-$RUN_ID"
+          fi
+          git switch -C "$REPAIR_BRANCH"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "source_branch=$SOURCE_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "repair_branch=$REPAIR_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce bounded iteration budget
+        id: guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          STATE="diagnostics/repair-state.json"
+          if [[ ! -s "$STATE" ]]; then
+            printf '{"iteration":0,"last_failure_signature":""}\n' > "$STATE"
+          fi
+          ITERATION="$(jq -r '.iteration // 0' "$STATE")"
+          if (( ITERATION >= 8 )); then
+            echo "stop=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Repair loop reached its eight-iteration budget; stopping safely."
+            exit 0
+          fi
+          echo "stop=false" >> "$GITHUB_OUTPUT"
+          echo "iteration=$ITERATION" >> "$GITHUB_OUTPUT"
+
+      - name: Download failed run logs
+        if: steps.guard.outputs.stop != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.target.outputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --log-failed > diagnostics/failed-build.log
+          test -s diagnostics/failed-build.log
+          mkdir -p diagnostics/runtime
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name MoveOrDie-Android-Diagnostics --dir diagnostics/runtime || echo "Runtime diagnostics artifact unavailable for this run type."
+          tail -c 500000 diagnostics/failed-build.log > diagnostics/failed-build.trimmed.log
+          mv diagnostics/failed-build.trimmed.log diagnostics/failed-build.log
+
+      - name: Download source inspection from matching build
+        if: steps.guard.outputs.stop != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ steps.target.outputs.source_branch }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          EVENT_RUN_ID: ${{ steps.target.outputs.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_WORKFLOW: ${{ github.event.workflow_run.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_RUN_ID=""
+          if [[ "$EVENT_NAME" == "workflow_run" && "$EVENT_WORKFLOW" == "Build Original Move or Die Android" ]]; then
+            BUILD_RUN_ID="$EVENT_RUN_ID"
+          else
+            BUILD_RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$SOURCE_BRANCH" --limit 20 --json databaseId,headSha --jq '.[] | select(.headSha == env.HEAD_SHA) | .databaseId' | head -n 1)"
+          fi
+          if [[ -n "$BUILD_RUN_ID" ]]; then
+            mkdir -p diagnostics/source
+            gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --name gamesetup-inspect --dir diagnostics/source || echo "Source inspection artifact unavailable."
+          else
+            echo "No matching build run found for source artifact."
+          fi
+
+      - name: Ask OpenAI for a constrained source patch
+        if: steps.guard.outputs.stop != 'true'
+        id: ai
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ai_repair_agent.py
+          python3 scripts/ai_repair_agent.py | tee diagnostics/agent-output.txt
+          grep -q '^PATCH_READY=true$' diagnostics/agent-output.txt && echo "patch_ready=true" >> "$GITHUB_OUTPUT" || echo "patch_ready=false" >> "$GITHUB_OUTPUT"
+          grep '^FAILURE_SIGNATURE=' diagnostics/agent-output.txt | tail -n 1 | cut -d= -f2- > diagnostics/failure-signature.txt
+
+      - name: Stop repeated identical failure
+        if: steps.guard.outputs.stop != 'true' && steps.ai.outputs.patch_ready == 'true'
+        id: repeated
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREVIOUS="$(jq -r '.last_failure_signature // ""' diagnostics/repair-state.json)"
+          CURRENT="$(cat diagnostics/failure-signature.txt)"
+          if [[ -n "$PREVIOUS" && "$PREVIOUS" == "$CURRENT" ]]; then
+            echo "repeat=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::The failure signature is unchanged; refusing to repeat the same repair."
+          else
+            echo "repeat=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit patch and dispatch next build
+        if: steps.guard.outputs.stop != 'true' && steps.ai.outputs.patch_ready == 'true' && steps.repeated.outputs.repeat != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPAIR_BRANCH: ${{ steps.target.outputs.repair_branch }}
+          ITERATION: ${{ steps.guard.outputs.iteration }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          NEXT=$((ITERATION + 1))
+          SIGNATURE="$(cat diagnostics/failure-signature.txt)"
+          jq -n --argjson iteration "$NEXT" --arg signature "$SIGNATURE" '{iteration:$iteration,last_failure_signature:$signature}' > diagnostics/repair-state.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/android_runtime_patches.json diagnostics/repair-state.json
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "::warning::AI patch produced no manifest change; stopping."
+            exit 0
+          fi
+          git commit -m "AI Android runtime repair iteration $NEXT"
+          git push origin "HEAD:$REPAIR_BRANCH"
+          gh workflow run build_apk.yml --repo "$GITHUB_REPOSITORY" --ref "$REPAIR_BRANCH"
+          echo "Repair iteration $NEXT dispatched. The next emulator result controls whether another iteration is allowed."
+
+      - name: Upload AI repair evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-or-die-ai-repair-analysis
+          path: |
+            diagnostics/ai-repair-summary.md
+            diagnostics/agent-output.txt
+            diagnostics/failed-build.log
+            diagnostics/failure-signature.txt
+            diagnostics/repair-state.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish-verified-repair:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.name == 'Diagnose Move or Die Android Runtime' &&
+      startsWith(github.event.workflow_run.head_branch, 'ai-repair/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open a pull request for the verified repair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPAIR_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXISTING="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$REPAIR_BRANCH" --base main --json number --jq '.[0].number // empty')"
+          if [[ -n "$EXISTING" ]]; then
+            echo "Verified repair PR already exists: #$EXISTING"
+            exit 0
+          fi
+          cat > /tmp/verified-repair.md <<EOF
+          This isolated AI repair iteration passed the short Android smoke gate:
+          - APK installation and launch succeeded.
+          - The game process remained alive and foreground for three 10-second samples.
+          - A rendered, non-blank game frame was detected and captured runtime diagnostics contained no configured fatal crash signature.
+          This is an iteration smoke pass, not release acceptance. The main-branch gate still requires the full 10-minute stability test and all final gameplay checks.
+          
+          Runtime evidence: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID
+          
+          Review the manifest changes before merging. This PR is not auto-merged.
+          EOF
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$REPAIR_BRANCH" --title "Verified AI Android runtime repair" --body-file /tmp/verified-repair.md

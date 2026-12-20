@@ -1,0 +1,1 @@
+Rebuild the Android APK with the Android-only LuaSocket private-IP probe guard.

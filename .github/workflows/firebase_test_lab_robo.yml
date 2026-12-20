@@ -1,0 +1,98 @@
+name: Move or Die - Firebase Test Lab Robo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: move-or-die-firebase-test-lab
+  cancel-in-progress: false
+
+jobs:
+  robo-test:
+    name: Run Move or Die APK on a cloud Android device
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Install Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Check required Test Lab APIs
+        shell: bash
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          ENABLED="$(gcloud services list --enabled --project="$PROJECT_ID" --format='value(config.name)')"
+          for API in testing.googleapis.com toolresults.googleapis.com; do
+            if ! grep -Fxq "$API" <<< "$ENABLED"; then
+              echo "::error::Required API $API is not enabled. A project Owner must enable it in Google Cloud API Library."
+              echo "https://console.cloud.google.com/apis/library/$API?project=$PROJECT_ID"
+              exit 1
+            fi
+          done
+          echo "Both Firebase Test Lab APIs are enabled."
+
+      - name: Download latest successfully built Move or Die APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-apk
+          gh release download Fun             --repo "$GITHUB_REPOSITORY"             --pattern "MoveOrDie.apk"             --dir test-apk             --clobber
+          test -s test-apk/MoveOrDie.apk
+          sha256sum test-apk/MoveOrDie.apk | tee test-apk/SHA256SUMS
+
+      - name: Prepare a project-owned Test Lab results bucket
+        shell: bash
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+          BUCKET="move-518110-testlab-results-${PROJECT_NUMBER}"
+          if gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
+            OWNER_PROJECT="$(gcloud storage buckets describe "gs://$BUCKET" --format='value(projectNumber)')"
+            if [[ "$OWNER_PROJECT" != "$PROJECT_NUMBER" ]]; then
+              echo "::error::The chosen results bucket name already belongs to another project."
+              exit 1
+            fi
+          else
+            gcloud storage buckets create "gs://$BUCKET"               --project="$PROJECT_ID"               --location=US               --uniform-bucket-level-access
+          fi
+          echo "TEST_RESULTS_BUCKET=gs://$BUCKET" >> "$GITHUB_ENV"
+          echo "Using project-owned results bucket: gs://$BUCKET"
+
+      - name: Run a bounded Robo exploration on one virtual Android device
+        shell: bash
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gcloud firebase test android run             --project="$PROJECT_ID"             --type=robo             --app=test-apk/MoveOrDie.apk             --device=model=NexusLowRes             --timeout=120s             --results-bucket="$TEST_RESULTS_BUCKET"             --results-dir="move-or-die/${RUN_ID}"             --client-details="matrixLabel=MoveOrDie-Robo-${RUN_ID}"             --no-performance-metrics
+
+      - name: Upload APK checksum for traceability
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-TestLab-APK-Checksum
+          path: test-apk/SHA256SUMS
+          if-no-files-found: ignore
+          retention-days: 14

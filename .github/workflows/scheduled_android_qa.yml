@@ -1,0 +1,28 @@
+name: Scheduled Move or Die Android QA
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: move-or-die-scheduled-qa
+  cancel-in-progress: false
+
+jobs:
+  dispatch-runtime-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build the active port branch before emulator verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run build_apk.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "Scheduled fresh APK build dispatched for main. The exact-build workflow_run trigger will launch emulator verification after the build completes."

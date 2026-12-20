@@ -1,0 +1,43 @@
+name: Verify Google Cloud Workload Identity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify-google-cloud-auth:
+    name: Verify GitHub Actions authentication to Google Cloud
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Authenticate with Google Cloud using Workload Identity Federation
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Install Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Verify active service account token
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIVE_ACCOUNT="$(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
+          echo "Active Google identity: ${ACTIVE_ACCOUNT}"
+          EXPECTED_ACCOUNT="${{ vars.GCP_SERVICE_ACCOUNT }}"
+          if [[ "$ACTIVE_ACCOUNT" != "$EXPECTED_ACCOUNT" ]]; then
+            echo "::error::Authenticated identity does not match GCP_SERVICE_ACCOUNT."
+            exit 1
+          fi
+          gcloud auth print-access-token >/dev/null
+          echo "Workload Identity Federation authentication succeeded."
