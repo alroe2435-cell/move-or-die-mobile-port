@@ -1205,6 +1205,71 @@ jobs:
 
           luajit -b "$ROOT/Engine/GameSetup.lua" /dev/null
 
+          # Android has no Steam Workshop. The desktop-integration proxy must expose
+          # an explicit false boolean; its generic __index fallback otherwise returns
+          # a truthy no-op function for "initialized", trapping loadSteamMods in its wait loop.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          main = Path("work/game_root/main.lua")
+          source = main.read_text(encoding="utf-8")
+          anchor = 'if key == "presence" then return nil end'
+          fix = 'if key == "initialized" then return false end\n\t\t\t\tif key == "presence" then return nil end'
+          if fix not in source:
+              if source.count(anchor) != 1:
+                  raise SystemExit("Could not uniquely locate Android desktop-integration proxy.")
+              source = source.replace(anchor, fix, 1)
+              main.write_text(source, encoding="utf-8")
+              print("Fixed Android Steam proxy: initialized is explicitly false.")
+          else:
+              print("Android Steam initialized guard already present.")
+
+          manager = Path("work/game_root/Src/ModManager.lua")
+          source = manager.read_text(encoding="utf-8")
+          old = "  if steam.initialized then"
+          new = "  if steam.initialized == true then"
+          if new not in source:
+              if source.count(old) != 1:
+                  raise SystemExit("Could not uniquely locate Steam Workshop initialized check.")
+              source = source.replace(old, new, 1)
+              print("Hardened ModManager: Steam Workshop requires initialized == true.")
+          else:
+              print("Strict Steam initialized check already present.")
+
+          old_local = 'function modManager:loadLocalMods()\n  local folderItems = love.filesystem.getDirectoryItems(modRootFolder)'
+          new_local = '''function modManager:loadLocalMods()
+            if love.filesystem.createDirectory then
+              love.filesystem.createDirectory(modRootFolder)
+            end
+            if love._os == "Android" and love.filesystem.getSaveDirectory then
+              print("[AndroidMods] Writable local mods folder: " .. love.filesystem.getSaveDirectory() .. "/" .. modRootFolder)
+            end
+            local folderItems = love.filesystem.getDirectoryItems(modRootFolder)'''
+          if new_local not in source:
+              if source.count(old_local) != 1:
+                  raise SystemExit("Could not uniquely locate local mod folder enumeration.")
+              source = source.replace(old_local, new_local, 1)
+              print("Created writable Mods directory and logged its import path on Android.")
+          else:
+              print("Writable Android Mods folder setup already present.")
+
+          checkpoints = [
+              ("    self:loadDisabledMods()", '    print("[AndroidMods] loadDisabledMods begin")\n    self:loadDisabledMods()\n    print("[AndroidMods] loadDisabledMods complete")'),
+              ("    self:loadLocalMods()", '    print("[AndroidMods] loadLocalMods begin")\n    self:loadLocalMods()\n    print("[AndroidMods] loadLocalMods complete")'),
+              ("    self:loadSteamMods()", '    print("[AndroidMods] loadSteamMods begin")\n    self:loadSteamMods()\n    print("[AndroidMods] loadSteamMods complete")'),
+          ]
+          for old_call, new_call in checkpoints:
+              if new_call not in source:
+                  if source.count(old_call) != 1:
+                      raise SystemExit("Could not uniquely instrument ModManager call: " + old_call.strip())
+                  source = source.replace(old_call, new_call, 1)
+          manager.write_text(source, encoding="utf-8")
+          PY
+
+          luajit -b "$ROOT/main.lua" /dev/null
+          luajit -b "$ROOT/Src/ModManager.lua" /dev/null
+          luajit tests/lua/test_android_mod_loader.lua "$ROOT"
+
           # Apply the Android GLES fixes and shader runtime diagnostics from a standalone script.
           python3 -m py_compile .github/workflows/patch_android_shaders.py
           python3 .github/workflows/patch_android_shaders.py "$ROOT"
