@@ -257,14 +257,40 @@ print("Inserted ordered Android startup checkpoints in GameSetup:lateInit.")
 
 main_path = root / "main.lua"
 main_source = main_path.read_text(encoding="utf-8")
-for old_call, new_call in [
-    ("\\tgamesetup:init();", '\\tprint("[AndroidStartup] before gamesetup:init")\n\\tgamesetup:init();\n\\tprint("[AndroidStartup] after gamesetup:init")'),
-    ("\\tgamesetup:loadMode(_StartMode);", '\\tprint("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\n\\tgamesetup:loadMode(_StartMode);\n\\tprint("[AndroidStartup] after loadMode")'),
+# Decompiled game entry points vary between semicolon/no-semicolon formatting.
+# Match the call structurally and make checkpoint insertion idempotent.
+for call, label, before, after in [
+    ("gamesetup:init()", "init", '[AndroidStartup] before gamesetup:init', '[AndroidStartup] after gamesetup:init'),
+    ("gamesetup:loadMode(_StartMode)", "loadMode", '[AndroidStartup] before loadMode:', '[AndroidStartup] after loadMode'),
 ]:
-    if main_source.count(old_call) != 1:
-        raise SystemExit("Could not uniquely instrument main.lua call: " + old_call.strip())
-    main_source = main_source.replace(old_call, new_call, 1)
+    if before in main_source and after in main_source:
+        print(f"main.lua {label} checkpoints already present; skipping.")
+        continue
+    pattern = re.compile(r"(?m)^([ \\t]*)" + re.escape(call) + r";?[ \\t]*$")
+    matches = list(pattern.finditer(main_source))
+    if len(matches) != 1:
+        raise SystemExit(
+            f"Could not uniquely instrument main.lua {label} call; found {len(matches)}."
+        )
+    match = matches[0]
+    indent = match.group(1)
+    if label == "init":
+        inserted = (
+            indent + 'print("[AndroidStartup] before gamesetup:init")\\n' +
+            indent + "gamesetup:init()\\n" +
+            indent + 'print("[AndroidStartup] after gamesetup:init")'
+        )
+    else:
+        inserted = (
+            indent + 'print("[AndroidStartup] before loadMode: " .. tostring(_StartMode))\\n' +
+            indent + "gamesetup:loadMode(_StartMode)\\n" +
+            indent + 'print("[AndroidStartup] after loadMode")'
+        )
+    main_source = main_source[:match.start()] + inserted + main_source[match.end():]
 main_path.write_text(main_source, encoding="utf-8")
+print("Inserted or verified main.lua loadMode lifecycle checkpoints.")
+
+
 print("Inserted main.lua loadMode lifecycle checkpoints.")
 
 p.write_text(source, encoding="utf-8")
