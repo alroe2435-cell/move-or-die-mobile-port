@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - debug/rendering-system-source-recovery
+      - fix/android-mod-loader-portability
     paths:
       - ".github/workflows/rendering_system_source_probe.yml"
   workflow_dispatch:
