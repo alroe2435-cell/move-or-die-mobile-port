@@ -1,0 +1,53 @@
+name: Inspect Original Analytics Lua Source
+
+on:
+  push:
+    branches:
+      - ai-repair/networkplay-module-audit
+    paths:
+      - ".github/workflows/inspect_analytics_source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download and inspect the small original decrypted source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/source
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work
+          unzip -l work/Decrypted_MoD_Code.zip > work/archive-list.txt
+          unzip -oq work/Decrypted_MoD_Code.zip -d work/source
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          root = Path("work/source")
+          hits = list(root.rglob("Analytics.lua"))
+          report = ["ORIGINAL ANALYTICS SOURCE INSPECTION", f"archive_files={sum(1 for p in root.rglob('*') if p.is_file())}", f"analytics_matches={len(hits)}", ""]
+          for p in hits:
+              lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+              report += [f"FILE={p.relative_to(root)}", f"SHA256={hashlib.sha256(p.read_bytes()).hexdigest()}", "LINES 1-100:"]
+              report += [f"{i}: {line}" for i, line in enumerate(lines[:100], 1)]
+              report += ["", "THREAD / ANALYTICS REFERENCES:"]
+              report += [f"{i}: {line}" for i, line in enumerate(lines, 1) if any(k in line.lower() for k in ("thread", "analytics", "love.system"))]
+          if not hits:
+              report += ["Analytics.lua was not present in Decrypted_MoD_Code.zip.", "Archive candidates:", *[str(p.relative_to(root)) for p in root.rglob("*") if p.is_file() and ("analytic" in p.name.lower() or p.suffix.lower() in {".lua", ".luac"})][:100]]
+          Path("work/analytics-inspection.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
+          PY
+      - name: Upload source inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: original-analytics-source-inspection
+          path: work/analytics-inspection.txt
+          if-no-files-found: warn
+          retention-days: 14
