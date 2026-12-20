@@ -1067,6 +1067,32 @@ jobs:
                   end
               end
 
+              -- LÖVE 0.9.1 used newMesh(vertices, texture, drawmode).
+              -- LÖVE 11.x uses newMesh(vertices, drawmode, usage) and Mesh:setTexture.
+              -- Translate only the removed three-argument legacy signature; leave native calls untouched.
+              if type(g.newMesh) == "function" then
+                  local originalNewMesh = g.newMesh
+                  local legacyMeshModes = {
+                      fan = true,
+                      strip = true,
+                      triangles = true
+                  }
+                  g.newMesh = function(verticesOrCount, textureOrMode, modeOrUsage)
+                      local isLegacyCall = legacyMeshModes[modeOrUsage] == true
+                          and type(textureOrMode) ~= "string"
+                      if isLegacyCall then
+                          local mesh = originalNewMesh(verticesOrCount, modeOrUsage, "dynamic")
+                          if textureOrMode ~= nil then
+                              assert(type(mesh.setTexture) == "function",
+                                  "LÖVE Mesh:setTexture is unavailable for legacy newMesh texture")
+                              mesh:setTexture(textureOrMode)
+                          end
+                          return mesh
+                      end
+                      return originalNewMesh(verticesOrCount, textureOrMode, modeOrUsage)
+                  end
+              end
+
               -- LÖVE 0.9 blend names were renamed in 0.10.0.
               -- Translate only legacy names; preserve native LÖVE 11 names.
               if type(g.setBlendMode) == "function" then
@@ -1166,6 +1192,11 @@ jobs:
           local blendCalls = {}
           local stencilCalls = {}
           local stencilTestCalls = {}
+          local meshCalls = {}
+          local fakeMeshMethods = {
+              setTexture = function(self, texture) self.texture = texture end
+          }
+          local fakeMeshMeta = { __index = fakeMeshMethods }
           love = {
               system = { getOS = function() return "Android" end },
               filesystem = { getSaveDirectory = function() return "/save" end },
@@ -1186,6 +1217,10 @@ jobs:
                   end,
                   setBlendMode = function(mode, alphaMode)
                       blendCalls[#blendCalls + 1] = {mode, alphaMode}
+                  end,
+                  newMesh = function(...)
+                      meshCalls[#meshCalls + 1] = {...}
+                      return setmetatable({}, fakeMeshMeta)
                   end
               }
           }
@@ -1220,7 +1255,23 @@ jobs:
           love.graphics.setStencil()
           assert(#stencilTestCalls == 2 and stencilTestCalls[2][1] == nil,
               "legacy stencil release did not disable stencil testing")
-          print("Android compatibility smoke test passed, including legacy blend and stencil APIs.")
+          -- Legacy LÖVE 0.9.1 signature: (vertices/count, texture, drawmode).
+          local legacyTexture = {}
+          local legacyTexturedMesh = love.graphics.newMesh(4, legacyTexture, "strip")
+          assert(meshCalls[#meshCalls][1] == 4 and meshCalls[#meshCalls][2] == "strip"
+              and meshCalls[#meshCalls][3] == "dynamic",
+              "legacy textured newMesh arguments were not translated")
+          assert(legacyTexturedMesh.texture == legacyTexture,
+              "legacy newMesh texture was not attached to the created mesh")
+          love.graphics.newMesh(6, nil, "fan")
+          assert(meshCalls[#meshCalls][1] == 6 and meshCalls[#meshCalls][2] == "fan"
+              and meshCalls[#meshCalls][3] == "dynamic",
+              "legacy untextured newMesh arguments were not translated")
+          -- Native LÖVE 11 signature must pass through unchanged.
+          love.graphics.newMesh({{0, 0}}, "triangles", "stream")
+          assert(meshCalls[#meshCalls][2] == "triangles" and meshCalls[#meshCalls][3] == "stream",
+              "native LÖVE 11 newMesh call was modified")
+          print("Android compatibility smoke test passed: legacy blend, stencil, and newMesh APIs.")
           LUA
           luajit work/test_android_compat.lua
 
