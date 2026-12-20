@@ -11,7 +11,7 @@ if not target.is_file():
     raise SystemExit(f"Missing original GlobalVariables.lua: {target}")
 
 source = target.read_text(encoding="utf-8")
-if 'require "socket"' not in source or "socket.udp()" not in source:
+if "socket.udp()" not in source or "privateip" not in source.lower():
     raise SystemExit("Expected original LuaSocket private-IP thread was not found; refusing an unsafe patch.")
 
 guard = """function GetPrivateIP(callback)
