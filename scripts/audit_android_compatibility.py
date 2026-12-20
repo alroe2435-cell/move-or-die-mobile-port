@@ -34,7 +34,7 @@ LOVE_API = {
 }
 
 def run(cmd):
-    return subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return subprocess.run(cmd, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 def main():
     ap=argparse.ArgumentParser()
