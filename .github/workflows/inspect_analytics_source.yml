@@ -26,6 +26,17 @@ jobs:
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work
           unzip -l work/Decrypted_MoD_Code.zip > work/archive-list.txt
           unzip -oq work/Decrypted_MoD_Code.zip -d work/source
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq luajit
+          find work/source -type f \( -iname '*analytics*' -o -iname '*thread*' \) -print -exec file {} \; > work/analytics-files.txt
+          while IFS= read -r file; do
+            case "$file" in
+              *.el|*.luac)
+                echo "===== BYTECODE DISASSEMBLY: $file =====" >> work/analytics-disassembly.txt
+                luajit -bl "$file" >> work/analytics-disassembly.txt 2>&1 || true
+                ;;
+            esac
+          done < <(find work/source -type f \( -iname '*analytics*.el' -o -iname '*analytics*.luac' -o -iname '*thread*.el' -o -iname '*thread*.luac' \))
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
