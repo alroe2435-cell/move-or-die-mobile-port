@@ -1693,6 +1693,18 @@ function AndroidLoveMod.install(love)
     addRenderable(luaRenderables, object)
   end
 
+  -- VideoPlayer is a Lua renderable that must be drawn in the UI pass,
+  -- not in the camera-transformed world pass.
+  function mod.addLuaUIRenderable(object)
+    if type(object) ~= "table" then return end
+    object.isUI = true
+    addRenderable(luaRenderables, object)
+  end
+
+  function mod.removeLuaUIRenderable(object)
+    removeRenderable(luaRenderables, object)
+  end
+
   function mod.removeLuaRenderable(object)
     removeRenderable(luaRenderables, object)
   end
