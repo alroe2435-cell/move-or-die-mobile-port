@@ -550,6 +550,55 @@ jobs:
                       rescued.append((slam_lua, slam_luac))
                       print("Recovered Engine/slam.lua from its verified readable .luac sibling.")
 
+          # NetworkPlay.lua is another decompiler placeholder: it only assigns a local
+          # variable, so Lua require() treats it as a successful module returning true.
+          # Its paired .luac is readable source containing the original multiplayer module.
+          # Promote it only after validating the exact API GameSetup invokes.
+          network_play_lua = root / "Src" / "Server" / "NetworkPlay.lua"
+          network_play_luac = root / "Src" / "Server" / "NetworkPlay.luac"
+          if not network_play_lua.is_file() or not network_play_luac.is_file():
+              print("::error::NetworkPlay source pair is missing; refusing to package an incomplete game.")
+              sys.exit(1)
+          network_stub = network_play_lua.read_text(encoding="utf-8", errors="replace").strip()
+          if network_stub == 'local lagSmoothingFrames = "Src/Server/TwitchManager"':
+              network_source = network_play_luac.read_bytes()
+              if network_source[:4] in headers:
+                  print("::error::NetworkPlay.luac is binary bytecode, not recoverable Lua source.")
+                  sys.exit(1)
+              network_text = network_source.decode("utf-8", errors="strict")
+              required_api = (
+                  "function NetworkPlay:init()",
+                  "function NetworkPlay:update(dt)",
+                  "function NetworkPlay:debugRender()",
+                  "return NetworkPlay",
+              )
+              missing_api = [item for item in required_api if item not in network_text]
+              if missing_api:
+                  print("::error::NetworkPlay.luac is missing required module API: " + ", ".join(missing_api))
+                  sys.exit(1)
+              sibling_check = compile_check(network_play_luac)
+              if sibling_check.returncode != 0:
+                  print("::error::NetworkPlay.luac failed LuaJIT 2.1 source validation.")
+                  print(sibling_check.stdout[-1500:])
+                  sys.exit(1)
+              network_play_lua.write_bytes(network_source)
+              promoted_check = compile_check(network_play_lua)
+              if promoted_check.returncode != 0:
+                  print("::error::Promoted NetworkPlay.lua failed LuaJIT 2.1 validation.")
+                  print(promoted_check.stdout[-1500:])
+                  sys.exit(1)
+              rescued.append((network_play_lua, network_play_luac))
+              print("Recovered original Src/Server/NetworkPlay.lua from its verified readable .luac sibling.")
+          else:
+              network_text = network_play_lua.read_text(encoding="utf-8", errors="replace")
+              if not all(item in network_text for item in (
+                  "function NetworkPlay:init()",
+                  "function NetworkPlay:update(dt)",
+                  "return NetworkPlay",
+              )):
+                  print("::error::NetworkPlay.lua is neither the known placeholder nor a complete NetworkPlay module.")
+                  sys.exit(1)
+
           # DailyChallengeData.lua is a known decompiler placeholder in this release:
           # it contains only "local DC_SCORE_HACK_MUL = nil", while the paired .luac
           # is readable original Lua source. require() prefers .lua, so leaving the
