@@ -1218,8 +1218,7 @@ jobs:
               and stencilTestCalls[#stencilTestCalls][2] == 0,
               "legacy stencil mask did not enable stencil testing")
           love.graphics.setStencil()
-          assert(stencilTestCalls[#stencilTestCalls + 1] == nil, "unreachable")
-          assert(stencilTestCalls[#stencilTestCalls][1] == nil,
+          assert(#stencilTestCalls == 2 and stencilTestCalls[2][1] == nil,
               "legacy stencil release did not disable stencil testing")
           print("Android compatibility smoke test passed, including legacy blend and stencil APIs.")
           LUA
