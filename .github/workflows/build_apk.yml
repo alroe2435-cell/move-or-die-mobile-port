@@ -1172,10 +1172,6 @@ jobs:
           python3 scripts/patch_android_private_ip.py "$ROOT"
 
           python3 - <<'PY'
-          import re
-          p = Path("work/game_root/Engine/GlobalVariables.lua")
-          source = p.read_text(encoding="utf-8")
-          signature = re.compile(r'(?m)^function GetPrivateIP\s*\(\s*callback\s*\)\s*
           from pathlib import Path
           p = Path("work/game_root/main.lua")
           s = p.read_text(encoding="utf-8")
