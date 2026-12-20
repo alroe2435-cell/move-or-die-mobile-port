@@ -27,11 +27,12 @@ on:
       - "diagnostics/**"
 
 permissions:
+  actions: write
   contents: write
 
 concurrency:
   group: move-or-die-android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   RELEASE_TAG: Fun
@@ -47,6 +48,18 @@ jobs:
     timeout-minutes: 180
 
     steps:
+      - name: Delete all existing repository Actions artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t ARTIFACT_IDS < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[].id')
+          echo "Found ${#ARTIFACT_IDS[@]} existing Actions artifacts."
+          for artifact_id in "${ARTIFACT_IDS[@]}"; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
+            echo "Deleted artifact $artifact_id"
+          done
       - name: Checkout game repository
         uses: actions/checkout@v4
 
