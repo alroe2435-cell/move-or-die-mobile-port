@@ -401,11 +401,11 @@ jobs:
           test -s diagnostics/app_pid.txt || { echo "::error::Game process exited."; exit 1; }
           grep -q "SCREENSHOT_VALID=YES" diagnostics/screenshot_check.txt || { echo "::error::No valid screenshot."; exit 1; }
           grep -q "SCREENSHOT_VISUAL=PASS" diagnostics/screenshot_visual_check.txt || { echo "::error::Final screenshot is blank or visually black."; cat diagnostics/screenshot_visual_check.txt; exit 1; }
-if ! grep -hq "SCREENSHOT_VISUAL=PASS" diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt 2>/dev/null; then
-  echo "::error::No startup/probe screenshot showed rendered game content; a launcher/home-screen screenshot cannot satisfy this gate."
-  cat diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt 2>/dev/null || true
-  exit 1
-fi
+          if ! grep -hq "SCREENSHOT_VISUAL=PASS" diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt 2>/dev/null; then
+            echo "::error::No startup/probe screenshot showed rendered game content; a launcher/home-screen screenshot cannot satisfy this gate."
+            cat diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt 2>/dev/null || true
+            exit 1
+          fi
           grep -q "FOREGROUND_ACTIVITY=YES" diagnostics/foreground_check.txt || { echo "::error::Game left the foreground."; exit 1; }
           if [[ "$SOURCE_BRANCH" == ai-repair/* ]]; then
             EXPECTED_SAMPLES=3
