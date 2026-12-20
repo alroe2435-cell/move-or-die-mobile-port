@@ -14,6 +14,7 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
         (root / "Engine").mkdir(parents=True)
         (root / "main.lua").write_text(
             'local shouldDraw = false\n'
+            'local cap = (_FPSCap == 0) and 0 or (1/_FPScap);\n'
             'function love.draw()\n\tPerfCounters.start("render")\nend\n'
             '\t\tif love.window and love.graphics and love.window.isOpen() and shouldDraw then\n',
             encoding="utf-8",
@@ -44,6 +45,8 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             )
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
             main = (root / "main.lua").read_text(encoding="utf-8")
+            self.assertIn("local cap = (_FPScap == 0) and 0 or (1/_FPScap);", main)
+            self.assertNotIn("local cap = (_FPSCap == 0)", main)
             self.assertIn('(love._os == "Android" or love.window.isOpen())', main)
             self.assertIn("[AndroidRender] loop #", main)
             self.assertIn("[AndroidRender] love.draw reached #", main)

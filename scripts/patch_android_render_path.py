@@ -30,6 +30,13 @@ def main() -> None:
 
     patch(
         "main.lua",
+        "local cap = (_FPSCap == 0) and 0 or (1/_FPScap);",
+        "local cap = (_FPScap == 0) and 0 or (1/_FPScap);",
+        "local cap = (_FPScap == 0) and 0 or (1/_FPScap);",
+        "FPS-cap case mismatch that stalls the Android main loop",
+    )
+    patch(
+        "main.lua",
         "local shouldDraw = false\n",
         "local shouldDraw = false\nlocal androidRenderProbeCount = 0\nlocal androidDrawProbeCount = 0\n",
         "local androidRenderProbeCount = 0",
