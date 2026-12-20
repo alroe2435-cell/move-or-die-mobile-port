@@ -14,6 +14,7 @@ on:
       - fix/android-censored-shader-inline
       - fix/love-mod-compatibility
       - fix/android-x86_64-runtime-abi
+      - fix/android-mod-loader-portability
       - "ai-repair/**"
 
 concurrency:
