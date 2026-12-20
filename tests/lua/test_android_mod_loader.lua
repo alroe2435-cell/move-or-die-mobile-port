@@ -1,4 +1,5 @@
--- Regression: the Android Steam proxy must not trigger an infinite Workshop wait.\nlocal root = assert(arg[1], "game root argument required")
+-- Regression: the Android Steam proxy must not trigger an infinite Workshop wait.
+local root = assert(arg[1], "game root argument required")
 package.path = root .. "/?.lua;" .. package.path
 
 local steamCalls = 0
