@@ -1170,6 +1170,8 @@ jobs:
           ROOT="$GITHUB_WORKSPACE/work/game_root"
 
           python3 scripts/patch_android_private_ip.py "$ROOT"
+          python3 -m py_compile scripts/patch_android_window_api.py
+          python3 scripts/patch_android_window_api.py "$ROOT"
 
           python3 - <<'PY'
           from pathlib import Path
