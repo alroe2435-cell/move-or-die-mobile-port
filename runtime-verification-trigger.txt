@@ -1,0 +1,1 @@
+Trigger a fresh exact-SHA Android APK build so the emulator runtime diagnostic workflow can install and launch the mod-loader fix.
