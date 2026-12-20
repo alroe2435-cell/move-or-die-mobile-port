@@ -20,11 +20,11 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             encoding="utf-8",
         )
         (root / "Engine" / "RenderingSystem.lua").write_text(
-            "function RenderingSystem:render(postRenderCallback)\\n"
-            "  local _v4 = _cam\\n"
-            "  _cam.y = camy\\n"
-            "  _v4.x = camx\\n"
-            "end\\n"
+            "function RenderingSystem:render(postRenderCallback)\n"
+            "  local _v4 = _cam\n"
+            "  _cam.y = camy\n"
+            "  _v4.x = camx\n"
+            "end\n"
             "return RenderingSystem",
             encoding="utf-8",
         )
