@@ -1,1 +1,0 @@
-Trigger a fresh Android APK build after adding the desktop Engine Analytics lifecycle guards. The build must run the new regression tests and compile the patched original Lua sources.
