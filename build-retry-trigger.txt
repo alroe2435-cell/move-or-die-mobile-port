@@ -1,1 +1,1 @@
-Trigger a full APK rebuild after restoring the Android packaging, signing, collection, and artifact-upload stages (commit 2a8d50ac2fe7334277b0622c87f697852469818f).
+Trigger a serialized APK rebuild with repository-wide stale Actions artifact cleanup enabled (workflow commit ea9b39994e6eb0f07bae79e5ed9c285b41e43468).
