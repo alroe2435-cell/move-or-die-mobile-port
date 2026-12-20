@@ -30,6 +30,7 @@ def patch_video_player(path: Path):
         "  self.atEnd = nil\n"
         "end",
         """function VideoPlayer:closeVideo()
+  if self.frameImage then self.frameImage:release() end
   self.video = nil
   self.videoFilename = nil
   self.atEnd = nil
