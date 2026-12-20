@@ -302,7 +302,7 @@ old_loop = """      for _k0, name in ipairs(shaderNames) do
         local shader = self[name]()
         array[name] = shader
         if not shader then
-          _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\n"
+          _ShaderErrors = _ShaderErrors .. "Failed to create shader \\"" .. name .. "\\"\\n"
         end
       end"""
 new_loop = """      local fallbackSource = [[
@@ -325,7 +325,7 @@ new_loop = """      local fallbackSource = [[
         local ok, shader = pcall(self[name], self)
         if not ok or not shader then
           local reason = ok and "constructor returned nil" or tostring(shader)
-          _ShaderErrors = (_ShaderErrors or "") .. "FAIL " .. name .. ": " .. reason .. "\n"
+          _ShaderErrors = (_ShaderErrors or "") .. "FAIL " .. name .. ": " .. reason .. "\\n"
           print("[ShaderAudit] FAIL " .. name .. ": " .. reason)
           shader = getFallbackShader()
         else
@@ -339,10 +339,10 @@ shader_source = shader_source.replace(old_loop, new_loop, 1)
 
 old_message = '''      if _ShaderErrors ~= "" then
         print(_ShaderErrors)
-        love.window.showMessageBox("Failed to create some shaders", "Move or Die failed to create some shaders, please report this to the developers.\n\n" .. _ShaderErrors)
+        love.window.showMessageBox("Failed to create some shaders", "Move or Die failed to create some shaders, please report this to the developers.\\n\\n" .. _ShaderErrors)
       end'''
 new_message = '''      if _ShaderErrors ~= "" then
-        print("[ShaderAudit] COMPLETE FAILURE SUMMARY\n" .. _ShaderErrors)
+        print("[ShaderAudit] COMPLETE FAILURE SUMMARY\\n" .. _ShaderErrors)
       else
         print("[ShaderAudit] COMPLETE: every registered shader initialized successfully.")
       end'''
