@@ -47,6 +47,11 @@ jobs:
               report += [f"{i}: {line}" for i, line in enumerate(lines, 1) if any(k in line.lower() for k in ("thread", "analytics", "love.system"))]
           if not hits:
               report += ["Analytics.lua was not present in Decrypted_MoD_Code.zip.", "Archive candidates:", *[str(p.relative_to(root)) for p in root.rglob("*") if p.is_file() and ("analytic" in p.name.lower() or p.suffix.lower() in {".lua", ".luac"})][:100]]
+          report += ["", "BYTECODE DISASSEMBLY:"]
+          dis = Path("work/analytics-disassembly.txt")
+          report += dis.read_text(errors="replace").splitlines()[:500] if dis.exists() else ["No disassembly output."]
+          inv = Path("work/analytics-files.txt")
+          report += ["", "FILE INVENTORY:", *inv.read_text(errors="replace").splitlines()] if inv.exists() else []
           Path("work/analytics-inspection.txt").write_text("\n".join(report) + "\n")
           print("\n".join(report))
           PY
@@ -55,6 +60,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: original-analytics-source-inspection
-          path: work/analytics-inspection.txt
+          path: |\n            work/analytics-inspection.txt\n            work/analytics-disassembly.txt\n            work/analytics-files.txt\n            work/source/Engine/Analytics.lua
           if-no-files-found: warn
           retention-days: 14
