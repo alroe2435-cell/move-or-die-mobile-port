@@ -189,7 +189,7 @@ for old, new, expected in replacements:
 # is a legal effect parameter. The emulator compiler identified the unresolved blur()
 # call and vec4 assignment as the remaining shader failure.
 censored_helper = re.compile(
-    r"vec4 blur\(Image texture, vec2 texture_coords, vec4 res, number i\)\n\\t\\t\{.*?\n\\t\\t\}\n\n(?=\\t\\tvec4 effect)",
+    r"vec4 blur\(Image texture, vec2 texture_coords, vec4 res, number i\)\\n\\t\\t\{.*?\\n\\t\\t\}\\n\\n(?=\\t\\tvec4 effect)",
     re.S,
 )
 source, helper_count = censored_helper.subn("", source, count=1)
@@ -212,18 +212,24 @@ new_analytics_init = """  if love._os == "Android" then
   else
     analytics:init()
   end"""
-if game_setup.count(old_analytics_init) != 1:
-    raise SystemExit("Could not uniquely locate Analytics:init() in GameSetup.lua.")
-game_setup = game_setup.replace(old_analytics_init, new_analytics_init, 1)
+if new_analytics_init not in game_setup:
+    if game_setup.count(old_analytics_init) != 1:
+        raise SystemExit("Could not uniquely locate Analytics:init() in GameSetup.lua.")
+    game_setup = game_setup.replace(old_analytics_init, new_analytics_init, 1)
+else:
+    print("Android analytics initialization guard already present; skipping.")
 old_analytics_log = '  analytics:log({"Sessions", "Game_Opened", love._os, 1}, finish)'
 new_analytics_log = '''  if love._os ~= "Android" then
     analytics:log({"Sessions", "Game_Opened", love._os, 1}, finish)
   else
     print("[AndroidCompatibility] Skipping optional analytics session upload on Android.")
   end'''
-if game_setup.count(old_analytics_log) != 1:
-    raise SystemExit("Could not uniquely locate Analytics session log in GameSetup.lua.")
-game_setup = game_setup.replace(old_analytics_log, new_analytics_log, 1)
+if new_analytics_log not in game_setup:
+    if game_setup.count(old_analytics_log) != 1:
+        raise SystemExit("Could not uniquely locate Analytics session log in GameSetup.lua.")
+    game_setup = game_setup.replace(old_analytics_log, new_analytics_log, 1)
+else:
+    print("Android analytics session guard already present; skipping.")
 game_setup_path.write_text(game_setup, encoding="utf-8")
 print("Disabled LuaSocket-dependent telemetry on Android; preserved desktop analytics.")
 
