@@ -1,39 +1,36 @@
 #!/usr/bin/env python3
 """Regression tests for the Android render-path guard and bounded probes."""
 from __future__ import annotations
-
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PATCHER = REPO_ROOT / "scripts" / "patch_android_render_path.py"
-
 
 class AndroidRenderPathPatchTests(unittest.TestCase):
     def make_fixture(self, root: Path) -> None:
         (root / "Engine").mkdir(parents=True)
         (root / "main.lua").write_text(
-            'local shouldDraw = false\\n'
-            'function love.draw()\\n\\tPerfCounters.start("render")\\nend\\n'
-            '\\t\\tif love.window and love.graphics and love.window.isOpen() and shouldDraw then\\n',
+            'local shouldDraw = false\n'
+            'function love.draw()\n\tPerfCounters.start("render")\nend\n'
+            '\t\tif love.window and love.graphics and love.window.isOpen() and shouldDraw then\n',
             encoding="utf-8",
         )
         (root / "Engine" / "RenderingSystem.lua").write_text(
-            "function RenderingSystem:render(postRenderCallback)\\n",
+            "function RenderingSystem:render(postRenderCallback)\n",
             encoding="utf-8",
         )
         (root / "AndroidLoveMod.lua").write_text(
-            '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\\n'
+            '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
             '    renderPass("ui")',
             encoding="utf-8",
         )
         (root / "Engine" / "VideoPlayer.lua").write_text(
-            "function VideoPlayer:update(dt)\\n"
-            "  if self.video and self.video.ANDROID_FRAME_SEQUENCE then\\n"
-            "function VideoPlayer:render()\\n",
+            "function VideoPlayer:update(dt)\n"
+            "  if self.video and self.video.ANDROID_FRAME_SEQUENCE then\n"
+            "function VideoPlayer:render()\n",
             encoding="utf-8",
         )
 
@@ -55,7 +52,6 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             video = (root / "Engine" / "VideoPlayer.lua").read_text(encoding="utf-8")
             self.assertIn("[AndroidVideo] update reached", video)
             self.assertIn("[AndroidVideo] render callback reached", video)
-
             second = subprocess.run(
                 [sys.executable, str(PATCHER), str(root)],
                 text=True, capture_output=True, check=False,
@@ -66,14 +62,13 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
     def test_fails_closed_when_required_render_source_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "main.lua").write_text("local shouldDraw = false\\n", encoding="utf-8")
+            (root / "main.lua").write_text("local shouldDraw = false\n", encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, str(PATCHER), str(root)],
                 text=True, capture_output=True, check=False,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Required Android render diagnostic source is missing", result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
