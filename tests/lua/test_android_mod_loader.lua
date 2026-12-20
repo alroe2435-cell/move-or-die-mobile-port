@@ -31,7 +31,7 @@ love = {
     end,
     isDirectory = function(path) return path == "Mods/Android Local Test Mod" end,
     isFile = function(path) return path == "Mods/Android Local Test Mod/example.txt" end,
-    exists = function() return false end,
+    exists = function(path) return path == "Mods/Android Local Test Mod/modinfo.txt" end,
     read = function(path)
       assert(path == "Mods/Android Local Test Mod/modinfo.txt")
       return "{}"
