@@ -1,0 +1,1 @@
+Run Android emulator verification against the latest successful MoveOrDie-Android-Release artifact. Do not rebuild the APK.
