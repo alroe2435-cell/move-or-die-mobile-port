@@ -1201,6 +1201,12 @@ jobs:
           python3 -m py_compile scripts/patch_android_canvas_settings.py
           python3 tests/test_patch_android_canvas_settings.py -v
           python3 scripts/patch_android_canvas_settings.py "$ROOT"
+
+          # LÖVE 11.5 Canvas objects do not expose the legacy Canvas:clear method.
+          # Clear each original canvas through Canvas:renderTo + graphics.clear.
+          python3 -m py_compile scripts/patch_android_canvas_clear.py
+          python3 tests/test_patch_android_canvas_clear.py -v
+          python3 scripts/patch_android_canvas_clear.py "$ROOT"
           luajit -b "$ROOT/Engine/RenderingSystem.lua" /dev/null
 
           python3 - <<'PY'
