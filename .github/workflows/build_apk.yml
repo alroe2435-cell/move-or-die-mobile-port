@@ -12,6 +12,7 @@ on:
       - fix/android-mod-loader-portability
       - fix/android-audio-source-compatibility
       - ai-repair/networkplay-module-audit
+      - fix/android-logical-vs-physical-display
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/build_apk.yml"
