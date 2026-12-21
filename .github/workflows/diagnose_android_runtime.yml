@@ -49,15 +49,25 @@ jobs:
             TARGET_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
             BUILD_SHA="$TARGET_SHA"
           else
-            # Push-triggered diagnostics are used to re-test the newest already-built
-            # APK after diagnostics-only workflow edits. The build workflow intentionally
-            # ignores workflow-file changes, so requiring the push SHA here guarantees
-            # a false "no build found" failure. Select the latest successful build on
-            # this exact branch and record its immutable source SHA.
-            BUILD_ROW="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_apk.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId,headSha)"
-            BUILD_RUN_ID="$(jq -r '.[0].databaseId // empty' <<< "$BUILD_ROW")"
-            TARGET_SHA="$(jq -r '.[0].headSha // empty' <<< "$BUILD_ROW")"
+            # Diagnostics retests can pin an immutable build run ID. This prevents a
+            # "latest successful" lookup from silently selecting an older APK.
+            BUILD_RUN_ID="$(sed -n 's/^BUILD_RUN_ID=//p' diagnostics/retest.txt | tail -n 1)"
+            if [[ -z "$BUILD_RUN_ID" ]]; then
+              echo "::error::diagnostics/retest.txt must pin BUILD_RUN_ID for a push-triggered retest."
+              exit 1
+            fi
+            BUILD_ROW="$(gh run view "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --json databaseId,headSha,headBranch,status,conclusion,workflowName)"
+            TARGET_SHA="$(jq -r '.headSha // empty' <<< "$BUILD_ROW")"
             BUILD_SHA="$TARGET_SHA"
+            BUILD_BRANCH="$(jq -r '.headBranch // empty' <<< "$BUILD_ROW")"
+            BUILD_STATUS="$(jq -r '.status // empty' <<< "$BUILD_ROW")"
+            BUILD_CONCLUSION="$(jq -r '.conclusion // empty' <<< "$BUILD_ROW")"
+            BUILD_WORKFLOW="$(jq -r '.workflowName // empty' <<< "$BUILD_ROW")"
+            if [[ "$BUILD_BRANCH" != "$GITHUB_REF_NAME" || "$BUILD_STATUS" != completed || "$BUILD_CONCLUSION" != success || "$BUILD_WORKFLOW" != "Build Original Move or Die Android" ]]; then
+              echo "::error::Pinned run $BUILD_RUN_ID is not a successful completed APK build on $GITHUB_REF_NAME."
+              echo "$BUILD_ROW"
+              exit 1
+            fi
           fi
           if [[ -z "$TARGET_SHA" || "$BUILD_SHA" != "$TARGET_SHA" ]]; then
             echo "::error::Could not identify an exact successful APK build for this branch."
@@ -67,6 +77,11 @@ jobs:
             echo "::error::No successful APK build run found for this branch."
             exit 1
           fi
+          {
+            echo "BUILD_RUN_ID=$BUILD_RUN_ID"
+            echo "BUILD_SOURCE_SHA=$BUILD_SHA"
+            echo "BUILD_BRANCH=${BUILD_BRANCH:-$(jq -r '.workflow_run.head_branch // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || echo "$GITHUB_REF_NAME")}"
+          } | tee diagnostics/build_identity.txt
           echo "Testing exact APK artifact from build run $BUILD_RUN_ID"
           gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "MoveOrDie-Android-Release" --dir diagnostics
           APK_PATH="$(find diagnostics -maxdepth 3 -type f -name '*.apk' -print -quit)"
@@ -75,6 +90,7 @@ jobs:
             mv "$APK_PATH" diagnostics/MoveOrDie.apk
           fi
           sha256sum diagnostics/MoveOrDie.apk | tee diagnostics/apk_sha256.txt
+          echo "APK_SHA256=$(awk '{print $1}' diagnostics/apk_sha256.txt)" | tee -a diagnostics/build_identity.txt
 
       - name: Enable KVM when available
         shell: bash
