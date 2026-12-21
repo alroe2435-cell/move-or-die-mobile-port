@@ -1,0 +1,102 @@
+name: Recover SimpleStates Lua Source
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ai-repair/networkplay-module-audit
+    paths:
+      - ".github/workflows/simple_states_source_probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  recover-simple-states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v4
+
+      - name: Install Lua inspection tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl unzip luajit file
+
+      - name: Download exact original release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/downloads work/game_root work/tools work/source
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
+          unzip -oq work/downloads/assets.zip -d work/game_root
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/game_root
+          TARGET="$(find work/game_root -type f -ipath '*/Src/Menu/SimpleStates.lua' -print -quit)"
+          if [ -z "$TARGET" ]; then
+            TARGET="$(find work/game_root -type f -iname 'SimpleStates.lua' -print -quit)"
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::error::Original SimpleStates.lua was not present in the downloaded release inputs."
+            find work/game_root -type f -iname '*SimpleStates*' -print
+            exit 1
+          fi
+          echo "$TARGET" > work/source/target_path.txt
+          echo "TARGET=$TARGET"
+          file "$TARGET"
+          sha256sum "$TARGET"
+
+      - name: Recover readable Lua source when target is LuaJIT 2.0 bytecode
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="$(cat work/source/target_path.txt)"
+          mkdir -p work/decompiler
+          if head -c 4 "$TARGET" | grep -q $'\\x1bLJ'; then
+            VERSION="v0.6.0"
+            URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+            EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+            curl --fail --location --retry 3 "$URL" -o work/tools/lua-decompiler.tar.gz
+            echo "$EXPECTED_SHA256  work/tools/lua-decompiler.tar.gz" | sha256sum --check
+            tar -xzf work/tools/lua-decompiler.tar.gz -C work/decompiler
+            DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+            test -n "$DECODER"
+            chmod +x "$DECODER"
+            RECOVERED="work/source/SimpleStates.lua"
+            for MODE in --decompile --deobfuscate; do
+              rm -f "$RECOVERED.tmp"
+              "$DECODER" "$TARGET" "$RECOVERED.tmp" "$MODE" || true
+              if [ -s "$RECOVERED.tmp" ] && luajit -b "$RECOVERED.tmp" /dev/null; then
+                mv "$RECOVERED.tmp" "$RECOVERED"
+                break
+              fi
+            done
+            if [ ! -s "$RECOVERED" ]; then
+              echo "::error::Could not recover compilable Lua source from SimpleStates bytecode."
+              luajit -bl "$TARGET" > work/source/SimpleStates-bytecode.txt 2>&1 || true
+              strings "$TARGET" > work/source/SimpleStates-strings.txt
+              exit 1
+            fi
+          else
+            cp "$TARGET" work/source/SimpleStates.lua
+          fi
+
+          echo "===== Exact numbered source around line 71 ====="
+          nl -ba work/source/SimpleStates.lua | sed -n '45,100p'
+          echo "===== All spacing references ====="
+          grep -n -C 5 -E '\\bspacing\\b' work/source/SimpleStates.lua || true
+          echo "===== Source hash ====="
+          sha256sum work/source/SimpleStates.lua
+
+      - name: Upload recovered SimpleStates source and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimpleStates-Recovered-Source
+          path: work/source/
+          if-no-files-found: warn
+          retention-days: 14
