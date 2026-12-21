@@ -138,6 +138,45 @@ jobs:
           print(out.read_text(encoding="utf-8"))
           PY
 
+      - name: Recover complete Android render call chain
+        shell: bash
+        run: |
+          set -euo pipefail
+          DECODER="$(cat work/source/decoder_path.txt)"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          z=zipfile.ZipFile("work/downloads/assets.zip")
+          targets=("main.lua","AndroidLoveMod.lua","Engine/VideoPlayer.lua","Engine/GameSetup.lua","Engine/GlobalVariables.lua")
+          names=set(z.namelist())
+          for target in targets:
+              candidates=[n for n in names if n==target or n.endswith("/"+target)]
+              print(f"{target}: {candidates[:8]}")
+              for i,name in enumerate(candidates):
+                  out=Path("work/source/recovered")/target
+                  out.parent.mkdir(parents=True,exist_ok=True)
+                  data=z.read(name)
+                  if name.endswith(".lua"):
+                      out.write_bytes(data)
+                      print(f"EXTRACTED {name} -> {out}")
+          PY
+          while IFS= read -r entry; do
+            case "$entry" in
+              main.luac|*/main.luac|AndroidLoveMod.luac|*/AndroidLoveMod.luac|Engine/VideoPlayer.luac|*/Engine/VideoPlayer.luac|Engine/GameSetup.luac|*/Engine/GameSetup.luac|Engine/GlobalVariables.luac|*/Engine/GlobalVariables.luac)
+                safe="$(printf '%s' "$entry" | tr '/ ' '__')"
+                unzip -p work/downloads/assets.zip "$entry" > "work/source/$safe.input.luac"
+                for mode in --decompile --deobfuscate; do
+                  if "$DECODER" "work/source/$safe.input.luac" "work/source/$safe.lua.tmp" "$mode" >/dev/null 2>&1 && test -s "work/source/$safe.lua.tmp" && luajit -b "work/source/$safe.lua.tmp" /dev/null 2>/dev/null; then
+                    mv "work/source/$safe.lua.tmp" "work/source/recovered/$safe.lua"
+                    echo "DECOMPILED $entry -> work/source/recovered/$safe.lua"
+                    break
+                  fi
+                done
+                ;;
+            esac
+          done < <(unzip -Z1 work/downloads/assets.zip)
+          echo "=== Render call-chain symbols ==="
+          grep -RniE 'function love\\.draw|function RenderingSystem:render|function mod\\.render|drawToBuffer|shouldDraw|setCanvas|renderTo|present\\(' work/source/recovered || true
       - name: Upload recovered source and evidence
         if: always()
         uses: actions/upload-artifact@v4
