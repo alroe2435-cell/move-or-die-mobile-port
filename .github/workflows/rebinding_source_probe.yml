@@ -43,7 +43,7 @@ jobs:
           for archive in work/source/assets.zip work/source/Decrypted_MoD_Code.zip; do
             label="$(basename "$archive" .zip)"
             echo "===== ARCHIVE: $label ====="
-            unzip -Z1 "$archive" | grep -E '(^|/)Src/Menu/RebindingState\\.(lua|luac|el)$' > "work/evidence/$label.matches" || true
+            unzip -Z1 "$archive" | grep -E '(^|/)Src/Menu/RebindingState\.(lua|luac|el)$' > "work/evidence/$label.matches" || true
             while IFS= read -r entry; do
               [ -n "$entry" ] || continue
               ext="${entry##*.}"
