@@ -42,6 +42,7 @@ on:
       - "scripts/recover_control_button_groups.py"
       - "tests/test_recover_control_button_groups.py"
       - ".github/workflows/test_control_button_groups_recovery.yml"
+      - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
       - "diagnostics/**"
 
 permissions:
