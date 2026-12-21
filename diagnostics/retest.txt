@@ -1,1 +1,3 @@
 Re-run Android emulator diagnostics against the latest successful APK build on this exact branch. Allow up to 60 seconds for the original Those Awesome Guys intro/logo to render before classifying a blank frame. Keep stability sampling running even if the optional vision gameplay agent is rate-limited. Diagnostics only; do not rebuild APK.
+
+Retest after correcting branch trigger, screenshot foreground gate, and capturing the original Control.lua source around the runtime failure. Test the latest successful APK on this branch; diagnostics only, do not rebuild.
