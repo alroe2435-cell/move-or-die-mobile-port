@@ -256,11 +256,23 @@ jobs:
             file "$input" | tee -a work/source/bytecode_forensics/results.txt
             od -An -tx1 -N8 "$input" | tee -a work/source/bytecode_forensics/results.txt
             sha256sum "$input" | tee -a work/source/bytecode_forensics/results.txt
-            for mode in --decompile --deobfuscate --disassemble; do
-              output="work/source/bytecode_forensics/output/$safe${mode}.txt"
-              log="work/source/bytecode_forensics/output/$safe${mode}.log"
-              "$DECODER" "$input" "$output" "$mode" > "$log" 2>&1 || true
-              printf '%s ' "$mode" | tee -a work/source/bytecode_forensics/results.txt
+            MODES=(
+              "decompile|--decompile"
+              "deobfuscate|--deobfuscate"
+              "disassemble|--disassemble"
+              "flatten|--flatten"
+              "flatten_deobfuscate|--flatten --deobfuscate"
+              "cfg|--dump-cfg"
+            )
+            for item in "${MODES[@]}"; do
+              label="${item%%|*}"
+              flags="${item#*|}"
+              output="work/source/bytecode_forensics/output/$safe-$label.txt"
+              log="work/source/bytecode_forensics/output/$safe-$label.log"
+              # flags are fixed workflow literals above, not user-controlled input.
+              read -r -a args <<< "$flags"
+              "$DECODER" "$input" "$output" "${args[@]}" > "$log" 2>&1 || true
+              printf '%s ' "$label" | tee -a work/source/bytecode_forensics/results.txt
               if [ -f "$output" ]; then
                 wc -c < "$output" | tee -a work/source/bytecode_forensics/results.txt
               else
