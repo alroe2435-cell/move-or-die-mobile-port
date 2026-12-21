@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Include CustomError.lua and slam.lua. No APK build.
+Source-only Lua recovery trigger. Decompile CustomError and slam sidecars. No APK build.
