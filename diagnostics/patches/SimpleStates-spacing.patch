@@ -1,0 +1,11 @@
+--- a/Src/Menu/SimpleStates.lua
++++ b/Src/Menu/SimpleStates.lua
+@@ -9,7 +9,7 @@
+   states[name] = state
+   return state
+ end
+-local spacing = nil
++local spacing = 50
+ local popup = require("Src/Popup")
+ local modAnalytics = require("Src/Server/MoDAnalytics")
+ local steam = require("Engine/Steam")
