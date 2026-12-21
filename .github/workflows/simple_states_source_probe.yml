@@ -37,6 +37,7 @@ jobs:
           mkdir -p work/downloads work/src_engine work/decrypted work/source
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "src+engine" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "main.lua" --pattern "conf.lua" --dir work/downloads
           echo "Downloaded source archives and bootstrap files:"
           ls -lh work/downloads
@@ -79,6 +80,62 @@ jobs:
           sed -n '1,300p' work/source/bootstrap/main.lua 2>/dev/null || true
           echo "===== conf.lua ====="
           sed -n '1,180p' work/source/bootstrap/conf.lua 2>/dev/null || true
+
+
+      - name: Extract readable Lua sidecars from original assets archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="work/downloads/assets.zip"
+          mkdir -p work/source/asset_luac
+          unzip -Z1 "$ARCHIVE" > work/source/asset_luac/archive_entries.txt
+          TARGETS=(
+            "Src/Menu/SimpleStates.luac"
+            "Src/Menu/init.luac"
+            "Src/Menu/State.luac"
+            "Src/Menu/State_MakeList.luac"
+            "Engine/Loader.luac"
+            "Engine/LoaderThread.luac"
+            "Engine/GameSetup.luac"
+            "Engine/GlobalVariables.luac"
+          )
+          : > work/source/asset_luac/extraction_report.txt
+          for rel in "${TARGETS[@]}"; do
+            match="$(grep -E "(^|/)${rel//\//\\/}$" work/source/asset_luac/archive_entries.txt | head -n 1 || true)"
+            if [ -z "$match" ]; then
+              echo "MISSING_IN_ASSETS_ZIP=$rel" | tee -a work/source/asset_luac/extraction_report.txt
+              continue
+            fi
+            dest="work/source/asset_luac/$rel"
+            mkdir -p "$(dirname "$dest")"
+            unzip -p "$ARCHIVE" "$match" > "$dest"
+            {
+              echo "===== $rel ====="
+              echo "ARCHIVE_PATH=$match"
+              file "$dest"
+              wc -c "$dest"
+              sha256sum "$dest"
+            } | tee -a work/source/asset_luac/extraction_report.txt
+            if [ "$rel" = "Src/Menu/SimpleStates.luac" ]; then
+              ACTUAL="$(sha256sum "$dest" | awk '{print $1}')"
+              EXPECTED="9b4041a9334a7c440dbc190450205acc6180ac33a2f3c2775a85c82360f421b3"
+              if [ "$ACTUAL" = "$EXPECTED" ]; then
+                echo "MATCHES_BUILD_411_READABLE_SOURCE=YES" | tee -a work/source/asset_luac/extraction_report.txt
+              else
+                echo "MATCHES_BUILD_411_READABLE_SOURCE=NO" | tee -a work/source/asset_luac/extraction_report.txt
+              fi
+              if grep -Iq . "$dest"; then
+                echo "===== SimpleStates readable source lines 1-150 ====="
+                nl -ba "$dest" | sed -n '1,150p' | tee work/source/asset_luac/SimpleStates-source.txt
+                echo "===== spacing references ====="
+                grep -n -C 6 'spacing' "$dest" | tee work/source/asset_luac/SimpleStates-spacing.txt || true
+                echo "===== syntax check ====="
+                luajit -b "$dest" /dev/null
+              fi
+            fi
+          done
+          echo "===== extraction report ====="
+          cat work/source/asset_luac/extraction_report.txt
 
       - name: Locate original readable source and collect caller context
         shell: bash
