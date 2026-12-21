@@ -1,7 +1,4 @@
-Re-run Android emulator diagnostics against the latest successful APK build on this exact branch. Allow up to 60 seconds for the original Those Awesome Guys intro/logo to render before classifying a blank frame. Keep stability sampling running even if the optional vision gameplay agent is rate-limited. Diagnostics only; do not rebuild APK.
+BUILD_RUN_ID=50804293199
 
-Retest after correcting branch trigger, screenshot foreground gate, and capturing the original Control.lua source around the runtime failure. Test the latest successful APK on this branch; diagnostics only, do not rebuild.
-
-Retest the exact latest successful APK after fixing the runtime diagnostic branch trigger and requiring the game activity to remain foreground before accepting any screenshot. Diagnostics only; do not rebuild APK.
-
-Re-run emulator against the latest successful APK with a foreground-activity requirement before accepting screenshots. This is a diagnostics-only run; do not build another APK.
+Pinned APK build: #417 (run ID 50804293199).
+Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
