@@ -1,0 +1,25 @@
+name: Test Android Display Metrics Patch
+
+on:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - "scripts/patch_android_display_metrics.py"
+      - "tests/test_patch_android_display_metrics.py"
+      - ".github/workflows/test_android_display_metrics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-display-metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile patch script
+        run: python3 -m py_compile scripts/patch_android_display_metrics.py tests/test_patch_android_display_metrics.py
+      - name: Run display metrics regression tests
+        run: python3 tests/test_patch_android_display_metrics.py -v
