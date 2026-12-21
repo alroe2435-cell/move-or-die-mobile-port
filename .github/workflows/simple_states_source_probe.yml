@@ -274,6 +274,57 @@ jobs:
           echo "===== DISASSEMBLY OUTPUTS ====="
           find work/source/bytecode_forensics/output -type f -name '*disassemble*' -size +0c -print
 
+
+      - name: Try independent Linux LuaJIT decompiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="https://github.com/PackageInstaller/luajit-decompiler.git"
+          COMMIT="0ec63c05acec3173cab868aca1de1f230d6c7b31"
+          mkdir -p work/source/luajit_v2/raw work/source/luajit_v2/output
+          git clone --filter=blob:none "$REPO" work/tools/luajit-decompiler-v2
+          git -C work/tools/luajit-decompiler-v2 checkout "$COMMIT"
+          echo "PINNED_COMMIT=$COMMIT"
+          cmake -B work/tools/luajit-decompiler-v2/build -S work/tools/luajit-decompiler-v2 -DCMAKE_BUILD_TYPE=Release
+          cmake --build work/tools/luajit-decompiler-v2/build --parallel 2
+          DECODER="work/tools/luajit-decompiler-v2/build/luajit-decompiler"
+          test -x "$DECODER"
+          "$DECODER" --help > work/source/luajit_v2/help.txt 2>&1 || true
+          MODULES=(
+            "Engine/Converter.lua"
+            "Engine/Loader.lua"
+            "Engine/GameSetup.lua"
+            "Engine/GlobalVariables.lua"
+            "Engine/LoaderThread.lua"
+            "Src/Menu/SimpleStates.lua"
+            "Src/Menu/State.lua"
+            "Src/Menu/State_MakeList.lua"
+            "Src/Menu/init.lua"
+          )
+          for rel in "${MODULES[@]}"; do
+            input="work/decrypted/$rel"
+            [ -s "$input" ] || continue
+            safe="${rel//\//__}"
+            cp "$input" "work/source/luajit_v2/raw/$safe"
+            out="work/source/luajit_v2/output/$safe"
+            mkdir -p "$out"
+            echo "===== MODULE=$rel =====" | tee -a work/source/luajit_v2/results.txt
+            timeout 90s "$DECODER" "$input" --output "$out" --silent_assertions --unrestricted_ascii --jobs 1 \
+              > "work/source/luajit_v2/$safe.log" 2>&1 || true
+            find "$out" -type f -name '*.lua' -printf '%p %s bytes\n' | tee -a work/source/luajit_v2/results.txt || true
+            cat "work/source/luajit_v2/$safe.log" >> work/source/luajit_v2/results.txt
+          done
+          echo "===== SimpleStates recovered candidates ====="
+          find work/source/luajit_v2/output -type f -iname '*SimpleStates*.lua' -print
+          for recovered in $(find work/source/luajit_v2/output -type f -iname '*SimpleStates*.lua' -print); do
+            echo "===== $recovered lines 45-100 ====="
+            nl -ba "$recovered" | sed -n '45,100p'
+            echo "===== spacing references ====="
+            grep -n -C 5 'spacing' "$recovered" || true
+            echo "===== LuaJIT syntax validation ====="
+            luajit -b "$recovered" /dev/null || true
+          done
+
       - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
