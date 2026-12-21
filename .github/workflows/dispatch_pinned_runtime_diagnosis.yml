@@ -1,0 +1,24 @@
+name: Dispatch pinned Android runtime diagnosis
+
+on:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - "diagnostics/retest.txt"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch exact pinned APK emulator test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          grep -qx 'BUILD_RUN_ID=50819151055' diagnostics/retest.txt
+          gh workflow run diagnose_android_runtime.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
