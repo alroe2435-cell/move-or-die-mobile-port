@@ -154,27 +154,43 @@ end""",
     path.write_text(source, encoding="utf-8")
     print("Patched VideoPlayer for Android original-frame playback.")
 
+def discover_menu_videos(video_dir: Path):
+    """Return every original menu WebM that VideoPlayer may be asked to open."""
+    return sorted(
+        (path for path in video_dir.rglob("*")
+         if path.is_file() and path.suffix.lower() == ".webm"),
+        key=lambda path: path.as_posix().lower(),
+    )
+
+
+def prepare_video(src: Path):
+    """Extract an Android frame sequence beside one unchanged original WebM."""
+    out = src.with_suffix(".frames")
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("frame_*.jpg"):
+        old.unlink()
+    run([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(src), "-an", "-vf", f"fps={FPS}",
+        "-q:v", "2", "-start_number", "1",
+        str(out / "frame_%05d.jpg"),
+    ])
+    count = len(list(out.glob("frame_*.jpg")))
+    if count < 2:
+        raise SystemExit(f"Frame extraction produced only {count} frames for {src}")
+    print(f"{src.name}: extracted {count} frames at {FPS} fps from original WebM.")
+    return count
+
+
 def main():
     if not VIDEO_DIR.is_dir():
         raise SystemExit(f"Original video directory not found: {VIDEO_DIR}")
-    for name in ("SplashPUB", "SplashDEV"):
-        src = VIDEO_DIR / f"{name}.webm"
-        if not src.is_file():
-            raise SystemExit(f"Required original splash video is missing: {src}")
-        out = VIDEO_DIR / f"{name}.frames"
-        out.mkdir(parents=True, exist_ok=True)
-        for old in out.glob("frame_*.jpg"):
-            old.unlink()
-        run([
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-i", str(src), "-an", "-vf", f"fps={FPS}",
-            "-q:v", "2", "-start_number", "1",
-            str(out / "frame_%05d.jpg"),
-        ])
-        count = len(list(out.glob("frame_*.jpg")))
-        if count < 2:
-            raise SystemExit(f"Frame extraction produced only {count} frames for {src}")
-        print(f"{name}: extracted {count} frames at {FPS} fps from original WebM.")
+    videos = discover_menu_videos(VIDEO_DIR)
+    if not videos:
+        raise SystemExit(f"No original menu WebM videos found under: {VIDEO_DIR}")
+    print(f"Preparing all {len(videos)} original menu WebM videos for Android.")
+    for src in videos:
+        prepare_video(src)
     for audio_name in ("sfx_misc@splash_pub.ogg", "sfx_misc@splash_dev.ogg"):
         audio_path = ROOT / "Lib/Sound/Effects" / audio_name
         if not audio_path.is_file():
