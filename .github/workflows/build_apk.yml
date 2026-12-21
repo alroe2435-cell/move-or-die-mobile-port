@@ -820,10 +820,11 @@ jobs:
 
           source = make_list.read_text(encoding="utf-8")
           old = "    if 1 < lines then"
-          new = (
-              '    local lineCount = type(lines) == "table" and #lines or lines\\n'
+          newline = chr(10)
+          new = newline.join([
+              '    local lineCount = type(lines) == "table" and #lines or lines',
               '    if type(lineCount) == "number" and lineCount > 1 then'
-          )
+          ])
           if new in source:
               print("State_MakeList getWrap compatibility fix already applied.")
           elif source.count(old) == 1:
@@ -833,44 +834,45 @@ jobs:
               raise SystemExit("State_MakeList getWrap comparison differs from the verified source; refusing an unsafe edit.")
 
           source = slam.read_text(encoding="utf-8")
-          anchor = "local stop = love.audio.stop\\n"
-          helper = (
-              "local function apply_low_pass_filter(source, value)\\n"
-              "  if type(source.setFilter) == \\"function\\" then\\n"
-              "    if type(value) == \\"number\\" and value > 0 then\\n"
-              "      local gain = math.max(0, math.min(1, value))\\n"
-              "      return source:setFilter({type = \\"lowpass\\", volume = 1, highgain = gain})\\n"
-              "    end\\n"
-              "    return source:setFilter()\\n"
-              "  end\\n"
-              "  if type(source.setLowPassFilter) == \\"function\\" then\\n"
-              "    return source:setLowPassFilter(value)\\n"
-              "  end\\n"
-              "end\\n"
-          )
+          anchor = "local stop = love.audio.stop" + newline
+          helper = newline.join([
+              "local function apply_low_pass_filter(source, value)",
+              '  if type(source.setFilter) == "function" then',
+              '    if type(value) == "number" and value > 0 then',
+              "      local gain = math.max(0, math.min(1, value))",
+              '      return source:setFilter({type = "lowpass", volume = 1, highgain = gain})',
+              "    end",
+              "    return source:setFilter()",
+              "  end",
+              '  if type(source.setLowPassFilter) == "function" then',
+              "    return source:setLowPassFilter(value)",
+              "  end",
+              "end",
+              ""
+          ])
           if helper.strip() not in source:
               if source.count(anchor) != 1:
                   raise SystemExit("SLAM helper insertion point differs from recovered source; refusing an unsafe edit.")
               source = source.replace(anchor, anchor + helper, 1)
 
           replacements = {
-              "    if s:isStopped() then": (
-                  "    local stopped\\n"
-                  "    if type(s.isStopped) == \\"function\\" then\\n"
-                  "      stopped = s:isStopped()\\n"
-                  "    else\\n"
-                  "      stopped = not s:isPlaying()\\n"
-                  "    end\\n"
+              "    if s:isStopped() then": newline.join([
+                  "    local stopped",
+                  '    if type(s.isStopped) == "function" then',
+                  "      stopped = s:isStopped()",
+                  "    else",
+                  "      stopped = not s:isPlaying()",
+                  "    end",
                   "    if stopped then"
-              ),
+              ]),
               "    instance:setLowPassFilter(self.lowPassFilter)": "    apply_low_pass_filter(instance, self.lowPassFilter)",
-              "    s:resume()": (
-                  "    if type(s.resume) == \\"function\\" then\\n"
-                  "      s:resume()\\n"
-                  "    else\\n"
-                  "      play_instance(s)\\n"
+              "    s:resume()": newline.join([
+                  '    if type(s.resume) == "function" then',
+                  "      s:resume()",
+                  "    else",
+                  "      play_instance(s)",
                   "    end"
-              ),
+              ]),
               "    s:setLowPassFilter(v)": "    apply_low_pass_filter(s, v)",
           }
           for old, new in replacements.items():
