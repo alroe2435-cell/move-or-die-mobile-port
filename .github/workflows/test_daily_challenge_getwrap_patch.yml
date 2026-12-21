@@ -1,0 +1,31 @@
+name: Test Daily Challenge getWrap Compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - "tests/test_daily_challenge_getwrap_patch.py"
+      - "scripts/android_runtime_patches.json"
+      - ".github/workflows/test_daily_challenge_getwrap_patch.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Verify table-aware Daily Challenge line count patch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout active repair branch
+        uses: actions/checkout@v4
+
+      - name: Run exact-match patch regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/apply_android_runtime_patches.py
+          python3 -m json.tool scripts/android_runtime_patches.json >/dev/null
+          python3 tests/test_daily_challenge_getwrap_patch.py -v
+          echo "DAILY_CHALLENGE_GETWRAP_PATCH_TEST=PASS"
