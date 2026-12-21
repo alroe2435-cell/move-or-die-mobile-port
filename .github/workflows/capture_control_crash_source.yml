@@ -56,6 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           REPORT="work/control-source/Control_crash_context.txt"
+          DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+          test -n "$DECODER"
+          chmod +x "$DECODER"
           {
             echo "CAPTURE_COMMIT=$GITHUB_SHA"
             echo "REFERENCE_BUILD_RUN=50804293199"
