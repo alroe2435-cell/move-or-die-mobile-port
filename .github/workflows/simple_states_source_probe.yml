@@ -167,27 +167,40 @@ jobs:
           from pathlib import Path
           import re, shutil
 
-          root = Path("work/src_engine")
+          roots = [Path("work/src_engine"), Path("work/decrypted")]
           out = Path("work/source/loader_context")
-          patterns = re.compile(r"\\.el|decrypt|encrypt|decode|encode|cipher|loadstring|loadfile|loadchunk|loadfiledata", re.I)
+          patterns = re.compile(r"\\.el|decrypt|encrypt|decode|encode|cipher|loadstring|loadfile|loadchunk|loadfiledata|bytecode|compilestring", re.I)
           hits = []
           copied = []
-          for p in sorted(root.rglob("*.lua")):
-              try:
-                  text = p.read_text(errors="replace")
-              except OSError:
-                  continue
-              lines = text.splitlines()
-              selected = [(i, line) for i, line in enumerate(lines, 1) if patterns.search(line)]
-              if not selected:
-                  continue
-              hits.append(f"===== {p} =====")
-              for i, line in selected:
-                  hits.append(f"{i}: {line[:600]}")
-              target = out / p.relative_to(root)
-              target.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copy2(p, target)
-              copied.append(str(target))
+          for root in roots:
+              for p in sorted(root.rglob("*.lua")):
+                  try:
+                      text = p.read_text(errors="replace")
+                  except OSError:
+                      continue
+                  lines = text.splitlines()
+                  selected = [(i, line) for i, line in enumerate(lines, 1) if patterns.search(line)]
+                  if not selected:
+                      continue
+                  hits.append(f"===== {p} =====")
+                  for i, line in selected:
+                      hits.append(f"{i}: {line[:600]}")
+                  target = out / root.name / p.relative_to(root)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(p, target)
+                  copied.append(str(target))
+          # Always preserve the likely central loader/converter modules, even if the
+          # search terms are indirect or assembled dynamically.
+          for root in roots:
+              for rel in ["Engine/Converter.lua", "Engine/Loader.lua", "Engine/GameSetup.lua",
+                          "Engine/GlobalVariables.lua", "Engine/LoaderThread.lua", "main.lua"]:
+                  p = root / rel
+                  if p.is_file():
+                      target = out / root.name / rel
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(p, target)
+                      if str(target) not in copied:
+                          copied.append(str(target))
           (out / "loader_decode_search.txt").write_text("\\n".join(hits) + "\\n")
           (out / "copied_files.txt").write_text("\\n".join(copied) + "\\n")
           print(f"FILES_WITH_LOADER_OR_DECODE_REFERENCES={len(copied)}")
