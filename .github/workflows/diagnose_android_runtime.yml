@@ -46,14 +46,29 @@ jobs:
           mkdir -p diagnostics/source
           gh release download "Fun" --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir diagnostics/source --clobber
           ARCHIVE="diagnostics/source/Decrypted_MoD_Code.zip"
-          ENTRY="$(unzip -Z1 "$ARCHIVE" | grep -E '(^|/)Src/Menu/Control\\.lua        env:
+          ENTRY="$(unzip -Z1 "$ARCHIVE" | grep -F "Src/Menu/Control.lua" | head -n 1 || true)"
+          if [[ -z "$ENTRY" ]]; then
+            echo "::error::Original Src/Menu/Control.lua was not found in the Fun release source archive."
+            exit 1
+          fi
+          unzip -p "$ARCHIVE" "$ENTRY" > diagnostics/source/Control.lua
+          test -s diagnostics/source/Control.lua
+          {
+            echo "SOURCE_ARCHIVE_ENTRY=$ENTRY"
+            sha256sum diagnostics/source/Control.lua
+            echo "===== Control.lua lines 2790-2845 ====="
+            nl -ba diagnostics/source/Control.lua | sed -n "2790,2845p"
+          } | tee diagnostics/control-runtime-source.txt
+
+      - name: Download the exact APK from the triggering build
+        env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p diagnostics
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
-            BUILD_RUN_ID="$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
+          BUILD_RUN_ID="$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
             TARGET_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
             BUILD_SHA="$TARGET_SHA"
           else
