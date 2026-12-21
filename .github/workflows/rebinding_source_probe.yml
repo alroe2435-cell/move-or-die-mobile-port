@@ -1,6 +1,11 @@
 name: RebindingState source probe
 
 on:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - ".github/workflows/rebinding_source_probe.yml"
   workflow_dispatch:
 
 permissions:
