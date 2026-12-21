@@ -417,17 +417,17 @@ jobs:
           (out / "SimpleStates.lua").write_text(simple.replace(old_spacing, "local spacing = 50", 1))
           make_list = (root / "Src/Menu/State_MakeList.lua").read_text()
           old_line = "    if 1 < lines then"
-          new_lines = "    local lineCount = type(lines) == \"table\" and #lines or lines\\n    if type(lineCount) == \"number\" and lineCount > 1 then"
+          new_lines = "    local lineCount = type(lines) == \"table\" and #lines or lines" + chr(10) + "    if type(lineCount) == \"number\" and lineCount > 1 then"
           if make_list.count(old_line) != 1:
               raise SystemExit("Expected exactly one getWrap comparison line")
           (out / "State_MakeList.lua").write_text(make_list.replace(old_line, new_lines, 1))
-          (Path("work/source/patch_candidates/README.txt")).write_text(
-              "Source-only candidate fixes generated from verified recovered Lua source.\\n"
-              "Both candidates are syntax-checked with LuaJIT. They are not applied to the game tree.\\n"
-              "No APK is built or downloaded.\\n"
-              "SimpleStates: initialize spacing to the existing intended value 50 before any state constructor runs.\\n"
-              "State_MakeList: normalize Font:getWrap's second return as either a number or a table before comparing.\\n"
-          )
+          (Path("work/source/patch_candidates/README.txt")).write_text(chr(10).join([
+              "Source-only candidate fixes generated from verified recovered Lua source.",
+              "Both candidates are syntax-checked with LuaJIT. They are not applied to the game tree.",
+              "No APK is built or downloaded.",
+              "SimpleStates: initialize spacing to the existing intended value 50 before any state constructor runs.",
+              "State_MakeList: normalize Font:getWrap second return as number or table before comparing.",
+          ]) + chr(10))
           PY
           for file in "$OUT/patched/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/State_MakeList.lua"; do
             luajit -b "$file" /dev/null
