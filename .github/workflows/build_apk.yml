@@ -864,11 +864,11 @@ jobs:
                   "    if stopped then"
               ),
               "    instance:setLowPassFilter(self.lowPassFilter)": "    apply_low_pass_filter(instance, self.lowPassFilter)",
-              "    s_2:resume()": (
-                  "    if type(s_2.resume) == \\"function\\" then\\n"
-                  "      s_2:resume()\\n"
+              "    s:resume()": (
+                  "    if type(s.resume) == \\"function\\" then\\n"
+                  "      s:resume()\\n"
                   "    else\\n"
-                  "      play_instance(s_2)\\n"
+                  "      play_instance(s)\\n"
                   "    end"
               ),
               "    s:setLowPassFilter(v)": "    apply_low_pass_filter(s, v)",
