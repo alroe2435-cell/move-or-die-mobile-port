@@ -126,7 +126,9 @@ jobs:
               LAUNCH_STATUS=$?
               if [[ "$LAUNCH_STATUS" -eq 0 ]] && grep -q "Status: ok" diagnostics/launch.txt; then
                 echo "LAUNCH_EXIT_CODE=0" >> diagnostics/result.txt
-                sleep 15
+                # The original game may show a blank/white video frame before the Those Awesome Guys intro logo.
+                # Give the intro time to begin before judging the game viewport.
+                sleep 60
                 adb exec-out screencap -p > diagnostics/screen-start.png 2> diagnostics/screenshot_start_error.txt
                 SCREENSHOT_VISIBLE=NO
                 PROBE_PATH=diagnostics/screen-start.png
@@ -173,7 +175,9 @@ jobs:
                 else
                   echo "Skipped on repair branch; final gameplay proof is reserved for the full acceptance gate." > diagnostics/gameplay-skipped.txt
                 fi
-                if [[ "$SOURCE_BRANCH" == ai-repair/* || "$GAMEPLAY_STATUS" -eq 0 ]]; then
+                # Always collect process/foreground/screenshot stability evidence, even when the optional
+                # vision-based gameplay agent is rate-limited. Gameplay proof remains a separate hard gate.
+                if [[ "${RUN_STABILITY_CHECKS:-true}" == true ]]; then
                   mkdir -p diagnostics/stability
                   : > diagnostics/stability_check.txt
                 INITIAL_PID=""
