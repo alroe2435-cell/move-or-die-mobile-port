@@ -13,8 +13,8 @@ REPO = Path(__file__).resolve().parents[1]
 PATCHER = REPO / "scripts" / "apply_android_runtime_patches.py"
 PATCH = {
     "path": "Src/Menu/RebindingState.lua",
-    "old": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\\n    height = lines * text.font:getLineHeight()",
-    "new": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\\n    local lineCount = type(lines) == \"table\" and #lines or tonumber(lines) or 1\\n    height = lineCount * text.font:getLineHeight()",
+    "old": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\n    height = lines * text.font:getLineHeight()",
+    "new": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\n    local lineCount = type(lines) == \"table\" and #lines or tonumber(lines) or 1\n    height = lineCount * text.font:getLineHeight()",
     "expected_count": 1,
 }
 
@@ -34,13 +34,13 @@ class RebindingGetWrapPatchTests(unittest.TestCase):
         self.game_root = self.root / "game"
         self.target = self.game_root / PATCH["path"]
         self.target.write_text(
-            "local function PositionIcon(text, icon)\\n"
-            "  local content = text.text\\n"
-            "  local index = content:find(\"[ALT]\", 1, true)\\n"
-            "  if index then\\n"
-            + PATCH["old"] + "\\n"
-            "  end\\n"
-            "end\\n",
+            "local function PositionIcon(text, icon)\n"
+            "  local content = text.text\n"
+            "  local index = content:find(\"[ALT]\", 1, true)\n"
+            "  if index then\n"
+            + PATCH["old"] + "\n"
+            "  end\n"
+            "end\n",
             encoding="utf-8",
         )
 
