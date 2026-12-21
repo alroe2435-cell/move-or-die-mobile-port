@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Decompile CustomError and slam sidecars. No APK build.
+Source-only Lua recovery trigger. Validate candidate fixes for spacing and getWrap. No APK build.
