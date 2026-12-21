@@ -25,14 +25,25 @@ jobs:
           mkdir -p work/source work/evidence
           sudo apt-get update
           sudo apt-get install -y luajit
-          luajit -v
+          VERSION="v0.6.0"
+          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+          mkdir -p work/tools work/decompiler
+          curl --fail --location --retry 3 "$URL" -o work/tools/lua-decompiler.tar.gz
+          echo "$EXPECTED_SHA256  work/tools/lua-decompiler.tar.gz" | sha256sum --check
+          tar -xzf work/tools/lua-decompiler.tar.gz -C work/decompiler
+          DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+          test -n "$DECODER"
+          chmod +x "$DECODER"
+          "$DECODER" --help || true
+
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/source
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/source
 
           for archive in work/source/assets.zip work/source/Decrypted_MoD_Code.zip; do
             label="$(basename "$archive" .zip)"
             echo "===== ARCHIVE: $label ====="
-            unzip -Z1 "$archive" | grep -E '(^|/)Src/Menu/RebindingState\.(lua|luac|el)$' > "work/evidence/$label.matches" || true
+            unzip -Z1 "$archive" | grep -E '(^|/)Src/Menu/RebindingState\\.(lua|luac|el)$' > "work/evidence/$label.matches" || true
             while IFS= read -r entry; do
               [ -n "$entry" ] || continue
               ext="${entry##*.}"
@@ -47,12 +58,26 @@ jobs:
               else
                 echo "BINARY/ENCODED: printable strings"
                 strings -n 5 "$output" | head -n 35 || true
-                echo "LuaJIT disassembly attempt"
-                luajit -bl "$output" 2>&1 | sed -n '1,100p' || true
+                echo "Pinned LuaJIT 2.0 decompiler attempts"
+                for mode in --decompile --deobfuscate; do
+                  generated="work/evidence/${label}_RebindingState_${ext}_${mode#--}.lua"
+                  "$DECODER" "$output" "$generated" "$mode" > "work/evidence/${label}_RebindingState_${ext}_${mode#--}.log" 2>&1 || true
+                  if [ -s "$generated" ]; then
+                    if luajit -b "$generated" /dev/null; then
+                      echo "RECOVERED VALID LUA SOURCE: $generated"
+                      nl -ba "$generated" | sed -n '60,95p'
+                    else
+                      echo "Generated output failed LuaJIT 2.1 compile validation: $generated"
+                      sed -n '1,50p' "$generated"
+                    fi
+                  else
+                    echo "No output for $mode"
+                    cat "work/evidence/${label}_RebindingState_${ext}_${mode#--}.log"
+                  fi
+                done
               fi
             done < "work/evidence/$label.matches"
           done
-
           test -s work/evidence/assets.matches
           test -s work/evidence/Decrypted_MoD_Code.matches
       - uses: actions/upload-artifact@v4
