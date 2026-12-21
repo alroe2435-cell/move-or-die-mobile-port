@@ -45,6 +45,7 @@ on:
       - ".github/workflows/test_control_button_groups_recovery.yml"
       - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
       - ".github/workflows/daily_challenge_source_probe.yml"
+      - ".github/workflows/rebinding_source_probe.yml"
       - ".github/workflows/test_daily_challenge_getwrap_patch.yml"
       - "diagnostics/**"
 
