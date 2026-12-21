@@ -32,6 +32,7 @@ jobs:
           mkdir -p work/source work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "src+engine" --dir work/downloads
           ls -lh work/downloads
 
       - name: Find exact menu source and setCustomRender definitions
@@ -117,6 +118,49 @@ jobs:
           done
           echo "=== setCustomRender evidence ==="
           grep -R -n -i -C 10 -E 'setCustomRender|customRender|custom_render' work/source/*.disassembly.txt work/source/*.recovered.lua 2>/dev/null || true
+
+
+      - name: Search readable original engine source for custom render contract
+        run: |
+          set -euo pipefail
+          mkdir -p work/src_engine
+          ARCHIVE="work/downloads/src+engine"
+          if unzip -tq "$ARCHIVE" >/dev/null 2>&1; then
+            unzip -oq "$ARCHIVE" -d work/src_engine
+          elif tar -tf "$ARCHIVE" >/dev/null 2>&1; then
+            tar -xf "$ARCHIVE" -C work/src_engine
+          else
+            echo "::error::Unsupported src+engine archive"
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("work/src_engine")
+          report = []
+          for p in sorted(root.rglob("*")):
+              if not p.is_file() or p.suffix.lower() not in (".lua", ".h", ".hpp", ".c", ".cc", ".cpp"):
+                  continue
+              try:
+                  data = p.read_bytes()
+              except OSError:
+                  continue
+              if len(data) > 8_000_000 or data.startswith((b"\\x1bLJ", b"\\x1bLua")):
+                  continue
+              text = data.decode("utf-8", errors="replace")
+              lines = text.splitlines()
+              hits = [i for i,line in enumerate(lines) if re.search(r"setCustomRender|customRender|custom_render", line, re.I)]
+              if hits:
+                  report.append(f"FILE={p} SHA256_BYTES={len(data)}")
+                  for i in hits:
+                      lo, hi = max(0, i-12), min(len(lines), i+20)
+                      report.extend(f"{n+1}: {lines[n]}" for n in range(lo,hi))
+          out = Path("work/source/engine-custom-render-source.txt")
+          out.write_text("\\n".join(report) + ("\\n" if report else "NO_READABLE_SOURCE_MATCHES\\n"))
+          print(out.read_text())
+          PY
+          echo "=== Matching source paths ==="
+          find work/src_engine -type f | grep -iE 'render|object|menu|love' | head -n 250 || true
 
       - name: Upload probe evidence
         if: always()
