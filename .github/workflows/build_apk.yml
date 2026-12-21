@@ -883,7 +883,7 @@ jobs:
           print("Applied LÖVE 11 audio Source compatibility adapters to original SLAM wrapper.")
           PY
 
-          for file in "$ROOT/Src/Menu/SimpleStates.lua" "$ROOT/Src/Menu/State_MakeList.lua"; do
+          for file in "$ROOT/Src/Menu/SimpleStates.lua" "$ROOT/Src/Menu/State_MakeList.lua" "$ROOT/Engine/slam.lua"; do
             luajit -b "$file" /dev/null
             sha256sum "$file"
             echo "LUAJIT_SYNTAX_PASS=$file"
