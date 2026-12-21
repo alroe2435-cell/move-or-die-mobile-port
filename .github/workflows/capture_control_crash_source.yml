@@ -1,0 +1,72 @@
+name: Capture Move or Die Control Crash Source
+
+on:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - ".github/workflows/capture_control_crash_source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  capture-original-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact source revision
+        uses: actions/checkout@v4
+
+      - name: Download original Fun release source archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/downloads work/game_root work/src_engine work/control-source
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --pattern "Decrypted_MoD_Code.zip" --pattern "src+engine" --dir work/downloads --clobber
+          test -s work/downloads/assets.zip
+          test -s work/downloads/Decrypted_MoD_Code.zip
+          test -s work/downloads/src+engine
+          unzip -oq work/downloads/assets.zip -d work/game_root
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/game_root
+          unzip -oq work/downloads/src+engine -d work/src_engine
+
+      - name: Capture exact Control.lua source around the emulator crash
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="work/control-source/Control_crash_context.txt"
+          {
+            echo "CAPTURE_COMMIT=$GITHUB_SHA"
+            echo "REPORTED_RUNTIME_ERROR=Src/Menu/Control.lua:2818 attempt to call a nil value"
+            for ROOT in work/game_root work/src_engine; do
+              while IFS= read -r -d '' FILE; do
+                case "$FILE" in
+                  */Src/Menu/Control.lua|*/src/Menu/Control.lua|*/Control.lua)
+                    echo "===== SOURCE_FILE=$FILE ====="
+                    sha256sum "$FILE"
+                    echo "===== lines 2770-2850 ====="
+                    nl -ba "$FILE" | sed -n '2770,2850p'
+                    ;;
+                esac
+              done < <(find "$ROOT" -type f -iname 'Control.lua' -print0)
+            done
+          } > "$REPORT"
+          cat "$REPORT"
+          if ! grep -q "SOURCE_FILE=" "$REPORT"; then
+            echo "::error::Could not locate original Control.lua in the release archives."
+            find work/game_root work/src_engine -type f -iname '*Control*' -print
+            exit 1
+          fi
+
+      - name: Upload source context only (no APK build)
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-crash-source-context
+          path: work/control-source/Control_crash_context.txt
+          if-no-files-found: error
+          retention-days: 14
