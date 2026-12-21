@@ -90,7 +90,7 @@ jobs:
           DECODER="$(find work -type f -name lua-decompiler -print -quit)"
           test -n "$DECODER"
           chmod +x "$DECODER"
-          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__MainMenuState.lua; do
+          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Src__Menu__MainMenuState.luac; do
             [ -f "$INPUT" ] || continue
             BASE="$(basename "$INPUT")"
             REPORT="work/source/$BASE.disassembly.txt"
