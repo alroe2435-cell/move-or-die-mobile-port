@@ -13,100 +13,124 @@ permissions:
 
 jobs:
   recover-simple-states:
+    name: Source-only Lua recovery (no APK)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout repair branch
         uses: actions/checkout@v4
 
-      - name: Install Lua inspection tools
+      - name: Install inspection tools
+        shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y curl unzip luajit file
+          sudo apt-get install -y unzip luajit file binutils
 
-      - name: Download exact original release inputs
+      - name: Download original source archives only
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p work/downloads work/game_root work/tools work/source
-          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads
+          mkdir -p work/downloads work/src_engine work/decrypted work/source
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "src+engine" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
-          unzip -oq work/downloads/assets.zip -d work/game_root
-          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/game_root
-          TARGET="$(find work/game_root -type f -ipath '*/Src/Menu/SimpleStates.lua' -print -quit)"
-          if [ -z "$TARGET" ]; then
-            TARGET="$(find work/game_root -type f -iname 'SimpleStates.lua' -print -quit)"
-          fi
-          if [ -z "$TARGET" ]; then
-            echo "::error::Original SimpleStates.lua was not present in the downloaded release inputs."
-            find work/game_root -type f -iname '*SimpleStates*' -print
+          echo "Downloaded source archives:"
+          ls -lh work/downloads
+          file work/downloads/src+engine
+          if unzip -tq work/downloads/src+engine >/dev/null 2>&1; then
+            unzip -oq work/downloads/src+engine -d work/src_engine
+          elif tar -tf work/downloads/src+engine >/dev/null 2>&1; then
+            tar -xf work/downloads/src+engine -C work/src_engine
+          else
+            echo "::error::src+engine is not a recognized ZIP or TAR archive."
             exit 1
           fi
-          echo "$TARGET" > work/source/target_path.txt
-          echo "TARGET=$TARGET"
-          file "$TARGET"
-          sha256sum "$TARGET"
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/decrypted
+          find work/src_engine work/decrypted -type f | sort > work/source/all_files.txt
+          echo "Archive file count: $(wc -l < work/source/all_files.txt)"
+          echo "SimpleStates candidates:"
+          find work/src_engine work/decrypted -type f -iname '*simplestates*' -print | tee work/source/simplestates_candidates.txt
+          echo "Lua source inventory:"
+          find work/src_engine work/decrypted -type f \( -iname '*.lua' -o -iname '*.luac' -o -iname '*.el' \) | sort > work/source/lua_candidates.txt
+          echo "Lua candidate count: $(wc -l < work/source/lua_candidates.txt)"
 
-      - name: Recover readable Lua source from bytecode
+      - name: Locate original readable source and collect caller context
         shell: bash
         run: |
           set -euo pipefail
-          TARGET="$(cat work/source/target_path.txt)"
-          mkdir -p work/decompiler
-          MAGIC="$(od -An -tx1 -N3 "$TARGET" | tr -d ' \n')"
-          echo "BYTECODE_MAGIC=$MAGIC"
-          if [ "$MAGIC" = "1b4c4a" ]; then
-            VERSION="v0.6.0"
-            URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
-            EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
-            curl --fail --location --retry 3 "$URL" -o work/tools/lua-decompiler.tar.gz
-            echo "$EXPECTED_SHA256  work/tools/lua-decompiler.tar.gz" | sha256sum --check
-            tar -xzf work/tools/lua-decompiler.tar.gz -C work/decompiler
-            DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
-            test -n "$DECODER"
-            chmod +x "$DECODER"
-            RECOVERED="work/source/SimpleStates.lua"
-            for MODE in --decompile --deobfuscate; do
-              rm -f "$RECOVERED.tmp"
-              echo "TRY_MODE=$MODE"
-              "$DECODER" "$TARGET" "$RECOVERED.tmp" "$MODE" >"work/source/decoder-${MODE#--}.log" 2>&1 || true
-              if [ -s "$RECOVERED.tmp" ]; then
-                file "$RECOVERED.tmp"
-                if ! grep -Iq . "$RECOVERED.tmp"; then
-                  echo "Decoder output is not text; rejecting."
-                  continue
-                fi
-                if luajit -b "$RECOVERED.tmp" /dev/null; then
-                  mv "$RECOVERED.tmp" "$RECOVERED"
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+
+          roots = [Path("work/src_engine"), Path("work/decrypted")]
+          out = Path("work/source")
+          target_names = {"simplestates.lua"}
+          candidates = []
+          for root in roots:
+              for p in root.rglob("*"):
+                  if p.is_file() and p.name.lower() in target_names:
+                      data = p.read_bytes()
+                      magic = data[:4]
+                      candidates.append((p, data, magic))
+          report = []
+          selected = None
+          for p, data, magic in candidates:
+              is_bytecode = data.startswith(b"\x1bLua") or data.startswith(b"\x1bLJ")
+              report.append(f"PATH={p}\nSIZE={len(data)}\nSHA256={hashlib.sha256(data).hexdigest()}\nMAGIC={magic.hex()}\nBYTECODE={is_bytecode}\n")
+              if not is_bytecode and b"function" in data and b"spacing" in data:
+                  selected = p
                   break
-                fi
-              fi
-            done
-            if [ ! -s "$RECOVERED" ]; then
-              echo "::error::Decompiler did not produce valid readable Lua source."
-              luajit -bl "$TARGET" > work/source/SimpleStates-bytecode.txt 2>&1 || true
-              strings "$TARGET" > work/source/SimpleStates-strings.txt
-              exit 1
-            fi
-          else
-            cp "$TARGET" work/source/SimpleStates.lua
+          (out / "candidate_report.txt").write_text("\n".join(report) if report else "NO_SIMILAR_NAMED_FILE_FOUND\n")
+          if selected:
+              (out / "SimpleStates.lua").write_bytes(selected.read_bytes())
+              (out / "source_status.txt").write_text(f"READABLE_SOURCE_FOUND={selected}\n")
+              print(f"READABLE_SOURCE_FOUND={selected}")
+          elif candidates:
+              (out / "source_status.txt").write_text("NO_READABLE_SOURCE; bytecode candidates preserved in archive inventory.\n")
+              print("No readable source candidate; preserving bytecode evidence.")
+          else:
+              (out / "source_status.txt").write_text("NO_SIMPLESTATES_FILE_IN_EITHER_SOURCE_ARCHIVE\n")
+              print("No SimpleStates file in either archive.")
+
+          # Collect neighboring source and every caller/reference mentioning SimpleStates or spacing.
+          hits = []
+          for root in roots:
+              for p in root.rglob("*.lua"):
+                  try:
+                      raw = p.read_bytes()
+                      if raw.startswith((b"\x1bLua", b"\x1bLJ")):
+                          continue
+                      text = raw.decode("utf-8", "replace")
+                  except OSError:
+                      continue
+                  if "SimpleStates" in text or ("spacing" in text and "initialize" in text):
+                      for n, line in enumerate(text.splitlines(), 1):
+                          if "SimpleStates" in line or "spacing" in line:
+                              hits.append(f"{p}:{n}:{line[:500]}")
+          (out / "source_references.txt").write_text("\n".join(hits) + "\n")
+          print(f"SOURCE_REFERENCE_HITS={len(hits)}")
+          PY
+          echo "===== Candidate report ====="
+          cat work/source/candidate_report.txt
+          echo "===== Source status ====="
+          cat work/source/source_status.txt
+          if [ -s work/source/SimpleStates.lua ]; then
+            echo "===== Recovered source around runtime line 71 ====="
+            nl -ba work/source/SimpleStates.lua | sed -n '45,100p'
+            echo "===== spacing references ====="
+            grep -n -C 5 'spacing' work/source/SimpleStates.lua || true
+            echo "===== Lua syntax check ====="
+            luajit -b work/source/SimpleStates.lua /dev/null
+            sha256sum work/source/SimpleStates.lua
           fi
 
-          echo "===== Exact numbered source around line 71 ====="
-          nl -ba work/source/SimpleStates.lua | sed -n '45,100p'
-          echo "===== All spacing references ====="
-          grep -n -a -C 5 'spacing' work/source/SimpleStates.lua || true
-          echo "===== Source hash ====="
-          sha256sum work/source/SimpleStates.lua
-
-      - name: Upload source and recovery evidence
+      - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SimpleStates-Recovery-Evidence
+          name: SimpleStates-Source-Only-Evidence
           path: work/source/
           if-no-files-found: warn
           retention-days: 14
