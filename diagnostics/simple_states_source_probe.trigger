@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Validate the two minimal source fixes. No APK build.
+Source-only Lua recovery trigger. Revalidate corrected getWrap source patch. No APK build.
