@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Revalidate corrected getWrap source patch. No APK build.
+Source-only Lua recovery trigger. Revalidate syntax-checked fixes with newline handling corrected. No APK build.
