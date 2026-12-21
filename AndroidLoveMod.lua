@@ -157,6 +157,7 @@ function AndroidLoveMod.install(love)
       _quad = nil,
       _tint = nil,
       _renderColor = nil,
+      _customRender = nil,
       _colorTransform = nil,
       _hardMatrix = nil,
       _hardCodeColor = nil,
@@ -553,6 +554,10 @@ function AndroidLoveMod.install(love)
         object._preDrawFunc()
       end
       local function drawImage()
+        if type(object._customRender) == "function" then
+          object._customRender()
+          return
+        end
         local image = object.image or object.sprite
         if type(image) == "string" then
           image = imageFor(image)
@@ -859,6 +864,12 @@ function AndroidLoveMod.install(love)
     spatialDirty = false
   end
 
+  function Object:setCustomRender(callback)
+    if callback ~= nil and type(callback) ~= "function" then
+      error("custom render callback must be a function or nil", 2)
+    end
+    self._customRender = callback
+  end
   function Object:setEnablePreDraw(value) self._enablePreDraw = not not value end
   function Object:setPreDrawFunc(callback) self._preDrawFunc = callback end
   function Object:setEnablePostDraw(value) self._enablePostDraw = not not value end
