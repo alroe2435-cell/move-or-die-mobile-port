@@ -25,4 +25,4 @@ jobs:
       - name: Test recovery guardrails
         run: |
           python3 -m py_compile scripts/recover_control_button_groups.py
-          python3 -m unittest tests.test_recover_control_button_groups -v
+          python3 -m unittest discover -s tests -p 'test_recover_control_button_groups.py' -v
