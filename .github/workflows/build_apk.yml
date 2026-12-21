@@ -38,6 +38,7 @@ on:
       - "scripts/patch_android_display_metrics.py"
       - "tests/test_patch_android_display_metrics.py"
       - ".github/workflows/test_android_display_metrics.yml"
+      - ".github/workflows/capture_control_crash_source.yml"
       - "diagnostics/**"
 
 permissions:
