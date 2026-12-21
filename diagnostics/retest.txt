@@ -1,1 +1,1 @@
-Run emulator diagnostics against exact successful APK build 50800718683, source SHA 7838138b24af4d1fdc8183082b2c14c2a05b492f. Diagnostics only; do not rebuild APK.
+Re-run Android emulator diagnostics against the latest successful APK build on this exact branch. Allow up to 60 seconds for the original Those Awesome Guys intro/logo to render before classifying a blank frame. Keep stability sampling running even if the optional vision gameplay agent is rate-limited. Diagnostics only; do not rebuild APK.
