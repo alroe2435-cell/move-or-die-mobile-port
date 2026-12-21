@@ -60,6 +60,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: original-analytics-source-inspection
-          path: |\n            work/analytics-inspection.txt\n            work/analytics-disassembly.txt\n            work/analytics-files.txt\n            work/source/Engine/Analytics.lua
+          path: |
+            work/analytics-inspection.txt
+            work/analytics-disassembly.txt
+            work/analytics-files.txt
+            work/source/Engine/Analytics.lua
           if-no-files-found: warn
           retention-days: 14
