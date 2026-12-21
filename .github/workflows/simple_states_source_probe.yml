@@ -443,6 +443,20 @@ jobs:
               if slam.count(anchor) != 1:
                   raise SystemExit("SLAM helper insertion point changed")
               slam = slam.replace(anchor, anchor + helper, 1)
+          stopped_function = "local function remove_stopped(sources)"
+          stopped_function_new = """local function remove_stopped(sources, paused)
+            if paused then
+              return
+            end"""
+          if stopped_function_new not in slam:
+              if slam.count(stopped_function) != 1:
+                  raise SystemExit("SLAM stopped-source helper anchor changed")
+              slam = slam.replace(stopped_function, stopped_function_new, 1)
+          if slam.count("remove_stopped(self.instances)") == 2:
+              slam = slam.replace("remove_stopped(self.instances)", "remove_stopped(self.instances, self._paused)")
+          elif slam.count("remove_stopped(self.instances, self._paused)") != 2:
+              raise SystemExit("SLAM stopped-source call sites changed")
+
           replacements = {
               "    if s:isStopped() then": """    local stopped
               if type(s.isStopped) == "function" then
@@ -491,6 +505,8 @@ jobs:
           assert 'if type(lineCount) == "number" and lineCount > 1 then' in make_list
           assert "local function apply_low_pass_filter(source, value)" in slam
           assert "stopped = not s:isPlaying()" in slam
+          assert "local function remove_stopped(sources, paused)" in slam
+          assert slam.count("remove_stopped(self.instances, self._paused)") == 2
           assert "play_instance(s)" in slam
           assert "apply_low_pass_filter(instance, self.lowPassFilter)" in slam
           assert "apply_low_pass_filter(s, v)" in slam
@@ -542,6 +558,7 @@ jobs:
           assert(instance.filterSettings.type == "lowpass")
           assert(instance.filterSettings.volume == 1 and instance.filterSettings.highgain == 0.25)
           source:pause()
+          assert(source:getNumInstances() == 1, "Paused sources must remain tracked")
           source:resume()
           assert(instance.playing and not source._paused, "resume must use the saved native play method")
           love.audio.stop(source)
