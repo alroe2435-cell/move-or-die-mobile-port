@@ -1,3 +1,10 @@
 {
-  "patches": []
+  "patches": [
+    {
+      "path": "Src/Menu/DailyChallengeState.lua",
+      "old": "  local w, lines = text_2.font:getWrap(noteText, text_2.limit)\n  text_2.staticy = 375 - (lines - 1) * text_2.font:getHeight() * text_2.lineSpacing",
+      "new": "  local w, lines = text_2.font:getWrap(noteText, text_2.limit)\n  local lineCount = type(lines) == \"table\" and #lines or tonumber(lines) or 1\n  text_2.staticy = 375 - (lineCount - 1) * text_2.font:getHeight() * text_2.lineSpacing",
+      "expected_count": 1
+    }
+  ]
 }
