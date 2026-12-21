@@ -37,7 +37,8 @@ jobs:
           mkdir -p work/downloads work/src_engine work/decrypted work/source
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "src+engine" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
-          echo "Downloaded source archives:"
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "main.lua" --pattern "conf.lua" --dir work/downloads
+          echo "Downloaded source archives and bootstrap files:"
           ls -lh work/downloads
           file work/downloads/src+engine
           if unzip -tq work/downloads/src+engine >/dev/null 2>&1; then
@@ -56,6 +57,28 @@ jobs:
           echo "Lua source inventory:"
           find work/src_engine work/decrypted -type f \( -iname '*.lua' -o -iname '*.luac' -o -iname '*.el' \) | sort > work/source/lua_candidates.txt
           echo "Lua candidate count: $(wc -l < work/source/lua_candidates.txt)"
+
+
+      - name: Inspect original game bootstrap and module loading contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/source/bootstrap
+          for name in main.lua conf.lua; do
+            if [ -s "work/downloads/$name" ]; then
+              cp "work/downloads/$name" "work/source/bootstrap/$name"
+              echo "===== $name ====="
+              file "work/source/bootstrap/$name"
+              sha256sum "work/source/bootstrap/$name"
+              grep -nEi -C 4 'require|loadfile|loadstring|filesystem\.load|\.el(f)?|floader|fargs|loader|package\.load' "work/source/bootstrap/$name" || true
+            else
+              echo "MISSING_BOOTSTRAP=$name"
+            fi
+          done
+          echo "===== Full main.lua ====="
+          sed -n '1,300p' work/source/bootstrap/main.lua 2>/dev/null || true
+          echo "===== conf.lua ====="
+          sed -n '1,180p' work/source/bootstrap/conf.lua 2>/dev/null || true
 
       - name: Locate original readable source and collect caller context
         shell: bash
