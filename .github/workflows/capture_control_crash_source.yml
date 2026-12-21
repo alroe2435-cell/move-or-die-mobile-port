@@ -15,55 +15,98 @@ permissions:
 jobs:
   capture-original-source:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out the exact source revision
         uses: actions/checkout@v4
 
-      - name: Download original Fun release source archives
+      - name: Reproduce the build source extraction
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p work/downloads work/game_root work/src_engine work/control-source
+          sudo apt-get update
+          sudo apt-get install -y unzip binutils luajit
+          mkdir -p work/downloads work/game_root work/src_engine work/control-source work/decompiler
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --pattern "Decrypted_MoD_Code.zip" --pattern "src+engine" --dir work/downloads --clobber
-          test -s work/downloads/assets.zip
-          test -s work/downloads/Decrypted_MoD_Code.zip
-          test -s work/downloads/src+engine
           unzip -oq work/downloads/assets.zip -d work/game_root
           unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/game_root
-          unzip -oq work/downloads/src+engine -d work/src_engine
+          if unzip -tq work/downloads/src+engine >/dev/null 2>&1; then
+            unzip -oq work/downloads/src+engine -d work/src_engine
+          elif tar -tf work/downloads/src+engine >/dev/null 2>&1; then
+            tar -xf work/downloads/src+engine -C work/src_engine
+          else
+            echo "::error::Unsupported src+engine archive"
+            exit 1
+          fi
 
-      - name: Capture exact Control.lua source around the emulator crash
+          VERSION="v0.6.0"
+          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+          curl --fail --location --retry 3 "$URL" -o work/decompiler/tool.tar.gz
+          echo "$EXPECTED_SHA256  work/decompiler/tool.tar.gz" | sha256sum --check
+          tar -xzf work/decompiler/tool.tar.gz -C work/decompiler
+          DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+          test -n "$DECODER"
+          chmod +x "$DECODER"
+
+      - name: Recover and capture every Control module variant
         shell: bash
         run: |
           set -euo pipefail
           REPORT="work/control-source/Control_crash_context.txt"
           {
             echo "CAPTURE_COMMIT=$GITHUB_SHA"
-            echo "REPORTED_RUNTIME_ERROR=Src/Menu/Control.lua:2818 attempt to call a nil value"
+            echo "REFERENCE_BUILD_RUN=50804293199"
+            echo "REFERENCE_BUILD_COMMIT=11d5fe486fef0601351ee16ddb34cf82b6436485"
+            echo "RUNTIME_ERROR=Src/Menu/Control.lua:2818 attempt to call a nil value"
             for ROOT in work/game_root work/src_engine; do
               while IFS= read -r -d '' FILE; do
+                echo "===== CANDIDATE=$FILE ====="
+                stat -c 'SIZE_BYTES=%s' "$FILE"
+                file "$FILE" || true
+                sha256sum "$FILE" || true
+                echo "----- FIRST 32 BYTES -----"
+                od -An -tx1 -N32 "$FILE" || true
                 case "$FILE" in
-                  */Src/Menu/Control.lua|*/src/Menu/Control.lua|*/Control.lua)
-                    echo "===== SOURCE_FILE=$FILE ====="
-                    sha256sum "$FILE"
-                    echo "===== lines 2770-2850 ====="
+                  *.lua)
+                    echo "----- SOURCE LINES 2770-2850 -----"
                     nl -ba "$FILE" | sed -n '2770,2850p'
                     ;;
+                  *.luac|*.el)
+                    for MODE in --decompile --deobfuscate; do
+                      OUT="${FILE}.${MODE#--}.lua"
+                      rm -f "$OUT"
+                      "$DECODER" "$FILE" "$OUT" "$MODE" >"$OUT.log" 2>&1 || true
+                      if [ -s "$OUT" ]; then
+                        echo "----- RECOVERED_WITH=$MODE FILE=$OUT -----"
+                        file "$OUT" || true
+                        sha256sum "$OUT" || true
+                        nl -ba "$OUT" | sed -n '2770,2850p'
+                        if luajit -b "$OUT" /dev/null 2>/dev/null; then
+                          echo "LUAJIT_COMPILE_CHECK=PASS"
+                        else
+                          echo "LUAJIT_COMPILE_CHECK=FAIL"
+                        fi
+                      else
+                        echo "DECOMPILER_$MODE=NO_OUTPUT"
+                        tail -n 30 "$OUT.log" || true
+                      fi
+                    done
+                    ;;
                 esac
-              done < <(find "$ROOT" -type f -iname 'Control.lua' -print0)
+              done < <(find "$ROOT" -type f -iname 'Control.*' -print0)
             done
           } > "$REPORT"
           cat "$REPORT"
-          if ! grep -q "SOURCE_FILE=" "$REPORT"; then
-            echo "::error::Could not locate original Control.lua in the release archives."
-            find work/game_root work/src_engine -type f -iname '*Control*' -print
+          if ! grep -q 'CANDIDATE=' "$REPORT"; then
+            echo "::error::No Control module variants found in extracted game source."
             exit 1
           fi
 
-      - name: Upload source context only (no APK build)
+      - name: Upload recovered source context only (no APK build)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: control-crash-source-context
