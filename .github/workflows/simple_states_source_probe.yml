@@ -7,6 +7,7 @@ on:
       - ai-repair/networkplay-module-audit
     paths:
       - ".github/workflows/simple_states_source_probe.yml"
+      - "diagnostics/simple_states_source_probe.trigger"
 
 permissions:
   contents: read
