@@ -23,5 +23,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          grep -qx 'BUILD_RUN_ID=50819151055' diagnostics/retest.txt
+          grep -Eq '^BUILD_RUN_ID=[0-9]+ diagnostics/retest.txt
+          BUILD_RUN_ID="$(sed -n 's/^BUILD_RUN_ID=//p' diagnostics/retest.txt)"
+          gh run view "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headBranch,workflowName | \
+            jq -e --arg branch "$GITHUB_REF_NAME" '.status == "completed" and .conclusion == "success" and .headBranch == $branch and .workflowName == "Build Original Move or Die Android"' >/dev/null
           gh workflow run diagnose_android_runtime.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
