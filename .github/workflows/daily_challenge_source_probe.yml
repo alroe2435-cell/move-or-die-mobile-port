@@ -1,0 +1,115 @@
+name: Capture Daily Challenge Crash Source
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - ".github/workflows/daily_challenge_source_probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Inspect original DailyChallengeState source (no APK build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout active repair branch
+        uses: actions/checkout@v4
+
+      - name: Download and extract the exact original release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip luajit file binutils
+          mkdir -p work/downloads work/game_root work/src_engine work/capture work/decompiler
+          gh release download Fun --repo "$GITHUB_REPOSITORY" \
+            --pattern "assets.zip" --pattern "Decrypted_MoD_Code.zip" --pattern "src+engine" \
+            --dir work/downloads --clobber
+          unzip -oq work/downloads/assets.zip -d work/game_root
+          unzip -oq work/downloads/Decrypted_MoD_Code.zip -d work/game_root
+          if unzip -tq work/downloads/src+engine >/dev/null 2>&1; then
+            unzip -oq work/downloads/src+engine -d work/src_engine
+          elif tar -tf work/downloads/src+engine >/dev/null 2>&1; then
+            tar -xf work/downloads/src+engine -C work/src_engine
+          else
+            echo "::error::Unsupported original src+engine archive"
+            exit 1
+          fi
+          VERSION="v0.6.0"
+          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+          curl --fail --location --retry 3 "$URL" -o work/decompiler/tool.tar.gz
+          echo "$EXPECTED_SHA256  work/decompiler/tool.tar.gz" | sha256sum --check
+          tar -xzf work/decompiler/tool.tar.gz -C work/decompiler
+          DECODER="$(find work/decompiler -type f -name lua-decompiler -print -quit)"
+          test -n "$DECODER"
+          chmod +x "$DECODER"
+          echo "DECODER=$DECODER" >> "$GITHUB_ENV"
+
+      - name: Capture every DailyChallengeState variant and caller context
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT=work/capture/DailyChallengeState.txt
+          {
+            echo "CAPTURE_COMMIT=$GITHUB_SHA"
+            echo "REFERENCE_BUILD_RUN=50819151055"
+            echo "RUNTIME_ERROR=DailyChallengeState.lua:319 arithmetic on table local 'lines'"
+            for ROOT in work/game_root work/src_engine; do
+              while IFS= read -r -d '' FILE; do
+                echo "===== CANDIDATE=$FILE ====="
+                stat -c 'SIZE_BYTES=%s' "$FILE"
+                file "$FILE" || true
+                sha256sum "$FILE" || true
+                od -An -tx1 -N16 "$FILE" || true
+                case "$FILE" in
+                  *.lua)
+                    echo "----- SOURCE LINES 270-350 -----"
+                    nl -ba "$FILE" | sed -n '270,350p'
+                    echo "----- getWrap/font/text references -----"
+                    grep -n -C 5 -E 'getWrap|lines|makeDarkFrame|newFont|Font' "$FILE" | head -n 220 || true
+                    if luajit -b "$FILE" /dev/null; then echo "LUAJIT_COMPILE=PASS"; else echo "LUAJIT_COMPILE=FAIL"; fi
+                    ;;
+                  *.luac|*.el)
+                    for MODE in --decompile --deobfuscate; do
+                      OUT="${FILE}.${MODE#--}.lua"
+                      rm -f "$OUT"
+                      timeout 120s "$DECODER" "$FILE" "$OUT" "$MODE" >"$OUT.log" 2>&1 || true
+                      if [ -s "$OUT" ]; then
+                        echo "----- RECOVERED_WITH=$MODE FILE=$OUT -----"
+                        file "$OUT" || true
+                        sha256sum "$OUT" || true
+                        nl -ba "$OUT" | sed -n '270,350p'
+                        grep -n -C 5 -E 'getWrap|lines|makeDarkFrame|newFont|Font' "$OUT" | head -n 220 || true
+                        if luajit -b "$OUT" /dev/null 2>/dev/null; then echo "LUAJIT_COMPILE=PASS"; else echo "LUAJIT_COMPILE=FAIL"; fi
+                      else
+                        echo "DECOMPILER_$MODE=NO_OUTPUT"
+                        tail -n 20 "$OUT.log" || true
+                      fi
+                    done
+                    ;;
+                esac
+              done < <(find "$ROOT" -type f -iname 'DailyChallengeState.*' -print0)
+            done
+          } > "$REPORT"
+          cat "$REPORT"
+          if ! grep -q 'CANDIDATE=' "$REPORT"; then
+            echo "::error::No DailyChallengeState variants found in original archives."
+            exit 1
+          fi
+
+      - name: Upload source evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-challenge-source-evidence
+          path: work/capture/DailyChallengeState.txt
+          if-no-files-found: error
+          retention-days: 14
