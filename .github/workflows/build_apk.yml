@@ -29,6 +29,7 @@ on:
       - "scripts/apply_android_runtime_patches.py"
       - "scripts/android_runtime_patches.json"
       - "tests/test_daily_challenge_getwrap_patch.py"
+      - "tests/test_rebinding_getwrap_patch.py"
       - "scripts/check_android_screenshot.py"
       - "scripts/android_gameplay_smoke.py"
       - "scripts/audit_android_compatibility.py"
@@ -1506,8 +1507,10 @@ jobs:
           # LÖVE 11.5 Font:getWrap returns the wrapped lines as a table.
           # The original Daily Challenge layout used the older numeric contract.
           python3 tests/test_daily_challenge_getwrap_patch.py -v
+          python3 tests/test_rebinding_getwrap_patch.py -v
           python3 scripts/apply_android_runtime_patches.py "$ROOT"
           luajit -b "$ROOT/Src/Menu/DailyChallengeState.lua" /dev/null
+          luajit -b "$ROOT/Src/Menu/RebindingState.lua" /dev/null
 
           python3 scripts/patch_android_private_ip.py "$ROOT"
           python3 -m py_compile scripts/patch_android_window_api.py
