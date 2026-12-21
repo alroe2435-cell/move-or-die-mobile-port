@@ -1,13 +1,9 @@
-name: Recover RenderingSystem Lua Source
+name: Probe original Move or Die menu render API
 
 on:
   push:
     branches:
-      - main
-      - debug/rendering-system-source-recovery
-      - fix/android-mod-loader-portability
-      - "ai-repair/networkplay-module-audit"
-      - "fix/android-logical-vs-physical-display"
+      - fix/android-logical-vs-physical-display
     paths:
       - ".github/workflows/rendering_system_source_probe.yml"
   workflow_dispatch:
@@ -16,123 +12,24 @@ permissions:
   contents: read
 
 jobs:
-  recover-rendering-source:
+  probe-menu-render-api:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install inspection tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y curl unzip luajit file
-
-      - name: Download original assets and pinned LuaJIT decompiler
+      - name: Download original source archives
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p work/downloads work/source
+          mkdir -p work/source work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
-          ASSETS="work/downloads/assets.zip"
-          ENTRY="Engine/RenderingSystem.luac"
-          unzip -Z1 "$ASSETS" | grep -Fx "$ENTRY"
-          unzip -p "$ASSETS" "$ENTRY" > work/source/RenderingSystem.input.luac
-          test -s work/source/RenderingSystem.input.luac
-          sha256sum work/source/RenderingSystem.input.luac
+          ls -lh work/downloads
 
-          VERSION="v0.6.0"
-          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
-          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
-          curl --fail --location --retry 3 "$URL" -o work/downloads/lua-decompiler.tar.gz
-          echo "$EXPECTED_SHA256  work/downloads/lua-decompiler.tar.gz" | sha256sum --check
-          tar -xzf work/downloads/lua-decompiler.tar.gz -C work
-          DECODER="$(find work -type f -name lua-decompiler -print -quit)"
-          test -n "$DECODER"
-          chmod +x "$DECODER"
-          echo "$DECODER" > work/source/decoder_path.txt
-          "$DECODER" --help || true
-
-      - name: Decompile and verify RenderingSystem source
-        shell: bash
-        run: |
-          set -euo pipefail
-          DECODER="$(cat work/source/decoder_path.txt)"
-          INPUT="work/source/RenderingSystem.input.luac"
-          OUTPUT="work/source/RenderingSystem.lua"
-          TEMP="work/source/RenderingSystem.lua.tmp"
-          REPORT="work/source/RenderingSystem-report.txt"
-          : > "$REPORT"
-
-          for MODE in --decompile --deobfuscate; do
-            rm -f "$TEMP"
-            set +e
-            "$DECODER" "$INPUT" "$TEMP" "$MODE" 2>&1 | tee -a "$REPORT"
-            DECODER_STATUS=${PIPESTATUS[0]}
-            set -e
-            if [[ "$DECODER_STATUS" -eq 0 && -s "$TEMP" ]]; then
-              if luajit -b "$TEMP" /dev/null 2>>"$REPORT"; then
-                mv "$TEMP" "$OUTPUT"
-                echo "RECOVERY_STATUS=SUCCESS" | tee -a "$REPORT"
-                break
-              fi
-              echo "$MODE output failed LuaJIT 2.1 compilation." | tee -a "$REPORT"
-            else
-              echo "$MODE did not produce a non-empty source file (exit=$DECODER_STATUS)." | tee -a "$REPORT"
-            fi
-          done
-
-          if [[ ! -s "$OUTPUT" ]]; then
-            echo "RECOVERY_STATUS=FAILED" | tee -a "$REPORT"
-            exit 1
-          fi
-
-          file "$OUTPUT" | tee -a "$REPORT"
-          sha256sum "$OUTPUT" | tee -a "$REPORT"
-          echo "=== love.mod and initBatching call sites ===" | tee -a "$REPORT"
-          grep -n -C 6 -E 'love[.]mod|initBatching' "$OUTPUT" | tee -a "$REPORT" || true
-          echo "=== Source around reported crash line 295 ===" | tee -a "$REPORT"
-          nl -ba "$OUTPUT" | sed -n '280,310p' | tee -a "$REPORT"
-
-
-      - name: Recover and disassemble the original ModManager implementation
-        shell: bash
-        run: |
-          set -euo pipefail
-          ASSETS="work/downloads/assets.zip"
-          ENTRY="Src/ModManager.luac"
-          unzip -Z1 "$ASSETS" | grep -Fx "$ENTRY"
-          unzip -p "$ASSETS" "$ENTRY" > work/source/ModManager.input.luac
-          test -s work/source/ModManager.input.luac
-          DECODER="$(cat work/source/decoder_path.txt)"
-          for MODE in --decompile --deobfuscate; do
-            TEMP="work/source/ModManager.lua.tmp"
-            rm -f "$TEMP"
-            set +e
-            "$DECODER" work/source/ModManager.input.luac "$TEMP" "$MODE" 2>&1 | tee -a work/source/ModManager-report.txt
-            STATUS=${PIPESTATUS[0]}
-            set -e
-            if [[ "$STATUS" -eq 0 && -s "$TEMP" ]] && luajit -b "$TEMP" /dev/null 2>>work/source/ModManager-report.txt; then
-              mv "$TEMP" work/source/ModManager.lua
-              echo "DECOMPILE_STATUS=SUCCESS" | tee -a work/source/ModManager-report.txt
-              break
-            fi
-            echo "$MODE did not yield valid Lua source (exit=$STATUS)." | tee -a work/source/ModManager-report.txt
-          done
-          luajit -bl work/source/ModManager.input.luac > work/source/ModManager-bytecode.txt 2>&1 || true
-          strings work/source/ModManager.input.luac > work/source/ModManager-strings.txt
-          grep -n -i -C 5 -E 'loadMods|loadLocalMods|loadSteamMods|Steam|Workshop|modList|registeredFileMods|love[.]filesystem' work/source/ModManager-bytecode.txt work/source/ModManager-strings.txt > work/source/ModManager-loader-paths.txt || true
-          sha256sum work/source/ModManager.input.luac | tee -a work/source/ModManager-report.txt
-          test -s work/source/ModManager-bytecode.txt
-
-
-      - name: Probe original menu setCustomRender implementation and callers
-        shell: bash
+      - name: Find exact menu source and setCustomRender definitions
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -142,61 +39,43 @@ jobs:
           out = Path("work/source")
           report = []
           needles = (b"setCustomRender", b"customRender", b"custom_render")
-          for archive in (Path("work/downloads/assets.zip"), Path("work/downloads/Decrypted_MoD_Code.zip")):
-              report.append(f"ARCHIVE {archive.name}")
+          for archive in sorted(Path("work/downloads").glob("*.zip")):
+              report.append("ARCHIVE=" + archive.name)
               with ZipFile(archive) as z:
                   names = [n for n in z.namelist() if not n.endswith("/")]
-                  candidates = [n for n in names if re.search(r"(^|/)Src/Menu/init\\.(lua|luac|el)$", n, re.I)]
-                  report.append(f"MENU_INIT_CANDIDATES={candidates}")
-                  for name in candidates:
-                      data = z.read(name)
-                      dest = out / (archive.stem.replace(".", "_") + "__" + name.replace("/", "__"))
-                      dest.write_bytes(data)
-                      report.append(f"EXTRACTED {name} -> {dest} bytes={len(data)} prefix={data[:8].hex()}")
-                  hits = []
+                  selected = [n for n in names if re.search(r"(^|/)Src/Menu/init\\.(lua|luac|el)$", n, re.I)]
+                  report.append("MENU_INIT=" + repr(selected))
                   for name in names:
                       if not name.lower().endswith((".lua", ".luac", ".el")):
                           continue
                       info = z.getinfo(name)
-                      if info.file_size > 12_000_000:
+                      if info.file_size > 12000000:
                           continue
-                      try:
-                          data = z.read(name)
-                      except Exception as exc:
-                          report.append(f"READ_ERROR {name}: {exc}")
-                          continue
-                      if any(n in data for n in needles):
-                          dest = out / (archive.stem.replace(".", "_") + "__HIT__" + name.replace("/", "__"))
+                      data = z.read(name)
+                      is_menu = name in selected
+                      has_symbol = any(n in data for n in needles)
+                      if is_menu or has_symbol:
+                          dest = out / (archive.stem + "__" + name.replace("/", "__"))
                           dest.write_bytes(data)
-                          hits.append((name, len(data), dest.name, data[:8].hex()))
-                  report.append(f"SYMBOL_HITS={len(hits)}")
-                  report.extend(f"HIT {name} bytes={size} saved={dest} prefix={prefix}" for name,size,dest,prefix in hits)
-          Path("work/source/setCustomRender-probe.txt").write_text("\n".join(report) + "\n")
-          print("\n".join(report))
+                          report.append(f"EXTRACT {name} bytes={len(data)} signature={data[:8].hex()} saved={dest}")
+                          if has_symbol:
+                              report.append("SYMBOL_HIT=" + name)
+          (out / "probe-report.txt").write_text("\\n".join(report) + "\\n")
+          print("\\n".join(report))
           PY
-          echo "=== Text/bytecode strings in recovered menu and symbol hits ==="
-          for f in work/source/*Menu*init* work/source/*HIT*; do
+          echo "=== Extracted source strings ==="
+          for f in work/source/*; do
             [ -f "$f" ] || continue
-            echo "===== $f ====="
+            echo "FILE=$f"
             file "$f" || true
-            strings -a -n 4 "$f" | grep -i -C 5 -E 'setCustomRender|customRender|render|menu' | head -n 240 || true
-            if head -c 4 "$f" | grep -q         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: RenderingSystem-Recovered-Source
-          path: work/source/
-          if-no-files-found: warn
-          retention-days: 14
-\\x1bLJ'; then
-              luajit -bl "$f" 2>&1 | grep -i -C 5 -E 'setCustomRender|customRender|render' | head -n 240 || true
-            fi
+            strings -a -n 4 "$f" | grep -i -C 8 -E 'setCustomRender|customRender|custom_render|render' | head -n 300 || true
           done
 
-      - name: Upload recovered source and evidence
+      - name: Upload probe evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RenderingSystem-Recovered-Source
+          name: Menu-Render-API-Probe
           path: work/source/
           if-no-files-found: warn
           retention-days: 14
