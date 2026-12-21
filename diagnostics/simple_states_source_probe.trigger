@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Try flattening and CFG modes for LuaJIT bytecode. No APK build.
+Source-only Lua recovery trigger. Try Python LuaJIT 2.1 decompiler with debug lines. No APK build.
