@@ -1,0 +1,42 @@
+name: RebindingState source probe
+
+on:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - ".github/workflows/rebinding_source_probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download original source archive and capture RebindingState
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/source
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/source
+          unzip -Z1 work/source/Decrypted_MoD_Code.zip | grep -i 'RebindingState.lua' > work/matches.txt
+          test -s work/matches.txt
+          while IFS= read -r entry; do
+            echo "===== $entry ====="
+            unzip -p work/source/Decrypted_MoD_Code.zip "$entry" | nl -ba | sed -n '60,95p'
+          done < work/matches.txt
+          mkdir -p work/evidence
+          cp work/matches.txt work/evidence/
+          while IFS= read -r entry; do
+            unzip -p work/source/Decrypted_MoD_Code.zip "$entry" > work/evidence/RebindingState.lua
+          done < work/matches.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rebinding-state-source-evidence
+          path: work/evidence/
+          if-no-files-found: error
