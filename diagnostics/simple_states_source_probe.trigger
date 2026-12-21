@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Inspect original main.lua/conf.lua bootstrap and module loader contract. No APK build.
+Source-only Lua recovery trigger. Extract verified readable Lua sidecars from assets.zip. No APK build.
