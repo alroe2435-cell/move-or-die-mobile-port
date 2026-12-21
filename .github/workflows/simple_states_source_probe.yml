@@ -337,6 +337,61 @@ jobs:
             luajit -b "$recovered" /dev/null || true
           done
 
+
+      - name: Try Python LuaJIT 2.1 decompiler with line metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="https://github.com/elllusion/luajit-decompiler.git"
+          COMMIT="$(git ls-remote "$REPO" refs/heads/main | awk '{print $1}')"
+          test -n "$COMMIT"
+          mkdir -p work/source/ljd/raw work/source/ljd/output
+          git clone --filter=blob:none "$REPO" work/tools/ljd
+          git -C work/tools/ljd checkout "$COMMIT"
+          echo "PINNED_COMMIT=$COMMIT" | tee work/source/ljd/commit.txt
+          MODULES=(
+            "Engine/Converter.lua"
+            "Engine/Loader.lua"
+            "Engine/GameSetup.lua"
+            "Engine/GlobalVariables.lua"
+            "Engine/LoaderThread.lua"
+            "Src/Menu/SimpleStates.lua"
+            "Src/Menu/State.lua"
+            "Src/Menu/State_MakeList.lua"
+            "Src/Menu/init.lua"
+          )
+          for rel in "${MODULES[@]}"; do
+            input="work/decrypted/$rel"
+            [ -s "$input" ] || continue
+            safe="${rel//\//__}"
+            cp "$input" "work/source/ljd/raw/$safe"
+            out="work/source/ljd/output/$safe.lua"
+            log="work/source/ljd/output/$safe.log"
+            echo "===== MODULE=$rel =====" | tee -a work/source/ljd/results.txt
+            timeout 90s python3 work/tools/ljd/main.py --file "$input" --output "$out" \
+              --catch_asserts --enable_logging --with-line-numbers > "$log" 2>&1 || true
+            if [ -s "$out" ]; then
+              echo "SOURCE_BYTES=$(wc -c < "$out")" | tee -a work/source/ljd/results.txt
+              if [ "$rel" = "Src/Menu/SimpleStates.lua" ]; then
+                nl -ba "$out" | sed -n '45,100p' > work/source/ljd/SimpleStates-lines-45-100.txt
+                grep -n -C 5 'spacing' "$out" > work/source/ljd/SimpleStates-spacing.txt || true
+                luajit -b "$out" /dev/null || true
+              fi
+            else
+              echo "NO_SOURCE_OUTPUT" | tee -a work/source/ljd/results.txt
+            fi
+            cat "$log" >> work/source/ljd/results.txt
+            # Also capture pseudo-assembly if AST construction failed.
+            asm="work/source/ljd/output/$safe.pseudoasm.txt"
+            timeout 90s python3 work/tools/ljd/main.py --file "$input" --output "$asm" \
+              --catch_asserts --asm --enable_logging > "$asm.log" 2>&1 || true
+          done
+          echo "===== LJD summary ====="
+          cat work/source/ljd/results.txt
+          echo "===== recovered SimpleStates ====="
+          cat work/source/ljd/SimpleStates-lines-45-100.txt 2>/dev/null || true
+          cat work/source/ljd/SimpleStates-spacing.txt 2>/dev/null || true
+
       - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
