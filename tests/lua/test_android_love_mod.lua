@@ -49,7 +49,7 @@ local image = {
 }
 local world = mod.newGameObject(10, 20, "hero", image)
 for _, name in ipairs({
-  "setDebugDrawFunc", "setBox2dBody", "setPadding", "setX", "getX", "setY", "getY",
+  "setCustomRender", "setDebugDrawFunc", "setBox2dBody", "setPadding", "setX", "getX", "setY", "getY",
   "setPX", "getPX", "setPY", "getPY", "setAlpha", "getAlpha", "setLayer", "getLayer",
   "setDepth", "getDepth", "setAngle", "getAngle", "setName", "getName", "setVisible",
   "getVisible", "setOffsetX", "getOffsetX", "setOffsetY", "getOffsetY", "setRawScaleX",
@@ -144,6 +144,25 @@ end
 drawCalls = {}
 mod.renderUI(1, 1, 0, 0, 0)
 assert(#drawCalls >= 1, "UI pass renders UI objects")
+
+-- Original Move or Die calls c0:setCustomRender(function() ... end) to
+-- replace the object's normal sprite draw with a closure that draws the full UI.
+mod.resetRendering()
+local custom = mod.newUIObject(30, 40, "custom", image)
+local customRenderCalls, customRenderArgCount = 0, -1
+custom:setCustomRender(function(...)
+  customRenderCalls = customRenderCalls + 1
+  customRenderArgCount = select("#", ...)
+end)
+drawCalls = {}
+mod.renderUI(1, 1, 0, 0, 0)
+assert(customRenderCalls == 1, "custom render callback is invoked for its UI pass")
+assert(customRenderArgCount == 0, "custom render callback keeps the original zero-argument contract")
+assert(#drawCalls == 0, "custom render replaces the default sprite draw")
+custom:setCustomRender(nil)
+drawCalls = {}
+mod.renderUI(1, 1, 0, 0, 0)
+assert(#drawCalls == 1, "clearing custom render restores the default sprite draw")
 
 local above = mod.newGameObject(11, 12, "above", image)
 above:setRenderAbove(true)
