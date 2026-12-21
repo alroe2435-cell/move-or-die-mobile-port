@@ -1,0 +1,12 @@
+--- a/Src/Menu/State_MakeList.lua
++++ b/Src/Menu/State_MakeList.lua
+@@ -220,7 +220,8 @@
+     desc.limit = 800
+     desc.align = "left"
+     local w, lines = desc.font:getWrap(description, desc.limit)
+-    if 1 < lines then
++    local lineCount = type(lines) == "table" and #lines or lines
++    if type(lineCount) == "number" and lineCount > 1 then
+       desc:SetY(desc:GetY() - 9)
+     end
+     panel.desc = desc
