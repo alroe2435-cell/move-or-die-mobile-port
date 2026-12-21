@@ -71,6 +71,48 @@ jobs:
             strings -a -n 4 "$f" | grep -i -C 8 -E 'setCustomRender|customRender|custom_render|render' | head -n 300 || true
           done
 
+
+      - name: Decompile and disassemble original menu bytecode
+        run: |
+          set -euo pipefail
+          VERSION="v0.6.0"
+          URL="https://github.com/jte/lua-decompiler/releases/download/${VERSION}/lua-decompiler-${VERSION}-linux-x64.tar.gz"
+          EXPECTED_SHA256="493f854e38f972e8431ce83c1e12371dfa8477be0bde20f78285e8d76c22d82c"
+          curl --fail --location --retry 3 "$URL" -o work/downloads/lua-decompiler.tar.gz
+          echo "$EXPECTED_SHA256  work/downloads/lua-decompiler.tar.gz" | sha256sum --check
+          tar -xzf work/downloads/lua-decompiler.tar.gz -C work
+          DECODER="$(find work -type f -name lua-decompiler -print -quit)"
+          test -n "$DECODER"
+          chmod +x "$DECODER"
+          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__MainMenuState.lua; do
+            [ -f "$INPUT" ] || continue
+            BASE="$(basename "$INPUT")"
+            REPORT="work/source/$BASE.disassembly.txt"
+            echo "INPUT=$INPUT" > "$REPORT"
+            file "$INPUT" >> "$REPORT" 2>&1 || true
+            luajit -bl "$INPUT" > "$REPORT.bytecode.txt" 2>&1 || true
+            for MODE in --decompile --deobfuscate; do
+              TEMP="$INPUT.$MODE.tmp"
+              rm -f "$TEMP"
+              set +e
+              "$DECODER" "$INPUT" "$TEMP" "$MODE" >> "$REPORT" 2>&1
+              STATUS=$?
+              set -e
+              if [ "$STATUS" -eq 0 ] && [ -s "$TEMP" ] && luajit -b "$TEMP" /dev/null >> "$REPORT" 2>&1; then
+                mv "$TEMP" "$INPUT.recovered.lua"
+                echo "RECOVERY=$MODE SUCCESS" >> "$REPORT"
+                grep -n -C 14 -E 'setCustomRender|customRender|custom_render' "$INPUT.recovered.lua" >> "$REPORT" || true
+                break
+              else
+                echo "RECOVERY=$MODE FAILED_OR_INVALID exit=$STATUS" >> "$REPORT"
+                rm -f "$TEMP"
+              fi
+            done
+            grep -n -i -C 12 -E 'setCustomRender|customRender|custom_render' "$REPORT.bytecode.txt" >> "$REPORT" || true
+          done
+          echo "=== setCustomRender evidence ==="
+          grep -R -n -i -C 10 -E 'setCustomRender|customRender|custom_render' work/source/*.disassembly.txt work/source/*.recovered.lua 2>/dev/null || true
+
       - name: Upload probe evidence
         if: always()
         uses: actions/upload-artifact@v4
