@@ -39,6 +39,9 @@ on:
       - "tests/test_patch_android_display_metrics.py"
       - ".github/workflows/test_android_display_metrics.yml"
       - ".github/workflows/capture_control_crash_source.yml"
+      - "scripts/recover_control_button_groups.py"
+      - "tests/test_recover_control_button_groups.py"
+      - ".github/workflows/test_control_button_groups_recovery.yml"
       - "diagnostics/**"
 
 permissions:
@@ -759,6 +762,13 @@ jobs:
           echo "Converted staged game files in place; original release archives remain untouched."
 
           cat "$REPORT"
+
+      - name: Recover verified original Control button-group module
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/recover_control_button_groups.py
+          python3 scripts/recover_control_button_groups.py "$GITHUB_WORKSPACE/work/game_root"
 
       - name: Capture original MakeList runtime failure source
         if: always()
