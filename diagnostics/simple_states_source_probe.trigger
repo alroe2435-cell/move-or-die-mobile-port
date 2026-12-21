@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. This file is ignored by the APK build workflow.
+Source-only Lua recovery trigger. Inspect original EL loader and decoder. No APK build.
