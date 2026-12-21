@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Regression tests for the RebindingState LÖVE 11.5 getWrap contract."""
+"""Regression tests for the RebindingState LÖVE 11.5 getWrap contract.
+
+The build recovers this module from the paired LuaJIT 2.0 .luac archive entry.
+"""
 from __future__ import annotations
 
 import json
