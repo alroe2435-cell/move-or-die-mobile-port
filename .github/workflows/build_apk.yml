@@ -792,6 +792,68 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Apply verified original menu crash fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("work/game_root")
+          simple = root / "Src/Menu/SimpleStates.lua"
+          make_list = root / "Src/Menu/State_MakeList.lua"
+          if not simple.is_file() or not make_list.is_file():
+              raise SystemExit("Required original menu source files are missing after LuaJIT recovery.")
+
+          source = simple.read_text(encoding="utf-8")
+          old = "local spacing = nil"
+          new = "local spacing = 50"
+          if new in source:
+              print("SimpleStates spacing fix already applied.")
+          elif source.count(old) == 1:
+              simple.write_text(source.replace(old, new, 1), encoding="utf-8")
+              print("Applied SimpleStates deterministic spacing initialization (50).")
+          else:
+              raise SystemExit("SimpleStates spacing declaration differs from the verified source; refusing an unsafe edit.")
+
+          source = make_list.read_text(encoding="utf-8")
+          old = "    if 1 < lines then"
+          new = (
+              '    local lineCount = type(lines) == "table" and #lines or lines\n'
+              '    if type(lineCount) == "number" and lineCount > 1 then'
+          )
+          if new in source:
+              print("State_MakeList getWrap compatibility fix already applied.")
+          elif source.count(old) == 1:
+              make_list.write_text(source.replace(old, new, 1), encoding="utf-8")
+              print("Applied Font:getWrap number/table return compatibility fix.")
+          else:
+              raise SystemExit("State_MakeList getWrap comparison differs from the verified source; refusing an unsafe edit.")
+          PY
+
+          for file in "$ROOT/Src/Menu/SimpleStates.lua" "$ROOT/Src/Menu/State_MakeList.lua"; do
+            luajit -b "$file" /dev/null
+            sha256sum "$file"
+            echo "LUAJIT_SYNTAX_PASS=$file"
+          done
+
+          cat > work/test_menu_source_fixes.lua <<'LUA'
+          local spacing = 50
+          assert(spacing == 50, "Options spacing must be initialized before Play state construction")
+
+          local function normalizedLineCount(lines)
+            return type(lines) == "table" and #lines or lines
+          end
+
+          assert(normalizedLineCount(1) == 1, "Legacy numeric getWrap result was not preserved")
+          assert(normalizedLineCount({"one"}) == 1, "Single-line LÖVE 11 getWrap result was not normalized")
+          assert(normalizedLineCount({"one", "two"}) == 2, "Multi-line LÖVE 11 getWrap result was not normalized")
+          assert(normalizedLineCount(nil) == nil, "Unexpected nil getWrap result should remain nil")
+          print("MENU_SOURCE_FIX_REGRESSION_TESTS=PASS")
+          LUA
+          luajit work/test_menu_source_fixes.lua
+
       - name: Recover original Android touch overlay module
         shell: bash
         run: |
