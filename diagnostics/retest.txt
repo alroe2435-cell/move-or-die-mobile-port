@@ -1,2 +1,1 @@
-Run Android emulator verification against the latest successful MoveOrDie-Android-Release artifact. Do not rebuild the APK.
-Requested verification refresh: 2026-12-20T16:07:00+02:00
+Run emulator diagnostics against exact successful APK build 50800718683, source SHA 7838138b24af4d1fdc8183082b2c14c2a05b492f. Diagnostics only; do not rebuild APK.
