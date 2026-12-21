@@ -339,6 +339,8 @@ jobs:
             "Engine/LoaderThread.luac"
             "Engine/GameSetup.luac"
             "Engine/GlobalVariables.luac"
+            "Engine/CustomError.luac"
+            "Engine/slam.luac"
           )
           : > work/source/luac_recovery/results.txt
           for rel in "${TARGETS[@]}"; do
