@@ -15,6 +15,7 @@ on:
     # Editing/running emulator diagnostics must never trigger a fresh APK build.
     paths-ignore:
       - ".github/workflows/build_apk.yml"
+      - ".github/workflows/test_android_menu_video_prep.yml"
       - ".github/workflows/clean_rebuild_android.yml"
       - "ci/clean-rebuild-once.trigger"
       - ".github/workflows/ai_repair_agent.yml"
