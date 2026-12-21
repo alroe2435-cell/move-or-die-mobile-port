@@ -1,0 +1,28 @@
+name: Test Control button-group source recovery
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
+    paths:
+      - "scripts/recover_control_button_groups.py"
+      - "tests/test_recover_control_button_groups.py"
+      - ".github/workflows/test_control_button_groups_recovery.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+      - name: Test recovery guardrails
+        run: |
+          python3 -m py_compile scripts/recover_control_button_groups.py
+          python3 -m unittest tests.test_recover_control_button_groups -v
