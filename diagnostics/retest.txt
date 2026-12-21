@@ -3,3 +3,5 @@ Re-run Android emulator diagnostics against the latest successful APK build on t
 Retest after correcting branch trigger, screenshot foreground gate, and capturing the original Control.lua source around the runtime failure. Test the latest successful APK on this branch; diagnostics only, do not rebuild.
 
 Retest the exact latest successful APK after fixing the runtime diagnostic branch trigger and requiring the game activity to remain foreground before accepting any screenshot. Diagnostics only; do not rebuild APK.
+
+Re-run emulator against the latest successful APK with a foreground-activity requirement before accepting screenshots. This is a diagnostics-only run; do not build another APK.
