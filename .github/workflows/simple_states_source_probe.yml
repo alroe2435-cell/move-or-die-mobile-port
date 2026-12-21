@@ -403,33 +403,80 @@ jobs:
           set -euo pipefail
           ROOT="work/source/recovered_source"
           OUT="work/source/patch_candidates"
-          mkdir -p "$OUT/original/Src/Menu" "$OUT/patched/Src/Menu"
+          mkdir -p "$OUT/original/Src/Menu" "$OUT/patched/Src/Menu" "$OUT/original/Engine" "$OUT/patched/Engine"
           cp "$ROOT/Src/Menu/SimpleStates.lua" "$OUT/original/Src/Menu/SimpleStates.lua"
           cp "$ROOT/Src/Menu/State_MakeList.lua" "$OUT/original/Src/Menu/State_MakeList.lua"
+          cp "$ROOT/Engine/slam.lua" "$OUT/original/Engine/slam.lua"
           python3 - <<'PY'
           from pathlib import Path
           root = Path("work/source/recovered_source")
-          out = Path("work/source/patch_candidates/patched/Src/Menu")
+          out = Path("work/source/patch_candidates/patched")
           simple = (root / "Src/Menu/SimpleStates.lua").read_text()
           old_spacing = "local spacing = nil"
           if simple.count(old_spacing) != 1:
               raise SystemExit("Expected exactly one spacing declaration")
-          (out / "SimpleStates.lua").write_text(simple.replace(old_spacing, "local spacing = 50", 1))
+          (out / "Src/Menu/SimpleStates.lua").write_text(simple.replace(old_spacing, "local spacing = 50", 1))
+
           make_list = (root / "Src/Menu/State_MakeList.lua").read_text()
           old_line = "    if 1 < lines then"
-          new_lines = "    local lineCount = type(lines) == \"table\" and #lines or lines" + chr(10) + "    if type(lineCount) == \"number\" and lineCount > 1 then"
+          new_lines = '    local lineCount = type(lines) == "table" and #lines or lines' + chr(10) + '    if type(lineCount) == "number" and lineCount > 1 then'
           if make_list.count(old_line) != 1:
               raise SystemExit("Expected exactly one getWrap comparison line")
-          (out / "State_MakeList.lua").write_text(make_list.replace(old_line, new_lines, 1))
+          (out / "Src/Menu/State_MakeList.lua").write_text(make_list.replace(old_line, new_lines, 1))
+
+          slam = (root / "Engine/slam.lua").read_text()
+          anchor = "local stop = love.audio.stop" + chr(10)
+          helper = """local function apply_low_pass_filter(source, value)
+            if type(source.setFilter) == "function" then
+              if type(value) == "number" and value > 0 then
+                local gain = math.max(0, math.min(1, value))
+                return source:setFilter({type = "lowpass", volume = 1, highgain = gain})
+              end
+              return source:setFilter()
+            end
+            if type(source.setLowPassFilter) == "function" then
+              return source:setLowPassFilter(value)
+            end
+          end
+          """
+          if "local function apply_low_pass_filter(source, value)" not in slam:
+              if slam.count(anchor) != 1:
+                  raise SystemExit("SLAM helper insertion point changed")
+              slam = slam.replace(anchor, anchor + helper, 1)
+          replacements = {
+              "    if s:isStopped() then": """    local stopped
+              if type(s.isStopped) == "function" then
+                stopped = s:isStopped()
+              else
+                stopped = not s:isPlaying()
+              end
+              if stopped then""",
+              "    instance:setLowPassFilter(self.lowPassFilter)": "    apply_low_pass_filter(instance, self.lowPassFilter)",
+              "    s_2:resume()": """    if type(s_2.resume) == "function" then
+                s_2:resume()
+              else
+                play_instance(s_2)
+              end""",
+              "    s:setLowPassFilter(v)": "    apply_low_pass_filter(s, v)",
+          }
+          for old, new in replacements.items():
+              if new in slam:
+                  continue
+              if slam.count(old) != 1:
+                  raise SystemExit(f"SLAM compatibility anchor changed or ambiguous: {old!r}")
+              slam = slam.replace(old, new, 1)
+          (out / "Engine/slam.lua").write_text(slam)
+
           (Path("work/source/patch_candidates/README.txt")).write_text(chr(10).join([
-              "Source-only candidate fixes generated from verified recovered Lua source.",
-              "Both candidates are syntax-checked with LuaJIT. They are not applied to the game tree.",
+              "Source-only candidate fixes generated from recovered original Lua source.",
+              "All candidates are syntax-checked with LuaJIT; they are not applied to the game tree in this workflow.",
               "No APK is built or downloaded.",
               "SimpleStates: initialize spacing to the existing intended value 50 before any state constructor runs.",
               "State_MakeList: normalize Font:getWrap second return as number or table before comparing.",
+              "Engine/slam: adapt removed LÖVE 11 Source methods isStopped/resume/setLowPassFilter to isPlaying/play/setFilter, retaining legacy fallbacks.",
           ]) + chr(10))
           PY
-          for file in "$OUT/patched/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/State_MakeList.lua"; do
+          for file in "$OUT/patched/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/State_MakeList.lua" "$OUT/patched/Engine/slam.lua"; do
             luajit -b "$file" /dev/null
             echo "LUAJIT_SYNTAX_PASS=$file"
           done
@@ -437,11 +484,17 @@ jobs:
           from pathlib import Path
           simple = Path("work/source/patch_candidates/patched/Src/Menu/SimpleStates.lua").read_text()
           make_list = Path("work/source/patch_candidates/patched/Src/Menu/State_MakeList.lua").read_text()
+          slam = Path("work/source/patch_candidates/patched/Engine/slam.lua").read_text()
           assert simple.count("local spacing = 50") == 1
           assert "local spacing = nil" not in simple
           assert 'local lineCount = type(lines) == "table" and #lines or lines' in make_list
           assert 'if type(lineCount) == "number" and lineCount > 1 then' in make_list
-          print("MENU_PATCH_CONTENT_CHECK=PASS")
+          assert "local function apply_low_pass_filter(source, value)" in slam
+          assert "stopped = not s:isPlaying()" in slam
+          assert "play_instance(s_2)" in slam
+          assert "apply_low_pass_filter(instance, self.lowPassFilter)" in slam
+          assert "apply_low_pass_filter(s, v)" in slam
+          print("MENU_AND_SLAM_PATCH_CONTENT_CHECK=PASS")
           PY
           cat > work/source/patch_candidates/menu_source_fix_regression.lua <<'LUA'
           local function normalizedLineCount(lines)
@@ -455,13 +508,57 @@ jobs:
           print("MENU_GETWRAP_COMPATIBILITY_TEST=PASS")
           LUA
           luajit work/source/patch_candidates/menu_source_fix_regression.lua
-          echo "MENU_SOURCE_FIX_VALIDATION=PASS"
+          cat > work/source/patch_candidates/slam_compatibility_regression.lua <<'LUA'
+          local nativeMethods = {}
+          function nativeMethods:play() self.playing = true end
+          function nativeMethods:stop() self.playing = false end
+          function nativeMethods:isPlaying() return self.playing end
+          function nativeMethods:tell() return 1 end
+          function nativeMethods:setLooping(v) self.looping = v end
+          function nativeMethods:setPitch(v) self.pitch = v end
+          function nativeMethods:setVolume(v) self.volume = v end
+          function nativeMethods:setFilter(v) self.filterSettings = v; self.filterCalls = (self.filterCalls or 0) + 1; return true end
+          function nativeMethods:pause() self.playing = false end
+          nativeMethods.__index = nativeMethods
+
+          love = {
+            audio = {
+              newSource = function(target, how)
+                return setmetatable({target = target, how = how, playing = false}, nativeMethods)
+              end,
+              stop = function() end
+            },
+            sound = {newSoundData = function(path) return path end}
+          }
+          _MIN_SOUND_REPEAT_DELAY = 0.03
+          dofile("work/source/patch_candidates/patched/Engine/slam.lua")
+
+          local source = love.audio.newSource("smoke-test.ogg", "stream")
+          local instance = love.audio.play(source)
+          assert(instance and instance.playing)
+          assert(instance.filterCalls == 1 and instance.filterSettings == nil,
+            "default zero low-pass value must disable filtering")
+          source:setLowPassFilter(0.25)
+          assert(instance.filterSettings.type == "lowpass")
+          assert(instance.filterSettings.volume == 1 and instance.filterSettings.highgain == 0.25)
+          source:pause()
+          source:resume()
+          assert(instance.playing and not source._paused, "resume must use the saved native play method")
+          love.audio.stop(source)
+          assert(source:getNumInstances() == 0)
+          print("SLAM_LOVE_11_5_COMPATIBILITY_TEST=PASS")
+          LUA
+          luajit work/source/patch_candidates/slam_compatibility_regression.lua
+          echo "MENU_AND_SLAM_SOURCE_FIX_VALIDATION=PASS"
           diff -u "$OUT/original/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/SimpleStates.lua" > "$OUT/SimpleStates-spacing.diff" || true
           diff -u "$OUT/original/Src/Menu/State_MakeList.lua" "$OUT/patched/Src/Menu/State_MakeList.lua" > "$OUT/State_MakeList-getWrap.diff" || true
+          diff -u "$OUT/original/Engine/slam.lua" "$OUT/patched/Engine/slam.lua" > "$OUT/SLAM-Love-11.5-compatibility.diff" || true
           echo "===== SimpleStates patch ====="
           cat "$OUT/SimpleStates-spacing.diff"
           echo "===== State_MakeList patch ====="
           cat "$OUT/State_MakeList-getWrap.diff"
+          echo "===== SLAM LÖVE 11.5 patch ====="
+          cat "$OUT/SLAM-Love-11.5-compatibility.diff"
 
       - name: Upload source-only evidence
         if: always()
