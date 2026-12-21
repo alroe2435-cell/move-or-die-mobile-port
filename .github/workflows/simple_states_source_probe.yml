@@ -396,6 +396,56 @@ jobs:
             nl -ba work/source/recovered_source/Engine/slam.lua | sed -n '1,100p'
           fi
 
+
+      - name: Prepare and syntax-check source-only fix candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="work/source/recovered_source"
+          OUT="work/source/patch_candidates"
+          mkdir -p "$OUT/original/Src/Menu" "$OUT/patched/Src/Menu"
+          cp "$ROOT/Src/Menu/SimpleStates.lua" "$OUT/original/Src/Menu/SimpleStates.lua"
+          cp "$ROOT/Src/Menu/State_MakeList.lua" "$OUT/original/Src/Menu/State_MakeList.lua"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("work/source/recovered_source")
+          out = Path("work/source/patch_candidates/patched/Src/Menu")
+          simple = (root / "Src/Menu/SimpleStates.lua").read_text()
+          old = "local spacing = nil"
+          if simple.count(old) != 1:
+              raise SystemExit("Expected exactly one 'local spacing = nil' in SimpleStates.lua")
+          simple = simple.replace(old, "local spacing = 50", 1)
+          (out / "SimpleStates.lua").write_text(simple)
+
+          make_list = (root / "Src/Menu/State_MakeList.lua").read_text()
+          old_block = """    local w, lines = desc.font:getWrap(description, desc.limit)
+    if 1 < lines then"""
+          new_block = """    local w, lines = desc.font:getWrap(description, desc.limit)
+    local lineCount = type(lines) == "table" and #lines or lines
+    if type(lineCount) == "number" and lineCount > 1 then"""
+          if make_list.count(old_block) != 1:
+              raise SystemExit("Expected exactly one getWrap number-comparison block in State_MakeList.lua")
+          make_list = make_list.replace(old_block, new_block, 1)
+          (out / "State_MakeList.lua").write_text(make_list)
+          PY
+          for file in "$OUT/patched/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/State_MakeList.lua"; do
+            luajit -b "$file" /dev/null
+            echo "LUAJIT_SYNTAX_PASS=$file"
+          done
+          diff -u "$OUT/original/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/SimpleStates.lua" > "$OUT/SimpleStates-spacing.diff" || true
+          diff -u "$OUT/original/Src/Menu/State_MakeList.lua" "$OUT/patched/Src/Menu/State_MakeList.lua" > "$OUT/State_MakeList-getWrap.diff" || true
+          cat > "$OUT/README.txt" <<'EOF'
+          These are source-only candidate fixes generated from verified recovered source.
+          They are syntax-checked with LuaJIT. They are NOT applied to the game tree and no APK is built.
+          SimpleStates: initialize the shared spacing upvalue to the same value (50) that Play.initialize assigns.
+          State_MakeList: normalize Font:getWrap's second return (number in older API, table in current LÖVE) before comparing.
+          EOF
+          echo "===== SimpleStates patch ====="
+          cat "$OUT/SimpleStates-spacing.diff"
+          echo "===== State_MakeList patch ====="
+          cat "$OUT/State_MakeList-getWrap.diff"
+
       - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
