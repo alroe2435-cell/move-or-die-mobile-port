@@ -416,11 +416,11 @@ jobs:
               raise SystemExit("Expected exactly one spacing declaration")
           (out / "SimpleStates.lua").write_text(simple.replace(old_spacing, "local spacing = 50", 1))
           make_list = (root / "Src/Menu/State_MakeList.lua").read_text()
-          old_block = "    local w, lines = desc.font:getWrap(description, desc.limit)\\n    if 1 < lines then"
-          new_block = "    local w, lines = desc.font:getWrap(description, desc.limit)\\n    local lineCount = type(lines) == \"table\" and #lines or lines\\n    if type(lineCount) == \"number\" and lineCount > 1 then"
-          if make_list.count(old_block) != 1:
-              raise SystemExit("Expected exactly one getWrap comparison block")
-          (out / "State_MakeList.lua").write_text(make_list.replace(old_block, new_block, 1))
+          old_line = "    if 1 < lines then"
+          new_lines = "    local lineCount = type(lines) == \"table\" and #lines or lines\\n    if type(lineCount) == \"number\" and lineCount > 1 then"
+          if make_list.count(old_line) != 1:
+              raise SystemExit("Expected exactly one getWrap comparison line")
+          (out / "State_MakeList.lua").write_text(make_list.replace(old_line, new_lines, 1))
           (Path("work/source/patch_candidates/README.txt")).write_text(
               "Source-only candidate fixes generated from verified recovered Lua source.\\n"
               "Both candidates are syntax-checked with LuaJIT. They are not applied to the game tree.\\n"
