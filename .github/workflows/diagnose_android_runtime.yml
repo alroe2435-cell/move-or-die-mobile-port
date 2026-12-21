@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "ai-repair/networkplay-module-audit"
+      - "fix/android-logical-vs-physical-display"
     paths:
       - "diagnostics/retest.txt"
   workflow_run:
