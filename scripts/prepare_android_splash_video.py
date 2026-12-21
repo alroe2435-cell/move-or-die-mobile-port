@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the original Move or Die splash WebM files for LÖVE Android.
+"""Prepare every original Move or Die menu WebM file for LÖVE Android.
 
 The original WebM files are retained in the game archive. Android playback uses
 lossless-in-content JPEG frame sequences generated from those exact videos;
@@ -75,7 +75,7 @@ end""",
       self.width = self.frameImage:getWidth()
       self.height = self.frameImage:getHeight()
     end
-    print("[AndroidVideo] Loaded original splash frames: " .. #frames .. " from " .. filename)
+    print("[AndroidVideo] Loaded original video frames: " .. #frames .. " from " .. filename)
     return true
   end
 """
