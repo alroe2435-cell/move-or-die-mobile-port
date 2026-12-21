@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Inspect original EL loader and decoder. No APK build.
+Source-only Lua recovery trigger. Inspect decrypted game loader/converter for EL decoding. No APK build.
