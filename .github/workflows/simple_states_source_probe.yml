@@ -126,6 +126,36 @@ jobs:
             sha256sum work/source/SimpleStates.lua
           fi
 
+
+      - name: Inspect original .el source candidates without converting them
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/source/el_forensics
+          find work/src_engine work/decrypted -type f -iname '*.el' -print | sort > work/source/el_forensics/all_el_files.txt
+          find work/src_engine work/decrypted -type f -iname 'SimpleStates.el' -print -quit > work/source/el_forensics/simplestates_el_path.txt
+          TARGET="$(cat work/source/el_forensics/simplestates_el_path.txt)"
+          if [ -n "$TARGET" ]; then
+            echo "SIMPLESTATES_EL=$TARGET"
+            file "$TARGET" | tee work/source/el_forensics/file_type.txt
+            stat -c 'SIZE=%s' "$TARGET" | tee work/source/el_forensics/size.txt
+            sha256sum "$TARGET" | tee work/source/el_forensics/sha256.txt
+            od -An -tx1 -N64 "$TARGET" | tee work/source/el_forensics/first_64_bytes.txt
+            strings -n 4 "$TARGET" | head -n 300 > work/source/el_forensics/strings.txt
+            cp "$TARGET" work/source/el_forensics/SimpleStates.el.raw
+            if grep -Iq . "$TARGET"; then
+              cp "$TARGET" work/source/el_forensics/SimpleStates.el.readable_candidate.txt
+              echo "EL_LOOKS_TEXTUAL=true" | tee work/source/el_forensics/text_check.txt
+            else
+              echo "EL_LOOKS_TEXTUAL=false" | tee work/source/el_forensics/text_check.txt
+            fi
+          else
+            echo "No SimpleStates.el found." | tee work/source/el_forensics/file_type.txt
+          fi
+          echo "EL_FILE_COUNT=$(wc -l < work/source/el_forensics/all_el_files.txt)"
+          echo "===== Related archive paths ====="
+          grep -Ei 'SimpleStates|Menu/(State|init)|Loveframes/objects/(list|multichoice)' work/source/all_files.txt || true
+
       - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
