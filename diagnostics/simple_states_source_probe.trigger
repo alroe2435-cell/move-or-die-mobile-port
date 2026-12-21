@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Run focused LuaJIT 2.0 .luac sidecar recovery. No APK build.
+Source-only Lua recovery trigger. Include CustomError.lua and slam.lua. No APK build.
