@@ -22,6 +22,7 @@ on:
       - ".github/workflows/love_mod_source_inventory.yml"
       - ".github/workflows/rendering_system_source_probe.yml"
       - ".github/workflows/simple_states_source_probe.yml"
+      - ".github/workflows/inspect_analytics_source.yml"
       - "scripts/ai_repair_agent.py"
       - "scripts/apply_android_runtime_patches.py"
       - "scripts/android_runtime_patches.json"
