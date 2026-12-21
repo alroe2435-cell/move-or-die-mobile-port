@@ -855,6 +855,22 @@ jobs:
                   raise SystemExit("SLAM helper insertion point differs from recovered source; refusing an unsafe edit.")
               source = source.replace(anchor, anchor + helper, 1)
 
+          stopped_function = "local function remove_stopped(sources)"
+          stopped_function_new = newline.join([
+              "local function remove_stopped(sources, paused)",
+              "  if paused then",
+              "    return",
+              "  end"
+          ])
+          if stopped_function_new not in source:
+              if source.count(stopped_function) != 1:
+                  raise SystemExit("SLAM stopped-source helper anchor changed; refusing an unsafe edit.")
+              source = source.replace(stopped_function, stopped_function_new, 1)
+          if source.count("remove_stopped(self.instances)") == 2:
+              source = source.replace("remove_stopped(self.instances)", "remove_stopped(self.instances, self._paused)")
+          elif source.count("remove_stopped(self.instances, self._paused)") != 2:
+              raise SystemExit("SLAM stopped-source call sites changed; refusing an unsafe edit.")
+
           replacements = {
               "    if s:isStopped() then": newline.join([
                   "    local stopped",
