@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Try Python LuaJIT 2.1 decompiler with debug lines. No APK build.
+Source-only Lua recovery trigger. Inspect original main.lua/conf.lua bootstrap and module loader contract. No APK build.
