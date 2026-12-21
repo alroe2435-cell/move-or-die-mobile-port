@@ -48,6 +48,11 @@ def inspect_png(path: Path) -> dict[str, float | int]:
     sampled = visible = 0
     luminance_sum = 0.0
     buckets: set[tuple[int, int, int]] = set()
+    # Ignore Android status/navigation bars: judge the actual game viewport.
+    center_samples = 0
+    center_luminance_sum = 0.0
+    center_luminance_sq_sum = 0.0
+    center_buckets: set[tuple[int, int, int]] = set()
     cursor = 0
     for y in range(height):
         filter_type = raw[cursor]
@@ -84,6 +89,11 @@ def inspect_png(path: Path) -> dict[str, float | int]:
                 if luminance > 12:
                     visible += 1
                 buckets.add((red >> 5, green >> 5, blue >> 5))
+                if height * 0.08 <= y < height * 0.92 and width * 0.05 <= x < width * 0.95:
+                    center_samples += 1
+                    center_luminance_sum += luminance
+                    center_luminance_sq_sum += luminance * luminance
+                    center_buckets.add((red >> 4, green >> 4, blue >> 4))
         previous = row
 
     return {
@@ -92,6 +102,8 @@ def inspect_png(path: Path) -> dict[str, float | int]:
         "mean_luminance": round(luminance_sum / max(sampled, 1), 2),
         "non_dark_fraction": round(visible / max(sampled, 1), 4),
         "color_buckets": len(buckets),
+        "viewport_color_buckets": len(center_buckets),
+        "viewport_luminance_stddev": round(max(0.0, center_luminance_sq_sum / max(center_samples, 1) - (center_luminance_sum / max(center_samples, 1)) ** 2) ** 0.5, 2),
     }
 
 
@@ -106,7 +118,8 @@ def main() -> int:
         return 2
     for key, value in result.items():
         print(f"SCREENSHOT_{key.upper()}={value}")
-    if result["mean_luminance"] < 1.0 or result["non_dark_fraction"] < 0.005 or result["color_buckets"] < 4:
+    if (result["mean_luminance"] < 1.0 or result["non_dark_fraction"] < 0.005 or result["color_buckets"] < 4
+            or result["viewport_color_buckets"] < 8 or result["viewport_luminance_stddev"] < 3.0):
         print("SCREENSHOT_VISUAL=FAIL_BLANK_OR_BLACK")
         return 1
     print("SCREENSHOT_VISUAL=PASS")
