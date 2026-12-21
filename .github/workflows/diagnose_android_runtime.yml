@@ -6,7 +6,6 @@ on:
     branches:
       - "ai-repair/networkplay-module-audit"
       - "fix/android-logical-vs-physical-display"
-      - "fix/android-logical-vs-physical-display"
     paths:
       - "diagnostics/retest.txt"
   workflow_run:
@@ -16,6 +15,7 @@ on:
       - completed
     branches:
       - "ai-repair/networkplay-module-audit"
+      - "fix/android-logical-vs-physical-display"
 
 concurrency:
   group: move-or-die-runtime-check
