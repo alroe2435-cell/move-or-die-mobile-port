@@ -1,4 +1,4 @@
 BUILD_RUN_ID=50848871142
 
 Pinned APK build: #435 (run ID 50848871142), commit aed7d66fbe8360da4b1550fa1c46955ca2e82bb6.
-Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Dispatcher configuration refreshed for build 435. Do not use a latest-build lookup and do not rebuild the APK.
+Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Dispatcher shell validation corrected; exact build 435 retest. Do not use a latest-build lookup and do not rebuild the APK.
