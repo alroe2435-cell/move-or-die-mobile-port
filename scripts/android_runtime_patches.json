@@ -5,6 +5,12 @@
       "old": "  local w, lines = text_2.font:getWrap(noteText, text_2.limit)\n  text_2.staticy = 375 - (lines - 1) * text_2.font:getHeight() * text_2.lineSpacing",
       "new": "  local w, lines = text_2.font:getWrap(noteText, text_2.limit)\n  local lineCount = type(lines) == \"table\" and #lines or tonumber(lines) or 1\n  text_2.staticy = 375 - (lineCount - 1) * text_2.font:getHeight() * text_2.lineSpacing",
       "expected_count": 1
+    },
+    {
+      "path": "Src/Menu/RebindingState.lua",
+      "old": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\n    height = lines * text.font:getLineHeight()",
+      "new": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\n    local lineCount = type(lines) == \"table\" and #lines or tonumber(lines) or 1\n    height = lineCount * text.font:getLineHeight()",
+      "expected_count": 1
     }
   ]
 }
