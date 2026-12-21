@@ -101,6 +101,32 @@ jobs:
                 esac
               done < <(find "$ROOT" -type f -iname 'Control.*' -print0)
             done
+            for ROOT in work/game_root work/src_engine; do
+              while IFS= read -r -d '' FILE; do
+                echo "===== BUTTON_GROUPS_CANDIDATE=$FILE ====="
+                stat -c 'SIZE_BYTES=%s' "$FILE"
+                file "$FILE" || true
+                sha256sum "$FILE" || true
+                od -An -tx1 -N32 "$FILE" || true
+                case "$FILE" in
+                  *.lua)
+                    echo "----- BUTTON GROUP SOURCE -----"
+                    nl -ba "$FILE" | sed -n '1,260p'
+                    ;;
+                  *.luac)
+                    OUT="${FILE}.decompile.lua"
+                    "$DECODER" "$FILE" "$OUT" --decompile >"$OUT.log" 2>&1 || true
+                    if [ -s "$OUT" ]; then
+                      echo "----- BUTTON GROUP DECOMPILED -----"
+                      nl -ba "$OUT" | sed -n '1,300p'
+                    else
+                      echo "BUTTON_GROUP_DECOMPILE=NO_OUTPUT"
+                      tail -n 20 "$OUT.log" || true
+                    fi
+                    ;;
+                esac
+              done < <(find "$ROOT" -type f -iname 'Control_ButtonGroups.*' -print0)
+            done
           } > "$REPORT"
           cat "$REPORT"
           if ! grep -q 'CANDIDATE=' "$REPORT"; then
