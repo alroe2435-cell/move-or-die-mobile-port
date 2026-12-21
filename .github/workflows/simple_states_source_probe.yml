@@ -472,6 +472,72 @@ jobs:
           cat work/source/ljd/SimpleStates-lines-45-100.txt 2>/dev/null || true
           cat work/source/ljd/SimpleStates-spacing.txt 2>/dev/null || true
 
+
+      - name: Recover source from original LuaJIT 2.0 .luac sidecars
+        shell: bash
+        run: |
+          set -euo pipefail
+          DECODER="$(find work/tools/decompiler -type f -name lua-decompiler -print -quit)"
+          if [ -z "$DECODER" ]; then
+            echo "::error::Pinned LuaJIT decompiler is missing."
+            exit 1
+          fi
+          chmod +x "$DECODER"
+          mkdir -p work/source/luac_recovery/raw work/source/luac_recovery/output work/source/recovered_source
+          TARGETS=(
+            "Src/Menu/SimpleStates.luac"
+            "Src/Menu/init.luac"
+            "Src/Menu/State.luac"
+            "Src/Menu/State_MakeList.luac"
+            "Engine/Loader.luac"
+            "Engine/LoaderThread.luac"
+            "Engine/GameSetup.luac"
+            "Engine/GlobalVariables.luac"
+          )
+          : > work/source/luac_recovery/results.txt
+          for rel in "${TARGETS[@]}"; do
+            input="work/source/asset_luac/$rel"
+            [ -s "$input" ] || continue
+            safe="${rel//\//__}"
+            cp "$input" "work/source/luac_recovery/raw/$safe"
+            echo "===== MODULE=$rel =====" | tee -a work/source/luac_recovery/results.txt
+            od -An -tx1 -N8 "$input" | tee -a work/source/luac_recovery/results.txt
+            for mode in --decompile --deobfuscate; do
+              output="work/source/luac_recovery/output/$safe$mode.txt"
+              log="work/source/luac_recovery/output/$safe$mode.log"
+              timeout 120s "$DECODER" "$input" "$output" "$mode" > "$log" 2>&1 || true
+              if [ -s "$output" ]; then
+                bytes="$(wc -c < "$output")"
+                echo "$mode OUTPUT_BYTES=$bytes" | tee -a work/source/luac_recovery/results.txt
+                if luajit -b "$output" /dev/null > "$log.compile" 2>&1; then
+                  echo "$mode LUAJIT_SYNTAX=PASS" | tee -a work/source/luac_recovery/results.txt
+                  relout="${rel%.luac}.lua"
+                  dest="work/source/recovered_source/$relout"
+                  mkdir -p "$(dirname "$dest")"
+                  cp "$output" "$dest"
+                  if [ "$rel" = "Src/Menu/SimpleStates.luac" ]; then
+                    sha256sum "$dest" | tee work/source/luac_recovery/SimpleStates-recovered.sha256
+                    nl -ba "$dest" | sed -n '1,180p' | tee work/source/luac_recovery/SimpleStates-source.txt
+                    grep -n -C 8 'spacing' "$dest" | tee work/source/luac_recovery/SimpleStates-spacing.txt || true
+                  fi
+                  break
+                else
+                  echo "$mode LUAJIT_SYNTAX=FAIL" | tee -a work/source/luac_recovery/results.txt
+                  cat "$log.compile" >> work/source/luac_recovery/results.txt
+                fi
+              else
+                echo "$mode OUTPUT_EMPTY" | tee -a work/source/luac_recovery/results.txt
+              fi
+              cat "$log" >> work/source/luac_recovery/results.txt
+            done
+          done
+          echo "===== .luac recovery summary ====="
+          cat work/source/luac_recovery/results.txt
+          echo "===== recovered SimpleStates source ====="
+          cat work/source/luac_recovery/SimpleStates-source.txt 2>/dev/null || true
+          echo "===== spacing references ====="
+          cat work/source/luac_recovery/SimpleStates-spacing.txt 2>/dev/null || true
+
       - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
