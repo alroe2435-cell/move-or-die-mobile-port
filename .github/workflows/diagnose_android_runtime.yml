@@ -68,7 +68,7 @@ jobs:
           set -euo pipefail
           mkdir -p diagnostics
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
-          BUILD_RUN_ID="$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
+            BUILD_RUN_ID="$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
             TARGET_SHA="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
             BUILD_SHA="$TARGET_SHA"
           else
