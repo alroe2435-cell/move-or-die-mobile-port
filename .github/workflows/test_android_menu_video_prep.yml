@@ -1,0 +1,36 @@
+name: Validate Android Menu Video Preparation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "ai-repair/**"
+    paths:
+      - "scripts/prepare_android_splash_video.py"
+      - "tests/test_prepare_android_splash_video.py"
+      - ".github/workflows/test_android_menu_video_prep.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  source-tests:
+    name: Menu video preparation source tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile preparation script and regression tests
+        run: |
+          python -m py_compile scripts/prepare_android_splash_video.py
+          python -m py_compile tests/test_prepare_android_splash_video.py
+
+      - name: Run menu WebM regression tests
+        run: python -m unittest discover -s tests -p 'test_prepare_android_splash_video.py' -v
