@@ -6,6 +6,7 @@ on:
       - fix/android-logical-vs-physical-display
     paths:
       - "diagnostics/retest.txt"
+      - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
 
 permissions:
   actions: write
@@ -15,6 +16,8 @@ jobs:
   dispatch:
     runs-on: ubuntu-latest
     steps:
+      - name: Check out pinned diagnosis configuration
+        uses: actions/checkout@v4
       - name: Dispatch exact pinned APK emulator test
         env:
           GH_TOKEN: ${{ github.token }}
