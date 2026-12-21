@@ -433,6 +433,29 @@ jobs:
             luajit -b "$file" /dev/null
             echo "LUAJIT_SYNTAX_PASS=$file"
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          simple = Path("work/source/patch_candidates/patched/Src/Menu/SimpleStates.lua").read_text()
+          make_list = Path("work/source/patch_candidates/patched/Src/Menu/State_MakeList.lua").read_text()
+          assert simple.count("local spacing = 50") == 1
+          assert "local spacing = nil" not in simple
+          assert 'local lineCount = type(lines) == "table" and #lines or lines' in make_list
+          assert 'if type(lineCount) == "number" and lineCount > 1 then' in make_list
+          print("MENU_PATCH_CONTENT_CHECK=PASS")
+          PY
+          cat > work/source/patch_candidates/menu_source_fix_regression.lua <<'LUA'
+          local function normalizedLineCount(lines)
+            return type(lines) == "table" and #lines or lines
+          end
+          assert(normalizedLineCount(1) == 1)
+          assert(normalizedLineCount(3) == 3)
+          assert(normalizedLineCount({"one"}) == 1)
+          assert(normalizedLineCount({"one", "two"}) == 2)
+          assert(normalizedLineCount(nil) == nil)
+          print("MENU_GETWRAP_COMPATIBILITY_TEST=PASS")
+          LUA
+          luajit work/source/patch_candidates/menu_source_fix_regression.lua
+          echo "MENU_SOURCE_FIX_VALIDATION=PASS"
           diff -u "$OUT/original/Src/Menu/SimpleStates.lua" "$OUT/patched/Src/Menu/SimpleStates.lua" > "$OUT/SimpleStates-spacing.diff" || true
           diff -u "$OUT/original/Src/Menu/State_MakeList.lua" "$OUT/patched/Src/Menu/State_MakeList.lua" > "$OUT/State_MakeList-getWrap.diff" || true
           echo "===== SimpleStates patch ====="
