@@ -1,1 +1,1 @@
-Source-only Lua recovery trigger. Extract verified readable Lua sidecars from assets.zip. No APK build.
+Source-only Lua recovery trigger. Decompile the original LuaJIT 2.0 .luac sidecars. No APK build.
