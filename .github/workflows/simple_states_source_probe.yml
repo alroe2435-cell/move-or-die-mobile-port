@@ -157,6 +157,56 @@ jobs:
           echo "===== Related archive paths ====="
           grep -Ei 'SimpleStates|Menu/(State|init)|Loveframes/objects/(list|multichoice)' work/source/all_files.txt || true
 
+
+      - name: Extract original .el loader and decoder implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/source/loader_context
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, shutil
+
+          root = Path("work/src_engine")
+          out = Path("work/source/loader_context")
+          patterns = re.compile(r"\\.el|decrypt|encrypt|decode|encode|cipher|loadstring|loadfile|loadchunk|loadfiledata", re.I)
+          hits = []
+          copied = []
+          for p in sorted(root.rglob("*.lua")):
+              try:
+                  text = p.read_text(errors="replace")
+              except OSError:
+                  continue
+              lines = text.splitlines()
+              selected = [(i, line) for i, line in enumerate(lines, 1) if patterns.search(line)]
+              if not selected:
+                  continue
+              hits.append(f"===== {p} =====")
+              for i, line in selected:
+                  hits.append(f"{i}: {line[:600]}")
+              target = out / p.relative_to(root)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(p, target)
+              copied.append(str(target))
+          (out / "loader_decode_search.txt").write_text("\\n".join(hits) + "\\n")
+          (out / "copied_files.txt").write_text("\\n".join(copied) + "\\n")
+          print(f"FILES_WITH_LOADER_OR_DECODE_REFERENCES={len(copied)}")
+          for p in copied:
+              print(p)
+          PY
+          echo "===== .el loader/decode references ====="
+          sed -n '1,500p' work/source/loader_context/loader_decode_search.txt
+          echo "===== Original menu .el companions ====="
+          for rel in Src/Menu/State.el Src/Menu/State_MakeList.el Src/Menu/init.el; do
+            candidate="work/src_engine/$rel"
+            if [ -f "$candidate" ]; then
+              mkdir -p "work/source/loader_context/companions/$(dirname "$rel")"
+              cp "$candidate" "work/source/loader_context/companions/$rel"
+              file "$candidate"
+              sha256sum "$candidate"
+            fi
+          done
+
       - name: Upload source-only evidence
         if: always()
         uses: actions/upload-artifact@v4
