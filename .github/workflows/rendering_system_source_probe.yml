@@ -7,6 +7,7 @@ on:
       - debug/rendering-system-source-recovery
       - fix/android-mod-loader-portability
       - "ai-repair/networkplay-module-audit"
+      - "fix/android-logical-vs-physical-display"
     paths:
       - ".github/workflows/rendering_system_source_probe.yml"
   workflow_dispatch:
@@ -37,6 +38,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/downloads work/source
           gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "assets.zip" --dir work/downloads
+          gh release download Fun --repo "$GITHUB_REPOSITORY" --pattern "Decrypted_MoD_Code.zip" --dir work/downloads
           ASSETS="work/downloads/assets.zip"
           ENTRY="Engine/RenderingSystem.luac"
           unzip -Z1 "$ASSETS" | grep -Fx "$ENTRY"
@@ -127,6 +129,68 @@ jobs:
           grep -n -i -C 5 -E 'loadMods|loadLocalMods|loadSteamMods|Steam|Workshop|modList|registeredFileMods|love[.]filesystem' work/source/ModManager-bytecode.txt work/source/ModManager-strings.txt > work/source/ModManager-loader-paths.txt || true
           sha256sum work/source/ModManager.input.luac | tee -a work/source/ModManager-report.txt
           test -s work/source/ModManager-bytecode.txt
+
+
+      - name: Probe original menu setCustomRender implementation and callers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import re
+          out = Path("work/source")
+          report = []
+          needles = (b"setCustomRender", b"customRender", b"custom_render")
+          for archive in (Path("work/downloads/assets.zip"), Path("work/downloads/Decrypted_MoD_Code.zip")):
+              report.append(f"ARCHIVE {archive.name}")
+              with ZipFile(archive) as z:
+                  names = [n for n in z.namelist() if not n.endswith("/")]
+                  candidates = [n for n in names if re.search(r"(^|/)Src/Menu/init\\.(lua|luac|el)$", n, re.I)]
+                  report.append(f"MENU_INIT_CANDIDATES={candidates}")
+                  for name in candidates:
+                      data = z.read(name)
+                      dest = out / (archive.stem.replace(".", "_") + "__" + name.replace("/", "__"))
+                      dest.write_bytes(data)
+                      report.append(f"EXTRACTED {name} -> {dest} bytes={len(data)} prefix={data[:8].hex()}")
+                  hits = []
+                  for name in names:
+                      if not name.lower().endswith((".lua", ".luac", ".el")):
+                          continue
+                      info = z.getinfo(name)
+                      if info.file_size > 12_000_000:
+                          continue
+                      try:
+                          data = z.read(name)
+                      except Exception as exc:
+                          report.append(f"READ_ERROR {name}: {exc}")
+                          continue
+                      if any(n in data for n in needles):
+                          dest = out / (archive.stem.replace(".", "_") + "__HIT__" + name.replace("/", "__"))
+                          dest.write_bytes(data)
+                          hits.append((name, len(data), dest.name, data[:8].hex()))
+                  report.append(f"SYMBOL_HITS={len(hits)}")
+                  report.extend(f"HIT {name} bytes={size} saved={dest} prefix={prefix}" for name,size,dest,prefix in hits)
+          Path("work/source/setCustomRender-probe.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
+          PY
+          echo "=== Text/bytecode strings in recovered menu and symbol hits ==="
+          for f in work/source/*Menu*init* work/source/*HIT*; do
+            [ -f "$f" ] || continue
+            echo "===== $f ====="
+            file "$f" || true
+            strings -a -n 4 "$f" | grep -i -C 5 -E 'setCustomRender|customRender|render|menu' | head -n 240 || true
+            if head -c 4 "$f" | grep -q         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RenderingSystem-Recovered-Source
+          path: work/source/
+          if-no-files-found: warn
+          retention-days: 14
+\\x1bLJ'; then
+              luajit -bl "$f" 2>&1 | grep -i -C 5 -E 'setCustomRender|customRender|render' | head -n 240 || true
+            fi
+          done
 
       - name: Upload recovered source and evidence
         if: always()
