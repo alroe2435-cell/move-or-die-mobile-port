@@ -94,25 +94,25 @@ def main() -> None:
     )
     patch(
         "Engine/RenderingSystem.lua",
-        "local postFinalScreen = nil\\n",
-        "local postFinalScreen = nil\\n"
-        "local function drawRenderCanvas(canvas)\\n"
-        '  if love._os == "Android" and canvas and love.graphics.getCanvas() == nil then\\n'
-        "    local windowWidth, windowHeight = love.graphics.getDimensions()\\n"
-        "    local canvasWidth, canvasHeight = canvas:getDimensions()\\n"
-        "    if windowWidth > 0 and windowHeight > 0 and canvasWidth > 0 and canvasHeight > 0 then\\n"
-        '      if not RenderingSystem._androidCanvasScaleLogged then\\n'
-        '        RenderingSystem._androidCanvasScaleLogged = true\\n'
-        '        print("[AndroidRender] screen blit scale; window=" .. tostring(windowWidth) .. "x" .. tostring(windowHeight)\\n'
-        '          .. "; canvas=" .. tostring(canvasWidth) .. "x" .. tostring(canvasHeight)\\n'
-        '          .. "; scale=" .. tostring(windowWidth / canvasWidth) .. "x" .. tostring(windowHeight / canvasHeight))\\n'
-        "      end\\n"
-        "      love.graphics.draw(canvas, 0, 0, 0, windowWidth / canvasWidth, windowHeight / canvasHeight)\\n"
-        "      return\\n"
-        "    end\\n"
-        "  end\\n"
-        "  love.graphics.draw(canvas)\\n"
-        "end\\n",
+        "local postFinalScreen = nil\n",
+        "local postFinalScreen = nil\n"
+        "local function drawRenderCanvas(canvas)\n"
+        '  if love._os == "Android" and canvas and love.graphics.getCanvas() == nil then\n'
+        "    local windowWidth, windowHeight = love.graphics.getDimensions()\n"
+        "    local canvasWidth, canvasHeight = canvas:getDimensions()\n"
+        "    if windowWidth > 0 and windowHeight > 0 and canvasWidth > 0 and canvasHeight > 0 then\n"
+        '      if not RenderingSystem._androidCanvasScaleLogged then\n'
+        '        RenderingSystem._androidCanvasScaleLogged = true\n'
+        '        print("[AndroidRender] screen blit scale; window=" .. tostring(windowWidth) .. "x" .. tostring(windowHeight)\n'
+        '          .. "; canvas=" .. tostring(canvasWidth) .. "x" .. tostring(canvasHeight)\n'
+        '          .. "; scale=" .. tostring(windowWidth / canvasWidth) .. "x" .. tostring(windowHeight / canvasHeight))\n'
+        "      end\n"
+        "      love.graphics.draw(canvas, 0, 0, 0, windowWidth / canvasWidth, windowHeight / canvasHeight)\n"
+        "      return\n"
+        "    end\n"
+        "  end\n"
+        "  love.graphics.draw(canvas)\n"
+        "end\n",
         "local function drawRenderCanvas(canvas)",
         "Android logical-window canvas scaling helper",
     )
