@@ -1166,6 +1166,15 @@ jobs:
                           flags.fullscreentype = "desktop"
                       end
                   end
+                  -- Android's fullscreen surface and orientation are owned by GameActivity.
+                  -- Reconfiguring the SDL window during startup can tear down the surface
+                  -- and cause SDL to emit quit while LÖVE is still initializing.
+                  local isAndroid = love.system and type(love.system.getOS) == "function"
+                      and love.system.getOS() == "Android"
+                  if isAndroid then
+                      print("[AndroidCompatibility] Keeping Activity-owned fullscreen surface; skipped native setMode")
+                      return true
+                  end
                   return originalSetMode(width, height, flags)
               end
           end
@@ -1412,6 +1421,7 @@ jobs:
           # Execute a small mocked-runtime test so removed 0.9.1 APIs cannot silently regress.
           cat > work/test_android_compat.lua <<'LUA'
           local modeFlags
+          local modeCallCount = 0
           local blendCalls = {}
           local stencilCalls = {}
           local stencilTestCalls = {}
@@ -1424,7 +1434,11 @@ jobs:
               system = { getOS = function() return "Android" end },
               filesystem = { getSaveDirectory = function() return "/save" end },
               window = {
-                  setMode = function(_, _, flags) modeFlags = flags; return true end,
+                  setMode = function(_, _, flags)
+                      modeCallCount = modeCallCount + 1
+                      modeFlags = flags
+                      return true
+                  end,
                   setTitle = function() return true end
               },
               graphics = {
@@ -1452,9 +1466,15 @@ jobs:
           assert(love.graphics.isSupported("canvas"), "canvas should be supported in LÖVE 11")
           assert(love.graphics.isSupported("shader"), "shader should be supported in LÖVE 11")
           assert(not love.graphics.isSupported("dxt"), "DXT should be false when no DXT format exists")
-          assert(love.window.setMode(960, 540, { fsaa = 4, fullscreentype = "normal" }), "setMode wrapper failed")
-          assert(modeFlags.msaa == 4 and modeFlags.fsaa == nil, "legacy fsaa flag was not translated")
-          assert(modeFlags.fullscreentype == "desktop", "legacy fullscreen type was not translated")
+          assert(love.window.setMode(960, 540, { fsaa = 4, fullscreentype = "normal" }), "Android setMode wrapper failed")
+          assert(modeCallCount == 0, "Android must keep the Activity-owned SDL surface instead of recreating its native window")
+          assert(modeFlags.msaa == 4 and modeFlags.fsaa == nil, "legacy fsaa flag translation regressed")
+          assert(modeFlags.fullscreentype == "desktop", "legacy fullscreen type translation regressed")
+          love.system.getOS = function() return "Windows" end
+          assert(love.window.setMode(960, 540, { fsaa = 2, fullscreentype = "normal" }), "desktop setMode wrapper failed")
+          assert(modeCallCount == 1, "desktop setMode must still call the native LÖVE implementation")
+          assert(modeFlags.msaa == 2 and modeFlags.fsaa == nil, "desktop fsaa flag translation regressed")
+          assert(modeFlags.fullscreentype == "desktop", "desktop fullscreen type translation regressed")
 
           love.graphics.setBlendMode("additive")
           assert(blendCalls[#blendCalls][1] == "add", "legacy additive blend mode was not translated")
