@@ -53,6 +53,7 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("local cap = (_FPScap == 0) and 0 or (1/_FPScap);", main)
             self.assertNotIn("local cap = (_FPSCap == 0)", main)
             self.assertIn('(love._os == "Android" or love.window.isOpen())', main)
+            self.assertIn('(love._os == "Android" or shouldDraw)', main)
             self.assertIn("[AndroidRender] loop #", main)
             self.assertIn("[AndroidRender] love.draw reached #", main)
             self.assertIn("[AndroidRender] RenderingSystem:render reached", (root / "Engine" / "RenderingSystem.lua").read_text(encoding="utf-8"))
