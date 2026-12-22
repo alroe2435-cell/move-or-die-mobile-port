@@ -1,1 +1,1 @@
-Trigger a build and preserve original RenderingSystem source evidence for the zero-pixel Android canvas investigation.
+Trigger a build for the Android UI coordinate scaling repair; preserve original RenderingSystem and VideoPlayer source evidence.
