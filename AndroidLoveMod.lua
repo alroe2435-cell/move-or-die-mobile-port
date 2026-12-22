@@ -1621,7 +1621,10 @@ function AndroidLoveMod.install(love)
   end
 
   function mod.renderGame(zoom, localZoom, cameraX, cameraY, cameraRotation)
-    renderPass("game")
+    -- World-space objects must use the active camera transform. Without this,
+    -- the original game keeps updating and playing audio while its world
+    -- sprites are drawn at untransformed world coordinates (often off-screen).
+    renderPass("game", makeCameraTransform(zoom, localZoom, cameraX, cameraY, cameraRotation))
   end
 
   function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)
