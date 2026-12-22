@@ -58,7 +58,7 @@ def main() -> None:
         "main.lua",
         'function love.draw()\n\tPerfCounters.start("render")',
         'function love.draw()\n'
-        '  if love._os == "Android" and androidDrawProbeCount < 3 then\n'
+        '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and androidDrawProbeCount < 3 then\n'
         '    androidDrawProbeCount = androidDrawProbeCount + 1\n'
         '    print("[AndroidRender] love.draw reached #" .. tostring(androidDrawProbeCount))\n'
         '  end\n'
@@ -69,7 +69,7 @@ def main() -> None:
     patch(
         "main.lua",
         "\t\tif love.window and love.graphics and love.window.isOpen() and shouldDraw then",
-        '\t\tif love._os == "Android" then\n'
+        '\t\tif (love.system and love.system.getOS and love.system.getOS() == "Android") then\n'
         '\t\t\tandroidRenderProbeCount = androidRenderProbeCount + 1\n'
         '\t\t\tif androidRenderProbeCount <= 5 then\n'
         '\t\t\t\tlocal windowOpen = love.window and type(love.window.isOpen) == "function" and love.window.isOpen()\n'
@@ -78,7 +78,7 @@ def main() -> None:
         '\t\t\t\t\t.. " shouldDraw=" .. tostring(shouldDraw))\n'
         '\t\t\tend\n'
         '\t\tend\n'
-        '\t\tif love.window and love.graphics and (love._os == "Android" or love.window.isOpen()) and (love._os == "Android" or shouldDraw) then',
+        '\t\tif love.window and love.graphics and ((love.system and love.system.getOS and love.system.getOS() == "Android") or love.window.isOpen()) and ((love.system and love.system.getOS and love.system.getOS() == "Android") or shouldDraw) then',
         "[AndroidRender] loop #",
         "Android-safe draw gate and loop probe",
     )
@@ -97,7 +97,7 @@ def main() -> None:
         "local postFinalScreen = nil\n",
         "local postFinalScreen = nil\n"
         "local function drawRenderCanvas(canvas)\n"
-        '  if love._os == "Android" and canvas and love.graphics.getCanvas() == nil then\n'
+        '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and canvas and love.graphics.getCanvas() == nil then\n'
         '    local probeTime = love.timer and love.timer.getTime and love.timer.getTime() or 0\n'
         '    local lastProbeTime = RenderingSystem._androidCanvasPixelProbeLastTime or -100\n'
         '    local probeCount = RenderingSystem._androidCanvasPixelProbeCount or 0\n'
@@ -169,7 +169,7 @@ def main() -> None:
         "Engine/RenderingSystem.lua",
         "function RenderingSystem:render(postRenderCallback)\n",
         'function RenderingSystem:render(postRenderCallback)\n'
-        '  if love._os == "Android" and not RenderingSystem._androidRenderProbeLogged then\n'
+        '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and not RenderingSystem._androidRenderProbeLogged then\n'
         '    RenderingSystem._androidRenderProbeLogged = true\n'
         '    print("[AndroidRender] RenderingSystem:render reached; finalScreen=" .. tostring(finalScreen ~= nil)\n'
         '      .. "; postFinalScreen=" .. tostring(postFinalScreen ~= nil) .. "; drawUI=" .. tostring(drawUI))\n'
@@ -180,7 +180,7 @@ def main() -> None:
     patch(
         "Engine/RenderingSystem.lua",
         "  local _v4 = _cam\n  _cam.y = camy\n  _v4.x = camx\nend\nreturn RenderingSystem",
-        '  if love._os == "Android" and not RenderingSystem._androidFrameStateLogged then\n'
+        '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and not RenderingSystem._androidFrameStateLogged then\n'
         '    RenderingSystem._androidFrameStateLogged = true\n'
         '    local width, height = love.graphics.getDimensions()\n'
         '    local activeCanvas = love.graphics.getCanvas()\n'
@@ -201,7 +201,7 @@ def main() -> None:
         "  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n"
         '    renderPass("ui")',
         "  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n"
-        '    if love._os == "Android" and not mod._androidUiProbeLogged then\n'
+        '    if (love.system and love.system.getOS and love.system.getOS() == "Android") and not mod._androidUiProbeLogged then\n'
         '      mod._androidUiProbeLogged = true\n'
         '      print("[AndroidRender] love.mod.renderUI reached; luaRenderables=" .. tostring(#luaRenderables))\n'
         '    end\n'
@@ -214,7 +214,7 @@ def main() -> None:
         "function VideoPlayer:update(dt)\n  if self.video and self.video.ANDROID_FRAME_SEQUENCE then",
         "function VideoPlayer:update(dt)\n"
         "  if self.video and self.video.ANDROID_FRAME_SEQUENCE then\n"
-        '    if love._os == "Android" and not self._androidUpdateProbeLogged then\n'
+        '    if (love.system and love.system.getOS and love.system.getOS() == "Android") and not self._androidUpdateProbeLogged then\n'
         '      self._androidUpdateProbeLogged = true\n'
         '      print("[AndroidVideo] update reached; frameCount=" .. tostring(#self.frameFiles))\n'
         "    end",
@@ -225,7 +225,7 @@ def main() -> None:
         "Engine/VideoPlayer.lua",
         "function VideoPlayer:render()\n",
         "function VideoPlayer:render()\n"
-        '  if love._os == "Android" and not self._androidRenderProbeLogged then\n'
+        '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and not self._androidRenderProbeLogged then\n'
         '    self._androidRenderProbeLogged = true\n'
         '    local px, py = fixer:UIToScreen(self.x, self.y)\n'
         '    local scale = fixer:GetScale()\n'
