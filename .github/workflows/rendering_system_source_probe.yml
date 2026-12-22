@@ -1,5 +1,5 @@
 name: Probe original Move or Die menu render API
-# Re-run probe after Android render evidence showed five draw-loop entries and an OOM kill.
+# Re-run after Build 478 showed RenderingSystem runs but all 144 canvas samples are black.
 
 on:
   push:
@@ -79,7 +79,6 @@ jobs:
             strings -a -n 4 "$f" | grep -i -C 8 -E 'setCustomRender|customRender|custom_render|render' | head -n 300 || true
           done
 
-
       - name: Decompile and disassemble original menu bytecode
         run: |
           set -euo pipefail
@@ -109,7 +108,7 @@ jobs:
               if [ "$STATUS" -eq 0 ] && [ -s "$TEMP" ] && luajit -b "$TEMP" /dev/null >> "$REPORT" 2>&1; then
                 mv "$TEMP" "$INPUT.recovered.lua"
                 echo "RECOVERY=$MODE SUCCESS" >> "$REPORT"
-                grep -n -C 14 -E 'setCustomRender|customRender|custom_render|Drawable|function.*render|:draw\(|:render\(' "$INPUT.recovered.lua" >> "$REPORT" || true
+                grep -n -C 14 -E 'setCustomRender|customRender|custom_render|Drawable|function.*render|:draw\\(|:render\\(' "$INPUT.recovered.lua" >> "$REPORT" || true
                 break
               else
                 echo "RECOVERY=$MODE FAILED_OR_INVALID exit=$STATUS" >> "$REPORT"
@@ -120,7 +119,6 @@ jobs:
           done
           echo "=== setCustomRender evidence ==="
           grep -R -n -i -C 10 -E 'setCustomRender|customRender|custom_render' work/source/*.disassembly.txt work/source/*.recovered.lua 2>/dev/null || true
-
 
       - name: Search readable original engine source for custom render contract
         run: |
@@ -172,7 +170,6 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile, BadZipFile
           import re
-
           out = Path("work/source/rendering_nil_drawable_source.txt")
           targets = (
               "engine/renderingsystem.lua", "engine/renderingsystem.luac", "engine/renderingsystem.el",
@@ -184,10 +181,10 @@ jobs:
           def inspect(label, data):
               if not any(label.lower().replace("\\", "/").endswith(t) for t in targets):
                   return
-              found.append(f"\n===== {label} bytes={len(data)} signature={data[:8].hex()} =====")
+              found.append(f"\\n===== {label} bytes={len(data)} signature={data[:8].hex()} =====")
               decoded = data.decode("utf-8", errors="replace")
               lines = decoded.splitlines()
-              if "\ufffd" in decoded[:200]:
+              if "\\ufffd" in decoded[:200]:
                   found.append("BINARY_OR_NON_UTF8: showing matching strings only")
                   for i, line in enumerate(lines):
                       if re.search(r"draw|Drawable|SplashMode|RenderingSystem|nil", line, re.I):
@@ -198,7 +195,6 @@ jobs:
               for i, line in enumerate(lines):
                   if any(n.lower() in line.lower() for n in needles):
                       selected.update(range(max(0, i-18), min(len(lines), i+24)))
-              # Always include the failing line region for the two known source locations.
               for center in (662, 62, 225, 149, 421):
                   if len(lines) >= center:
                       selected.update(range(max(0, center-16), min(len(lines), center+15)))
@@ -211,7 +207,6 @@ jobs:
                           found.append("...")
                       found.append(f"{i+1}: {lines[i]}")
                       last = i
-
           for archive in sorted(Path("work/downloads").glob("*.zip")):
               try:
                   with ZipFile(archive) as z:
@@ -226,7 +221,7 @@ jobs:
                   for p in sorted(root.rglob("*")):
                       if p.is_file() and any(p.as_posix().lower().endswith(t) for t in targets):
                           inspect(str(p), p.read_bytes())
-          out.write_text("\n".join(found) + ("\n" if found else "NO_MATCHING_RENDERING_OR_SPLASH_SOURCE_FOUND\n"))
+          out.write_text("\\n".join(found) + ("\\n" if found else "NO_MATCHING_RENDERING_OR_SPLASH_SOURCE_FOUND\\n"))
           print(out.read_text())
           PY
 
