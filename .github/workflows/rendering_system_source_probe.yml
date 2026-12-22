@@ -1,4 +1,5 @@
 name: Probe original Move or Die menu render API
+# Re-run probe after Android render evidence showed five draw-loop entries and an OOM kill.
 
 on:
   push:
