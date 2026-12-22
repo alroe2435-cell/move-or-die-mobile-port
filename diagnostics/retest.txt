@@ -1,4 +1,4 @@
 BUILD_RUN_ID=51118796219
-BUILD_SOURCE_SHA=7daa4a514343ebeef6d8a5d26063a04075670123
+BUILD_SOURCE_SHA=8115ddb7b00ed502f5a1e48d9c2c3e7f187daa23
 
 Pinned APK build: #470 (run ID 51118796219), successful build artifact. Run emulator diagnostics against this exact build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator with WindowManager's user-rotation command before installing or launching the app, and verify the actual display reports ROTATION_90 (not merely a stored user_rotation setting). Capture Activity lifecycle, Surface callbacks, graphics probes, memory pressure, and process death reason. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
