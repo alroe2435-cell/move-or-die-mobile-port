@@ -77,10 +77,13 @@ class WindowApiPatchTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), original)
 
 
-    def test_android_setmode_keeps_activity_owned_surface(self) -> None:
+    def test_android_setmode_creates_once_and_skips_reconfiguration(self) -> None:
         workflow = (REPO_ROOT / ".github" / "workflows" / "build_apk.yml").read_text(encoding="utf-8")
-        self.assertIn("Keeping Activity-owned fullscreen surface; skipped native setMode", workflow)
-        self.assertIn("Android must keep the Activity-owned SDL surface", workflow)
+        self.assertIn("Creating initial Android LÖVE graphics window", workflow)
+        self.assertIn("Preserving initialized Android SDL window; skipped repeated setMode", workflow)
+        self.assertIn("local androidSetModeCalls = 0", workflow)
+        self.assertIn("Android must create its initial native LÖVE graphics window", workflow)
+        self.assertIn("repeated Android setMode must not recreate the initialized SDL window", workflow)
         self.assertIn("desktop setMode must still call the native LÖVE implementation", workflow)
 
     def test_build_workflow_records_original_source_inventory(self) -> None:
