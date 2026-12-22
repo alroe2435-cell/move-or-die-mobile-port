@@ -25,6 +25,8 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             "  local drawToBuffer = finalScreen and postFinalScreen\n"
             "  love.graphics.draw(finalScreen)\n"
             "  love.graphics.draw(postFinalScreen)\n"
+            "  love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
+            "  love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
             "  local _v4 = _cam\n"
             "  _cam.y = camy\n"
             "  _v4.x = camx\n"
@@ -75,6 +77,11 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("love.graphics.draw(canvas, 0, 0, 0, windowWidth / canvasWidth, windowHeight / canvasHeight)", render_source)
             self.assertIn("drawRenderCanvas(finalScreen)", render_source)
             self.assertIn("drawRenderCanvas(postFinalScreen)", render_source)
+            self.assertIn("local function renderAndroidUI(zoom, localZoom, cameraX, cameraY, cameraRotation)", render_source)
+            self.assertIn("love.graphics.scale(scaleX, scaleY)", render_source)
+            self.assertIn("[AndroidRender] UI coordinate scale", render_source)
+            self.assertEqual(render_source.count("renderAndroidUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)"), 2)
+            self.assertNotIn("love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)", render_source)
             self.assertNotIn("love.graphics.draw(finalScreen)", render_source)
             self.assertNotIn("love.graphics.draw(postFinalScreen)", render_source)
             self.assertIn("[AndroidRender] love.mod.renderUI reached", (root / "AndroidLoveMod.lua").read_text(encoding="utf-8"))
