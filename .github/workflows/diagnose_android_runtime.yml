@@ -315,7 +315,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           disable-linux-hw-accel: auto
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096
           script: bash diagnostics/test.sh
 
       - name: Reject blank or black game screenshots
