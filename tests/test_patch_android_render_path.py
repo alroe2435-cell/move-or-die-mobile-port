@@ -20,8 +20,11 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             encoding="utf-8",
         )
         (root / "Engine" / "RenderingSystem.lua").write_text(
+            "local postFinalScreen = nil\n"
             "function RenderingSystem:render(postRenderCallback)\n"
             "  local drawToBuffer = finalScreen and postFinalScreen\n"
+            "  love.graphics.draw(finalScreen)\n"
+            "  love.graphics.draw(postFinalScreen)\n"
             "  local _v4 = _cam\n"
             "  _cam.y = camy\n"
             "  _v4.x = camx\n"
@@ -61,6 +64,14 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             render_source = (root / "Engine" / "RenderingSystem.lua").read_text(encoding="utf-8")
             self.assertLess(render_source.index("if _CANVAS and SpotBuffer == nil then"), render_source.index("local drawToBuffer = finalScreen and postFinalScreen"))
             self.assertIn("self:RefreshBuffer()", render_source)
+            self.assertIn("local function drawRenderCanvas(canvas)", render_source)
+            self.assertIn("love.graphics.getCanvas() == nil", render_source)
+            self.assertIn("love.graphics.getDimensions()", render_source)
+            self.assertIn("windowWidth / canvasWidth", render_source)
+            self.assertIn("drawRenderCanvas(finalScreen)", render_source)
+            self.assertIn("drawRenderCanvas(postFinalScreen)", render_source)
+            self.assertNotIn("love.graphics.draw(finalScreen)", render_source)
+            self.assertNotIn("love.graphics.draw(postFinalScreen)", render_source)
             self.assertIn("[AndroidRender] love.mod.renderUI reached", (root / "AndroidLoveMod.lua").read_text(encoding="utf-8"))
             video = (root / "Engine" / "VideoPlayer.lua").read_text(encoding="utf-8")
             self.assertIn("[AndroidVideo] update reached", video)
