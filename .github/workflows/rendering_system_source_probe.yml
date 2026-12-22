@@ -60,7 +60,8 @@ jobs:
                       data = z.read(name)
                       is_menu = name in selected
                       has_symbol = any(n in data for n in needles)
-                      if is_menu or has_symbol:
+                      is_render_target = name.lower().endswith(("engine/renderingsystem.lua", "engine/renderingsystem.luac", "src/states/splashmode.lua", "src/states/splashmode.luac", "engine/customerror.lua", "engine/customerror.luac"))
+                      if is_menu or has_symbol or is_render_target:
                           dest = out / (archive.stem + "__" + name.replace("/", "__"))
                           dest.write_bytes(data)
                           report.append(f"EXTRACT {name} bytes={len(data)} signature={data[:8].hex()} saved={dest}")
@@ -90,7 +91,7 @@ jobs:
           DECODER="$(find work -type f -name lua-decompiler -print -quit)"
           test -n "$DECODER"
           chmod +x "$DECODER"
-          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Src__Menu__MainMenuState.luac; do
+          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Src__Menu__MainMenuState.luac work/source/*Engine__RenderingSystem.lua work/source/*Engine__RenderingSystem.luac work/source/*Src__States__SplashMode.lua work/source/*Src__States__SplashMode.luac work/source/*Engine__CustomError.lua work/source/*Engine__CustomError.luac; do
             [ -f "$INPUT" ] || continue
             BASE="$(basename "$INPUT")"
             REPORT="work/source/$BASE.disassembly.txt"
@@ -107,7 +108,7 @@ jobs:
               if [ "$STATUS" -eq 0 ] && [ -s "$TEMP" ] && luajit -b "$TEMP" /dev/null >> "$REPORT" 2>&1; then
                 mv "$TEMP" "$INPUT.recovered.lua"
                 echo "RECOVERY=$MODE SUCCESS" >> "$REPORT"
-                grep -n -C 14 -E 'setCustomRender|customRender|custom_render' "$INPUT.recovered.lua" >> "$REPORT" || true
+                grep -n -C 14 -E 'setCustomRender|customRender|custom_render|Drawable|function.*render|:draw\(|:render\(' "$INPUT.recovered.lua" >> "$REPORT" || true
                 break
               else
                 echo "RECOVERY=$MODE FAILED_OR_INVALID exit=$STATUS" >> "$REPORT"
