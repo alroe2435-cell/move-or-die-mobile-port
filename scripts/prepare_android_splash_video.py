@@ -100,12 +100,16 @@ end""",
       end
       if nextIndex ~= self.frameIndex then
         self.frameIndex = nextIndex
-        local previousFrame = self.frameImage
-        self.frameImage = love.graphics.newImage(
+        -- Reuse the existing GPU texture instead of allocating a new Image
+        -- for every video frame. This keeps decoded video playback bounded
+        -- to one frame texture per VideoPlayer on Android.
+        local nextFrameData = love.image.newImageData(
           self.frameDir .. "/" .. self.frameFiles[self.frameIndex]
         )
-        self.frameImage:setFilter("linear", "linear")
-        if previousFrame then previousFrame:release() end
+        if self.frameImage then
+          self.frameImage:replacePixels(nextFrameData)
+        end
+        nextFrameData:release()
       end
     end
     return
