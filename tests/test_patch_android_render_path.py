@@ -21,6 +21,7 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
         )
         (root / "Engine" / "RenderingSystem.lua").write_text(
             "function RenderingSystem:render(postRenderCallback)\n"
+            "  local drawToBuffer = finalScreen and postFinalScreen\n"
             "  local _v4 = _cam\n"
             "  _cam.y = camy\n"
             "  _v4.x = camx\n"
@@ -57,6 +58,9 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("[AndroidRender] loop #", main)
             self.assertIn("[AndroidRender] love.draw reached #", main)
             self.assertIn("[AndroidRender] RenderingSystem:render reached", (root / "Engine" / "RenderingSystem.lua").read_text(encoding="utf-8"))
+            render_source = (root / "Engine" / "RenderingSystem.lua").read_text(encoding="utf-8")
+            self.assertLess(render_source.index("if _CANVAS and SpotBuffer == nil then"), render_source.index("local drawToBuffer = finalScreen and postFinalScreen"))
+            self.assertIn("self:RefreshBuffer()", render_source)
             self.assertIn("[AndroidRender] love.mod.renderUI reached", (root / "AndroidLoveMod.lua").read_text(encoding="utf-8"))
             video = (root / "Engine" / "VideoPlayer.lua").read_text(encoding="utf-8")
             self.assertIn("[AndroidVideo] update reached", video)
