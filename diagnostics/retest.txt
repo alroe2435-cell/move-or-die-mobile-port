@@ -2,4 +2,4 @@ BUILD_RUN_ID=51110254690
 BUILD_SOURCE_SHA=882604973ea8145d1274cfa45c95a47b560100b7
 
 Pinned APK build: #468 (run ID 51110254690), commit 882604973ea8145d1274cfa45c95a47b560100b7.
-Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Capture Android lifecycle and graphics probe output. Do not use a latest-build lookup and do not rebuild the APK.
+Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator to landscape BEFORE launching the app to prevent a portrait-to-landscape Activity relaunch from destroying the initial SDL Surface. Capture orientation settings, Activity lifecycle, Surface callbacks, and graphics probe output. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
