@@ -168,6 +168,42 @@ def main() -> None:
     patch(
         "Engine/RenderingSystem.lua",
         "function RenderingSystem:render(postRenderCallback)\n",
+        'local function renderAndroidUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
+        '  if love.system and love.system.getOS and love.system.getOS() == "Android" then\n'
+        '    local windowWidth, windowHeight = love.graphics.getDimensions()\n'
+        '    local screenWidth = _Screen and _Screen.width or 0\n'
+        '    local screenHeight = _Screen and _Screen.height or 0\n'
+        '    if windowWidth > 0 and windowHeight > 0 and screenWidth > 0 and screenHeight > 0 then\n'
+        '      local scaleX, scaleY = windowWidth / screenWidth, windowHeight / screenHeight\n'
+        '      if not RenderingSystem._androidUiScaleLogged then\n'
+        '        RenderingSystem._androidUiScaleLogged = true\n'
+        '        print("[AndroidRender] UI coordinate scale; window=" .. tostring(windowWidth) .. "x" .. tostring(windowHeight)\n'
+        '          .. "; game=" .. tostring(screenWidth) .. "x" .. tostring(screenHeight)\n'
+        '          .. "; scale=" .. tostring(scaleX) .. "x" .. tostring(scaleY))\n'
+        '      end\n'
+        '      love.graphics.push()\n'
+        '      love.graphics.scale(scaleX, scaleY)\n'
+        '      love.mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
+        '      love.graphics.pop()\n'
+        '      return\n'
+        '    end\n'
+        '  end\n'
+        '  love.mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
+        'end\n'
+        "function RenderingSystem:render(postRenderCallback)\n",
+        "local function renderAndroidUI(",
+        "Scale original game-coordinate UI to Android's logical window",
+    )
+    patch_all(
+        "Engine/RenderingSystem.lua",
+        "love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)",
+        "renderAndroidUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)",
+        "renderAndroidUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)",
+        "Scale both original UI render passes to the Android logical window",
+    )
+    patch(
+        "Engine/RenderingSystem.lua",
+        "function RenderingSystem:render(postRenderCallback)\n",
         'function RenderingSystem:render(postRenderCallback)\n'
         '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and not RenderingSystem._androidRenderProbeLogged then\n'
         '    RenderingSystem._androidRenderProbeLogged = true\n'
