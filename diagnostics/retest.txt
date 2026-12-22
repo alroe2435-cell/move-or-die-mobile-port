@@ -1,4 +1,4 @@
-BUILD_RUN_ID=51047758129
+BUILD_RUN_ID=51053639177
 
-Pinned APK build: #446 (run ID 51047758129), commit 445d99d67cd0ad4d62c0e027d4e68aeb97724424.
+Pinned APK build: #449 (run ID 51053639177), commit 33722e5d600531ffd8c69efead4a5ba9e8b71b5b.
 Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Capture Android lifecycle and graphics probe output. Do not use a latest-build lookup and do not rebuild the APK.
