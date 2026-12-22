@@ -213,11 +213,11 @@ drawCalls = {}
 mod.renderGame(1, 1, 0, 0, 0)
 local childRenderedAtWorldPosition = false
 for i = 1, #drawCalls do
-  if drawCalls[i][1] == image and drawCalls[i][2] == 204 and drawCalls[i][3] == 105 then
+  if drawCalls[i][1] == image and drawCalls[i][2] == 604 and drawCalls[i][3] == 405 then
     childRenderedAtWorldPosition = true
   end
 end
-assert(childRenderedAtWorldPosition, "child rendering composes the parent transform")
+assert(childRenderedAtWorldPosition, "child rendering composes parent and centered camera transforms")
 
 local frames = mod.newDynamicObject(0, 0, "sheet", image)
 frames:addFrame(1, "frame-1")
