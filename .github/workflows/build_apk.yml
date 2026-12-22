@@ -413,6 +413,20 @@ jobs:
           echo "Game root size:"
           du -sh "$ROOT"
 
+      - name: Upload exact original render-source evidence before Android patches
+        uses: actions/upload-artifact@v4
+        with:
+          name: Original-Render-Source
+          path: |
+            work/game_root/Engine/RenderingSystem.lua
+            work/game_root/Engine/GameSetup.lua
+            work/game_root/main.lua
+            work/game_root/Src/Menu/init.lua
+            work/game_root/Src/Menu/MainMenuState.lua
+            work/game_root/Src/States/SplashMode.lua
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Convert original LuaJIT 2.0 bytecode for the Android LuaJIT 2.1 runtime
         shell: bash
         run: |
