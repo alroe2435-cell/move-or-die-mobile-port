@@ -1,5 +1,4 @@
-BUILD_RUN_ID=51116889557
-BUILD_SOURCE_SHA=b3256cfefea9949add119b6c7d25f51d488f3984
+BUILD_RUN_ID=51118796219
+BUILD_SOURCE_SHA=7daa4a514343ebeef6d8a5d26063a04075670123
 
-Pinned APK build: #469 (run ID 51116889557), commit b3256cfefea9949add119b6c7d25f51d488f3984.
-Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator to landscape BEFORE launching the app. Allocate 4096 MiB RAM to the emulator to distinguish emulator memory starvation from the game's own render-path issue. Capture orientation settings, Activity lifecycle, Surface callbacks, graphics probe output, memory pressure, and process death reason. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
+Pinned APK build: #470 (run ID 51118796219), successful build artifact. Run emulator diagnostics against this exact build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator with WindowManager's user-rotation command before installing or launching the app, and verify the actual display reports ROTATION_90 (not merely a stored user_rotation setting). Capture Activity lifecycle, Surface callbacks, graphics probes, memory pressure, and process death reason. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
