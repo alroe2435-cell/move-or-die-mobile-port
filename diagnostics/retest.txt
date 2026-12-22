@@ -1,5 +1,5 @@
-BUILD_RUN_ID=51110254690
-BUILD_SOURCE_SHA=882604973ea8145d1274cfa45c95a47b560100b7
+BUILD_RUN_ID=51116889557
+BUILD_SOURCE_SHA=b3256cfefea9949add119b6c7d25f51d488f3984
 
-Pinned APK build: #468 (run ID 51110254690), commit 882604973ea8145d1274cfa45c95a47b560100b7.
-Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator to landscape BEFORE launching the app to prevent a portrait-to-landscape Activity relaunch from destroying the initial SDL Surface. Capture orientation settings, Activity lifecycle, Surface callbacks, and graphics probe output. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
+Pinned APK build: #469 (run ID 51116889557), commit b3256cfefea9949add119b6c7d25f51d488f3984.
+Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator to landscape BEFORE launching the app. Allocate 4096 MiB RAM to the emulator to distinguish emulator memory starvation from the game's own render-path issue. Capture orientation settings, Activity lifecycle, Surface callbacks, graphics probe output, memory pressure, and process death reason. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
