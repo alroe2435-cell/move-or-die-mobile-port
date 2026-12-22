@@ -61,7 +61,7 @@ jobs:
                       data = z.read(name)
                       is_menu = name in selected
                       has_symbol = any(n in data for n in needles)
-                      is_render_target = name.lower().endswith(("engine/renderingsystem.lua", "engine/renderingsystem.luac", "src/states/splashmode.lua", "src/states/splashmode.luac", "engine/customerror.lua", "engine/customerror.luac"))
+                      is_render_target = name.lower().endswith(("engine/renderingsystem.lua", "engine/renderingsystem.luac", "engine/videoplayer.lua", "engine/videoplayer.luac", "src/states/splashmode.lua", "src/states/splashmode.luac", "engine/customerror.lua", "engine/customerror.luac"))
                       if is_menu or has_symbol or is_render_target:
                           dest = out / (archive.stem + "__" + name.replace("/", "__"))
                           dest.write_bytes(data)
@@ -91,7 +91,7 @@ jobs:
           DECODER="$(find work -type f -name lua-decompiler -print -quit)"
           test -n "$DECODER"
           chmod +x "$DECODER"
-          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Src__Menu__MainMenuState.luac work/source/*Engine__RenderingSystem.lua work/source/*Engine__RenderingSystem.luac work/source/*Src__States__SplashMode.lua work/source/*Src__States__SplashMode.luac work/source/*Engine__CustomError.lua work/source/*Engine__CustomError.luac; do
+          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Src__Menu__MainMenuState.luac work/source/*Engine__RenderingSystem.lua work/source/*Engine__RenderingSystem.luac work/source/*Engine__VideoPlayer.lua work/source/*Engine__VideoPlayer.luac work/source/*Src__States__SplashMode.lua work/source/*Src__States__SplashMode.luac work/source/*Engine__CustomError.lua work/source/*Engine__CustomError.luac; do
             [ -f "$INPUT" ] || continue
             BASE="$(basename "$INPUT")"
             REPORT="work/source/$BASE.disassembly.txt"
@@ -173,6 +173,7 @@ jobs:
           out = Path("work/source/rendering_nil_drawable_source.txt")
           targets = (
               "engine/renderingsystem.lua", "engine/renderingsystem.luac", "engine/renderingsystem.el",
+              "engine/videoplayer.lua", "engine/videoplayer.luac", "engine/videoplayer.el",
               "src/states/splashmode.lua", "src/states/splashmode.luac", "src/states/splashmode.el",
               "engine/customerror.lua", "engine/customerror.luac", "engine/customerror.el",
               "main.lua",
