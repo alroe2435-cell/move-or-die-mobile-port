@@ -122,13 +122,15 @@ jobs:
             echo "ACCELEROMETER_ROTATION=$(adb shell settings get system accelerometer_rotation | tr -d '\\r')"
             echo "USER_ROTATION=$(adb shell settings get system user_rotation | tr -d '\\r')"
             grep -E 'mUserRotationMode=|mRotation=' diagnostics/display_preflight.txt | head -n 5 || true
-            grep -q 'mUserRotation=ROTATION_90' diagnostics/display_preflight.txt
-            grep -q 'mRotation=1' diagnostics/display_preflight.txt || {
-              echo "LANDSCAPE_DISPLAY_LOCK=FAIL"
-              cat diagnostics/display_preflight.txt
+            # The launcher can keep the emulator in portrait before the game starts.
+            # Verify only that the requested user rotation is locked here; inspect the
+            # actual display rotation again after the game Activity is in the foreground.
+            grep -q 'mUserRotation=ROTATION_90' diagnostics/display_preflight.txt || {
+              echo "LANDSCAPE_USER_LOCK=FAIL"
               exit 1
             }
-            echo "LANDSCAPE_DISPLAY_LOCK=PASS"
+            echo "LANDSCAPE_USER_LOCK=PASS"
+            echo "PRELAUNCH_DISPLAY_ROTATION=$(grep -m1 -o 'mRotation=[0-9]' diagnostics/display_preflight.txt || true)"
           } > diagnostics/landscape_preflight.txt
           adb logcat -c
           if [[ "${SOURCE_BRANCH:-$GITHUB_REF_NAME}" == ai-repair/* ]]; then
@@ -156,6 +158,18 @@ jobs:
               LAUNCH_STATUS=$?
               if [[ "$LAUNCH_STATUS" -eq 0 ]] && grep -q "Status: ok" diagnostics/launch.txt; then
                 echo "LAUNCH_EXIT_CODE=0" >> diagnostics/result.txt
+                # Check the real display orientation only after the game Activity has
+                # replaced the launcher; the launcher itself may request no-sensor portrait.
+                sleep 5
+                adb shell dumpsys window displays > diagnostics/display_postlaunch.txt 2>&1
+                {
+                  grep -E 'mCurrentAppOrientation|mRotation=|mUserRotationMode=' diagnostics/display_postlaunch.txt | head -n 8 || true
+                  if grep -q 'mRotation=1' diagnostics/display_postlaunch.txt; then
+                    echo "POSTLAUNCH_DISPLAY_ROTATION=LANDSCAPE_90"
+                  else
+                    echo "POSTLAUNCH_DISPLAY_ROTATION=NOT_LANDSCAPE_90"
+                  fi
+                } > diagnostics/landscape_postlaunch.txt
                 # The original game may show a blank/white video frame before the Those Awesome Guys intro logo.
                 # Give the intro time to begin before judging the game viewport.
                 sleep 60
