@@ -1,4 +1,4 @@
-BUILD_RUN_ID=51118796219
-BUILD_SOURCE_SHA=8115ddb7b00ed502f5a1e48d9c2c3e7f187daa23
+BUILD_RUN_ID=51125404837
+BUILD_SOURCE_SHA=3a4a053e717fab36336cee3eb067fcc73572334f
 
-Pinned APK build: #470 (run ID 51118796219), successful build artifact. Run emulator diagnostics against this exact build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Lock the emulator with WindowManager's user-rotation command before installing or launching the app, and verify the actual display reports ROTATION_90 (not merely a stored user_rotation setting). Capture Activity lifecycle, Surface callbacks, graphics probes, memory pressure, and process death reason. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
+Pinned APK build #471 (run ID 51125404837), successful build artifact. Run emulator diagnostics against this exact build only. Verify branch, completed status, success conclusion, workflow name, APK SHA-256, and foreground Activity. Lock the emulator rotation before launching, then verify actual display rotation after the game Activity starts. Capture screenshots and render diagnostics to determine whether the original game draws into its offscreen canvas and whether that image reaches the Android display. Preserve original assets and game logic; do not mask a blank screen or claim success without visible original game content.
