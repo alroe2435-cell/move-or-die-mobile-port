@@ -1466,10 +1466,11 @@ jobs:
           assert(love.graphics.isSupported("canvas"), "canvas should be supported in LÖVE 11")
           assert(love.graphics.isSupported("shader"), "shader should be supported in LÖVE 11")
           assert(not love.graphics.isSupported("dxt"), "DXT should be false when no DXT format exists")
-          assert(love.window.setMode(960, 540, { fsaa = 4, fullscreentype = "normal" }), "Android setMode wrapper failed")
+          local androidFlags = { fsaa = 4, fullscreentype = "normal" }
+          assert(love.window.setMode(960, 540, androidFlags), "Android setMode wrapper failed")
           assert(modeCallCount == 0, "Android must keep the Activity-owned SDL surface instead of recreating its native window")
-          assert(modeFlags.msaa == 4 and modeFlags.fsaa == nil, "legacy fsaa flag translation regressed")
-          assert(modeFlags.fullscreentype == "desktop", "legacy fullscreen type translation regressed")
+          assert(androidFlags.msaa == 4 and androidFlags.fsaa == nil, "legacy fsaa flag translation regressed")
+          assert(androidFlags.fullscreentype == "desktop", "legacy fullscreen type translation regressed")
           love.system.getOS = function() return "Windows" end
           assert(love.window.setMode(960, 540, { fsaa = 2, fullscreentype = "normal" }), "desktop setMode wrapper failed")
           assert(modeCallCount == 1, "desktop setMode must still call the native LÖVE implementation")
