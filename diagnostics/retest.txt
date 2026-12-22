@@ -1,4 +1,4 @@
-BUILD_RUN_ID=50880717050
+BUILD_RUN_ID=50982087147
 
-Pinned APK build: #441 (run ID 50880717050), commit c10723f20a89263e238746bba6b1c0dca18a1944.
-Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Do not use a latest-build lookup and do not rebuild the APK.
+Pinned APK build: #443 (run ID 50982087147), commit fe58ce8a7f6b22b34cb9ec98eda25f18750c545b.
+Run emulator diagnostics against this exact successful build only. Verify build branch, completed status, success conclusion, workflow name, APK SHA-256, and app foreground before accepting screenshots. Wait up to 60 seconds for the original Those Awesome Guys intro/logo. Capture AndroidLifecycleTrace and AndroidGraphicsProbe output. Do not use a latest-build lookup and do not rebuild the APK.
