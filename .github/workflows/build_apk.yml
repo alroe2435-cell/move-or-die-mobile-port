@@ -2168,21 +2168,26 @@ jobs:
           # for compilation, packaging, or other deterministic build errors.
           GRADLE_LOG="$RUNNER_TEMP/move-or-die-gradle-build.log"
           : > "$GRADLE_LOG"
-          for attempt in 1 2 3; do
-            echo "Gradle release build attempt $attempt/3"
+
+          # Do not force-refresh every dependency on every retry: Gradle's local
+          # cache should be reused so a transient Maven Central 429 does not create
+          # another burst of identical requests.
+          BUILD_SUCCEEDED=false
+          for attempt in 1 2 3 4 5; do
+            echo "Gradle release build attempt $attempt/5"
             ATTEMPT_LOG="$RUNNER_TEMP/move-or-die-gradle-build-attempt-$attempt.log"
             set +e
             ./gradlew \
               --no-daemon \
               --max-workers=1 \
               --stacktrace \
-              --refresh-dependencies \
               assembleEmbedNoRecordRelease 2>&1 | tee "$ATTEMPT_LOG"
             gradle_status=${PIPESTATUS[0]}
             set -e
             cat "$ATTEMPT_LOG" >> "$GRADLE_LOG"
 
             if [ "$gradle_status" -eq 0 ]; then
+              BUILD_SUCCEEDED=true
               echo "Gradle release build succeeded."
               break
             fi
@@ -2192,15 +2197,20 @@ jobs:
               exit "$gradle_status"
             fi
 
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::Dependency resolution still failed after 3 bounded attempts."
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Dependency resolution still failed after 5 attempts."
               exit "$gradle_status"
             fi
 
-            delay=$((attempt * 30))
-            echo "Transient Maven dependency resolution failure; refreshing and retrying in ${delay}s."
+            delay=$((attempt * 45))
+            echo "Transient Maven dependency resolution failure; reusing Gradle cache and retrying in ${delay}s."
             sleep "$delay"
           done
+
+          if [ "$BUILD_SUCCEEDED" != "true" ]; then
+            echo "::error::Gradle release build did not complete."
+            exit 1
+          fi
 
       - name: Collect APK
         shell: bash
