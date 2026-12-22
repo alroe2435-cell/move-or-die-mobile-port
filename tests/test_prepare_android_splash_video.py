@@ -67,23 +67,23 @@ class PrepareAndroidMenuVideosTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "VideoPlayer.lua"
             path.write_text(
-                "function VideoPlayer:closeVideo()\\n"
-                "  self.video = nil\\n"
-                "  self.videoFilename = nil\\n"
-                "  self.atEnd = nil\\n"
-                "end\\n"
-                "function VideoPlayer:openWebm(filename)\\n"
-                "  self:closeVideo()\\n"
-                "end\\n"
-                "function VideoPlayer:update(dt)\\n"
-                "  if self.video then\\n"
-                "end\\n"
-                "function VideoPlayer:render()\\n"
-                "  if self.visible then\\n"
-                "end\\n"
-                "function VideoPlayer:renderAt(x, y, w, h)\\n"
-                "  if self.visible then\\n"
-                "end\\n",
+                "function VideoPlayer:closeVideo()\n"
+                "  self.video = nil\n"
+                "  self.videoFilename = nil\n"
+                "  self.atEnd = nil\n"
+                "end\n"
+                "function VideoPlayer:openWebm(filename)\n"
+                "  self:closeVideo()\n"
+                "end\n"
+                "function VideoPlayer:update(dt)\n"
+                "  if self.video then\n"
+                "end\n"
+                "function VideoPlayer:render()\n"
+                "  if self.visible then\n"
+                "end\n"
+                "function VideoPlayer:renderAt(x, y, w, h)\n"
+                "  if self.visible then\n"
+                "end\n",
                 encoding="utf-8",
             )
 
