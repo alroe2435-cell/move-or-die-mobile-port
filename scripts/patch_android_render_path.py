@@ -17,6 +17,18 @@ def patch(rel: str, old: str, new: str, marker: str, label: str) -> None:
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
     print(f"Instrumented Android render path: {rel} ({label})")
 
+def patch_all(rel: str, old: str, new: str, marker: str, label: str) -> None:
+    path = ROOT / rel
+    source = path.read_text(encoding="utf-8")
+    if marker in source:
+        print(f"Already patched: {rel} ({label})")
+        return
+    count = source.count(old)
+    if count < 1:
+        raise SystemExit(f"Expected at least one {label} anchor in {rel}; found {count}.")
+    path.write_text(source.replace(old, new), encoding="utf-8")
+    print(f"Patched {count} Android screen blit(s): {rel} ({label})")
+
 def main() -> None:
     required = (
         "main.lua",
@@ -79,6 +91,44 @@ def main() -> None:
         "  local drawToBuffer = finalScreen and postFinalScreen\n",
         "  if _CANVAS and SpotBuffer == nil then",
         "Initialize first-frame Android render canvases before the first draw",
+    )
+    patch(
+        "Engine/RenderingSystem.lua",
+        "local postFinalScreen = nil\\n",
+        "local postFinalScreen = nil\\n"
+        "local function drawRenderCanvas(canvas)\\n"
+        '  if love._os == "Android" and canvas and love.graphics.getCanvas() == nil then\\n'
+        "    local windowWidth, windowHeight = love.graphics.getDimensions()\\n"
+        "    local canvasWidth, canvasHeight = canvas:getDimensions()\\n"
+        "    if windowWidth > 0 and windowHeight > 0 and canvasWidth > 0 and canvasHeight > 0 then\\n"
+        '      if not RenderingSystem._androidCanvasScaleLogged then\\n'
+        '        RenderingSystem._androidCanvasScaleLogged = true\\n'
+        '        print("[AndroidRender] screen blit scale; window=" .. tostring(windowWidth) .. "x" .. tostring(windowHeight)\\n'
+        '          .. "; canvas=" .. tostring(canvasWidth) .. "x" .. tostring(canvasHeight)\\n'
+        '          .. "; scale=" .. tostring(windowWidth / canvasWidth) .. "x" .. tostring(windowHeight / canvasHeight))\\n'
+        "      end\\n"
+        "      love.graphics.draw(canvas, 0, 0, 0, windowWidth / canvasWidth, windowHeight / canvasHeight)\\n"
+        "      return\\n"
+        "    end\\n"
+        "  end\\n"
+        "  love.graphics.draw(canvas)\\n"
+        "end\\n",
+        "local function drawRenderCanvas(canvas)",
+        "Android logical-window canvas scaling helper",
+    )
+    patch_all(
+        "Engine/RenderingSystem.lua",
+        "love.graphics.draw(finalScreen)",
+        "drawRenderCanvas(finalScreen)",
+        "drawRenderCanvas(finalScreen)",
+        "Scale finalScreen only when blitting to the Android window",
+    )
+    patch_all(
+        "Engine/RenderingSystem.lua",
+        "love.graphics.draw(postFinalScreen)",
+        "drawRenderCanvas(postFinalScreen)",
+        "drawRenderCanvas(postFinalScreen)",
+        "Scale postFinalScreen only when blitting to the Android window",
     )
     patch(
         "Engine/RenderingSystem.lua",
