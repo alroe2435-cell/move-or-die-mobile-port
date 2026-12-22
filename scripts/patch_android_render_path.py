@@ -66,7 +66,7 @@ def main() -> None:
         '\t\t\t\t\t.. " shouldDraw=" .. tostring(shouldDraw))\n'
         '\t\t\tend\n'
         '\t\tend\n'
-        '\t\tif love.window and love.graphics and (love._os == "Android" or love.window.isOpen()) and shouldDraw then',
+        '\t\tif love.window and love.graphics and (love._os == "Android" or love.window.isOpen()) and (love._os == "Android" or shouldDraw) then',
         "[AndroidRender] loop #",
         "Android-safe draw gate and loop probe",
     )
