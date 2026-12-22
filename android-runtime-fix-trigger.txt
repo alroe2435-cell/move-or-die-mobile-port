@@ -2,3 +2,4 @@ Rebuild after Android blank-frame investigation probes: log real video draw coor
 Fix render-probe regression test fixture: include RenderingSystem tail anchor. 2026-12-20
 Capture exact State_MakeList.lua runtime crash context from converted original source; 2026-12-20
 Retry Build #407 as a fresh Android APK build attempt; preserve original game source/assets and repair branch isolation. 2026-12-20
+Startup trace validation build: instrument Android graphics capability checks and trace love.event.wrapup, love.event.quit, and love.window.close. Do not change gameplay or original assets. 2026-12-22
