@@ -1,1 +1,1 @@
-Rebuild request: ensure the MainMenuState banner line-count patch from scripts/patch_android_banner_lines.py is applied during source extraction.
+Confirmed by emulator diagnosis #252: MainMenuState.setBannerData multiplies the table-valued lines variable. Rebuild using the committed patch script and workflow integration.
