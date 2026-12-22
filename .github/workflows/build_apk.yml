@@ -1333,6 +1333,33 @@ jobs:
               end
           end
 
+          -- Capture the exact reason Android may close/restart the game during startup.
+          local function traceLifecycleCall(container, key, label)
+              if container and type(container[key]) == "function" then
+                  local original = container[key]
+                  container[key] = function(...)
+                      print("[AndroidLifecycleTrace] " .. label .. " called")
+                      if debug and debug.traceback then
+                          print(debug.traceback("[AndroidLifecycleTrace] call stack", 2))
+                      end
+                      return original(...)
+                  end
+              end
+          end
+          traceLifecycleCall(love.event, "wrapup", "love.event.wrapup")
+          traceLifecycleCall(love.event, "quit", "love.event.quit")
+          traceLifecycleCall(love.window, "close", "love.window.close")
+          
+          if love.graphics and type(love.graphics.isSupported) == "function" then
+              for _, feature in ipairs({"canvas", "shader", "dxt"}) do
+                  local ok, supported = pcall(love.graphics.isSupported, feature)
+                  print("[AndroidGraphicsProbe] feature=" .. feature
+                      .. " ok=" .. tostring(ok) .. " supported=" .. tostring(supported))
+              end
+          else
+              print("[AndroidGraphicsProbe] love.graphics.isSupported unavailable")
+          end
+          
           log("LÖVE " .. tostring(love._version or "11.x") .. " compatibility shims installed")
           LUA
 
