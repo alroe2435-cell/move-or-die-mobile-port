@@ -72,6 +72,16 @@ def main() -> None:
     )
     patch(
         "Engine/RenderingSystem.lua",
+        "  local drawToBuffer = finalScreen and postFinalScreen\n",
+        '  if _CANVAS and SpotBuffer == nil then\n'
+        '    self:RefreshBuffer()\n'
+        '  end\n'
+        "  local drawToBuffer = finalScreen and postFinalScreen\n",
+        "  if _CANVAS and SpotBuffer == nil then",
+        "Initialize first-frame Android render canvases before the first draw",
+    )
+    patch(
+        "Engine/RenderingSystem.lua",
         "function RenderingSystem:render(postRenderCallback)\n",
         'function RenderingSystem:render(postRenderCallback)\n'
         '  if love._os == "Android" and not RenderingSystem._androidRenderProbeLogged then\n'
