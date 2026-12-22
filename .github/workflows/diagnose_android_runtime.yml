@@ -121,8 +121,9 @@ jobs:
           {
             echo "ACCELEROMETER_ROTATION=$(adb shell settings get system accelerometer_rotation | tr -d '\\r')"
             echo "USER_ROTATION=$(adb shell settings get system user_rotation | tr -d '\\r')"
-            grep -m1 -E 'mUserRotationMode=|mRotation=' diagnostics/display_preflight.txt || true
-            grep -m1 -E 'mUserRotationMode=|mRotation=' diagnostics/display_preflight.txt | grep -q 'ROTATION_90' || {
+            grep -E 'mUserRotationMode=|mRotation=' diagnostics/display_preflight.txt | head -n 5 || true
+            grep -q 'mUserRotation=ROTATION_90' diagnostics/display_preflight.txt
+            grep -q 'mRotation=1' diagnostics/display_preflight.txt || {
               echo "LANDSCAPE_DISPLAY_LOCK=FAIL"
               cat diagnostics/display_preflight.txt
               exit 1
