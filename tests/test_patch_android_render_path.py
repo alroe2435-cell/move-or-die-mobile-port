@@ -68,6 +68,7 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("love.graphics.getCanvas() == nil", render_source)
             self.assertIn("love.graphics.getDimensions()", render_source)
             self.assertIn("windowWidth / canvasWidth", render_source)
+            self.assertIn("love.graphics.draw(canvas, 0, 0, 0, windowWidth / canvasWidth, windowHeight / canvasHeight)", render_source)
             self.assertIn("drawRenderCanvas(finalScreen)", render_source)
             self.assertIn("drawRenderCanvas(postFinalScreen)", render_source)
             self.assertNotIn("love.graphics.draw(finalScreen)", render_source)
