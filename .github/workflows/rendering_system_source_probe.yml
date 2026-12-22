@@ -162,6 +162,72 @@ jobs:
           echo "=== Matching source paths ==="
           find work/src_engine -type f | grep -iE 'render|object|menu|love' | head -n 250 || true
 
+      - name: Extract exact RenderingSystem and SplashMode source around crash
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, BadZipFile
+          import re
+
+          out = Path("work/source/rendering_nil_drawable_source.txt")
+          targets = (
+              "engine/renderingsystem.lua", "engine/renderingsystem.luac", "engine/renderingsystem.el",
+              "src/states/splashmode.lua", "src/states/splashmode.luac", "src/states/splashmode.el",
+              "engine/customerror.lua", "engine/customerror.luac", "engine/customerror.el",
+              "main.lua",
+          )
+          found = []
+          def inspect(label, data):
+              if not any(label.lower().replace("\\", "/").endswith(t) for t in targets):
+                  return
+              found.append(f"\\n===== {label} bytes={len(data)} signature={data[:8].hex()} =====")
+              decoded = data.decode("utf-8", errors="replace")
+              lines = decoded.splitlines()
+              if "\\ufffd" in decoded[:200]:
+                  found.append("BINARY_OR_NON_UTF8: showing matching strings only")
+                  for i, line in enumerate(lines):
+                      if re.search(r"draw|Drawable|SplashMode|RenderingSystem|nil", line, re.I):
+                          found.append(f"STRING {i+1}: {line[:500]}")
+                  return
+              needles = ("Drawable", "draw(", "function RenderingSystem:render", "function SplashMode:render")
+              selected = set()
+              for i, line in enumerate(lines):
+                  if any(n.lower() in line.lower() for n in needles):
+                      selected.update(range(max(0, i-18), min(len(lines), i+24)))
+              # Always include the failing line region for the two known source locations.
+              for center in (662, 62, 225, 149, 421):
+                  if len(lines) >= center:
+                      selected.update(range(max(0, center-16), min(len(lines), center+15)))
+              if not selected:
+                  found.append("No relevant line matches found.")
+              else:
+                  last = -2
+                  for i in sorted(selected):
+                      if i > last + 1:
+                          found.append("...")
+                      found.append(f"{i+1}: {lines[i]}")
+                      last = i
+
+          for archive in sorted(Path("work/downloads").glob("*.zip")):
+              try:
+                  with ZipFile(archive) as z:
+                      for name in z.namelist():
+                          norm = name.lower().replace("\\\\", "/")
+                          if any(norm.endswith(t) for t in targets):
+                              inspect(f"{archive.name}!/{name}", z.read(name))
+              except BadZipFile:
+                  found.append(f"UNREADABLE_ZIP={archive}")
+          for root in (Path("work/src_engine"), Path("work/source")):
+              if root.exists():
+                  for p in sorted(root.rglob("*")):
+                      if p.is_file() and any(p.as_posix().lower().endswith(t) for t in targets):
+                          inspect(str(p), p.read_bytes())
+          out.write_text("\\n".join(found) + ("\\n" if found else "NO_MATCHING_RENDERING_OR_SPLASH_SOURCE_FOUND\\n"))
+          print(out.read_text())
+          PY
+
       - name: Upload probe evidence
         if: always()
         uses: actions/upload-artifact@v4
