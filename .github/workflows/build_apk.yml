@@ -319,6 +319,9 @@ jobs:
           cp work/downloads/main.lua "$ROOT/main.lua"
           cp work/downloads/conf.lua "$ROOT/conf.lua"
 
+          echo "Applying evidence-backed Android banner line-count fix..."
+          python3 scripts/patch_android_banner_lines.py --root "$ROOT"
+
           echo "Original LÖVE compatibility declaration:"
           grep -nE 't\.version|version[[:space:]]*=' "$ROOT/conf.lua" || true
           # The Android runtime bundled in this APK is LÖVE 11.5.
