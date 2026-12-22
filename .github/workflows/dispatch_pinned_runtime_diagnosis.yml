@@ -8,6 +8,7 @@ on:
       - "diagnostics/retest.txt"
       - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
 
+ # Keep this dispatcher pinned to diagnostics/retest.txt; no APK rebuild.
 permissions:
   actions: write
   contents: read
