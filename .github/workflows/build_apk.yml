@@ -2161,10 +2161,39 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
-          ./gradlew \
-            --no-daemon \
-            --stacktrace \
-            assembleEmbedNoRecordRelease
+          # Maven Central can temporarily rate-limit GitHub-hosted runners (HTTP 429).
+          # Retry only that transient dependency-resolution failure; never hide a real build error.
+          GRADLE_LOG="$RUNNER_TEMP/move-or-die-gradle-build.log"
+          for attempt in 1 2 3; do
+            echo "Gradle release build attempt $attempt/3"
+            set +e
+            ./gradlew \
+              --no-daemon \
+              --max-workers=1 \
+              --stacktrace \
+              assembleEmbedNoRecordRelease 2>&1 | tee "$GRADLE_LOG"
+            gradle_status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$gradle_status" -eq 0 ]; then
+              echo "Gradle release build succeeded."
+              break
+            fi
+
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "$GRADLE_LOG"; then
+              echo "::error::Gradle failed for a reason other than Maven Central rate limiting."
+              exit "$gradle_status"
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Maven Central continued returning HTTP 429 after 3 bounded attempts."
+              exit "$gradle_status"
+            fi
+
+            delay=$((attempt * 30))
+            echo "Maven Central rate-limited dependency downloads; retrying in ${delay}s."
+            sleep "$delay"
+          done
 
       - name: Collect APK
         shell: bash
