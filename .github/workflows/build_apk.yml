@@ -2162,37 +2162,43 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
-          # Maven Central can temporarily rate-limit GitHub-hosted runners (HTTP 429).
-          # Retry only that transient dependency-resolution failure; never hide a real build error.
+          # GitHub-hosted runners can experience transient Maven Central / Google Maven
+          # resolution failures that Gradle reports as "Could not find" for many unrelated
+          # artifacts. Retry only dependency-resolution/network failures; fail immediately
+          # for compilation, packaging, or other deterministic build errors.
           GRADLE_LOG="$RUNNER_TEMP/move-or-die-gradle-build.log"
+          : > "$GRADLE_LOG"
           for attempt in 1 2 3; do
             echo "Gradle release build attempt $attempt/3"
+            ATTEMPT_LOG="$RUNNER_TEMP/move-or-die-gradle-build-attempt-$attempt.log"
             set +e
             ./gradlew \
               --no-daemon \
               --max-workers=1 \
               --stacktrace \
-              assembleEmbedNoRecordRelease 2>&1 | tee "$GRADLE_LOG"
+              --refresh-dependencies \
+              assembleEmbedNoRecordRelease 2>&1 | tee "$ATTEMPT_LOG"
             gradle_status=${PIPESTATUS[0]}
             set -e
+            cat "$ATTEMPT_LOG" >> "$GRADLE_LOG"
 
             if [ "$gradle_status" -eq 0 ]; then
               echo "Gradle release build succeeded."
               break
             fi
 
-            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "$GRADLE_LOG"; then
-              echo "::error::Gradle failed for a reason other than Maven Central rate limiting."
+            if ! grep -Eqi 'Could not resolve all files|Could not find .*|ModuleVersionNotFoundException|HTTP 429|status code 429|Too Many Requests|UnknownHostException|Connection timed out|Temporary failure|Could not GET|Could not HEAD' "$ATTEMPT_LOG"; then
+              echo "::error::Gradle failed outside dependency resolution; not retrying a deterministic build error."
               exit "$gradle_status"
             fi
 
             if [ "$attempt" -eq 3 ]; then
-              echo "::error::Maven Central continued returning HTTP 429 after 3 bounded attempts."
+              echo "::error::Dependency resolution still failed after 3 bounded attempts."
               exit "$gradle_status"
             fi
 
             delay=$((attempt * 30))
-            echo "Maven Central rate-limited dependency downloads; retrying in ${delay}s."
+            echo "Transient Maven dependency resolution failure; refreshing and retrying in ${delay}s."
             sleep "$delay"
           done
 
