@@ -420,6 +420,9 @@ jobs:
           path: |
             work/game_root/Engine/RenderingSystem.lua
             work/game_root/Engine/GameSetup.lua
+            work/game_root/Engine/VideoPlayer.lua
+            work/game_root/Engine/AspectRatioFix.lua
+            work/game_root/AndroidLoveMod.lua
             work/game_root/main.lua
             work/game_root/Src/Menu/init.lua
             work/game_root/Src/Menu/MainMenuState.lua
