@@ -182,10 +182,10 @@ jobs:
           def inspect(label, data):
               if not any(label.lower().replace("\\", "/").endswith(t) for t in targets):
                   return
-              found.append(f"\\n===== {label} bytes={len(data)} signature={data[:8].hex()} =====")
+              found.append(f"\n===== {label} bytes={len(data)} signature={data[:8].hex()} =====")
               decoded = data.decode("utf-8", errors="replace")
               lines = decoded.splitlines()
-              if "\\ufffd" in decoded[:200]:
+              if "\ufffd" in decoded[:200]:
                   found.append("BINARY_OR_NON_UTF8: showing matching strings only")
                   for i, line in enumerate(lines):
                       if re.search(r"draw|Drawable|SplashMode|RenderingSystem|nil", line, re.I):
@@ -224,7 +224,7 @@ jobs:
                   for p in sorted(root.rglob("*")):
                       if p.is_file() and any(p.as_posix().lower().endswith(t) for t in targets):
                           inspect(str(p), p.read_bytes())
-          out.write_text("\\n".join(found) + ("\\n" if found else "NO_MATCHING_RENDERING_OR_SPLASH_SOURCE_FOUND\\n"))
+          out.write_text("\n".join(found) + ("\n" if found else "NO_MATCHING_RENDERING_OR_SPLASH_SOURCE_FOUND\n"))
           print(out.read_text())
           PY
 
