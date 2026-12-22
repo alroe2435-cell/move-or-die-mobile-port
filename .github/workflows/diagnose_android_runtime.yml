@@ -111,6 +111,17 @@ jobs:
           done
           echo "ADB_STATE=$STATE" > diagnostics/adb_state.txt
           adb devices -l > diagnostics/adb_devices.txt 2>&1
+          # The APK requests sensorLandscape. Put the emulator in landscape BEFORE
+          # Activity creation so startup cannot destroy the first SDL Surface during
+          # the emulator's portrait-to-landscape configuration relaunch.
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 1
+          sleep 2
+          {
+            echo "ACCELEROMETER_ROTATION=$(adb shell settings get system accelerometer_rotation | tr -d '\\r')"
+            echo "USER_ROTATION=$(adb shell settings get system user_rotation | tr -d '\\r')"
+          } > diagnostics/landscape_preflight.txt
+          adb shell dumpsys window displays > diagnostics/display_preflight.txt 2>&1
           adb logcat -c
           if [[ "${SOURCE_BRANCH:-$GITHUB_REF_NAME}" == ai-repair/* ]]; then
             STABILITY_SAMPLE_COUNT=3
