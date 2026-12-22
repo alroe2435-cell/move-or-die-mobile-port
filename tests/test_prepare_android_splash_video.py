@@ -63,5 +63,42 @@ class PrepareAndroidMenuVideosTests(unittest.TestCase):
                     MODULE.prepare_video(source)
 
 
+    def test_android_video_player_reuses_one_gpu_texture_for_frame_updates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "VideoPlayer.lua"
+            path.write_text(
+                "function VideoPlayer:closeVideo()\\n"
+                "  self.video = nil\\n"
+                "  self.videoFilename = nil\\n"
+                "  self.atEnd = nil\\n"
+                "end\\n"
+                "function VideoPlayer:openWebm(filename)\\n"
+                "  self:closeVideo()\\n"
+                "end\\n"
+                "function VideoPlayer:update(dt)\\n"
+                "  if self.video then\\n"
+                "end\\n"
+                "function VideoPlayer:render()\\n"
+                "  if self.visible then\\n"
+                "end\\n"
+                "function VideoPlayer:renderAt(x, y, w, h)\\n"
+                "  if self.visible then\\n"
+                "end\\n",
+                encoding="utf-8",
+            )
+
+            MODULE.patch_video_player(path)
+            source = path.read_text(encoding="utf-8")
+            update_start = source.index("function VideoPlayer:update(dt)")
+            update_end = source.index("function VideoPlayer:render()", update_start)
+            update_source = source[update_start:update_end]
+
+            self.assertIn("love.image.newImageData(", update_source)
+            self.assertIn("self.frameImage:replacePixels(nextFrameData)", update_source)
+            self.assertIn("nextFrameData:release()", update_source)
+            self.assertNotIn("love.graphics.newImage(", update_source)
+            self.assertNotIn("previousFrame", update_source)
+            self.assertIn("self.frameImage = love.graphics.newImage(frameDir", source)
+
 if __name__ == "__main__":
     unittest.main()
