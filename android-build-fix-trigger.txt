@@ -1,1 +1,1 @@
-Android logical viewport regression tests now pass. Build APK from latest branch head with corrected display metrics patch.
+Android logical viewport synchronization fix: build and verify actual GameActivity dimensions before original canvas allocation. Preserve original game resolution, rendering quality, and assets.
