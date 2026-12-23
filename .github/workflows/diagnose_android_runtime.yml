@@ -96,7 +96,40 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p diagnostics/original-game
-          GAME_LOVE_ENTRY="$(unzip -Z1 diagnostics/MoveOrDie.apk | grep -E '(^|/)game\\.love
+          GAME_LOVE_ENTRY="$(unzip -Z1 diagnostics/MoveOrDie.apk | grep -E 'game[.]love$' | head -n 1)"
+          test -n "$GAME_LOVE_ENTRY"
+          unzip -p diagnostics/MoveOrDie.apk "$GAME_LOVE_ENTRY" > diagnostics/game.love
+          unzip -q diagnostics/game.love -d diagnostics/original-game
+          {
+            for f in \
+              diagnostics/original-game/Engine/GameObject.lua \
+              diagnostics/original-game/Engine/GameObject.luac \
+              diagnostics/original-game/Engine/GameObject.el \
+              diagnostics/original-game/Engine/UIObject.lua \
+              diagnostics/original-game/Engine/UIObject.luac \
+              diagnostics/original-game/Engine/UIObject.el \
+              diagnostics/original-game/Src/Menu/MainMenuState.lua \
+              diagnostics/original-game/Src/Menu/MainMenuState.luac \
+              diagnostics/original-game/Src/Menu/MainMenuState.el; do
+              if [ -f "$f" ]; then
+                echo "===== $f ====="
+                file "$f" || true
+                sha256sum "$f" || true
+                strings -n 3 "$f" | head -n 500 || true
+              fi
+            done
+          } > diagnostics/original-render-api-audit.txt
+          cat diagnostics/original-render-api-audit.txt
+
+      - name: Upload original renderer API audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Original-Render-API-Audit
+          path: diagnostics/original-render-api-audit.txt
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Enable KVM when available
         shell: bash
         run: |
