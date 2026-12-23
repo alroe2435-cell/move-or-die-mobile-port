@@ -76,6 +76,9 @@ jobs:
       - name: Test Android LÖVE window API patch
         run: python3 tests/test_patch_android_window_api.py -v
 
+      - name: Test Android startup orientation alignment
+        run: python3 tests/test_android_orientation_alignment.py -v
+
       - name: Test Android render-path guard and probes
         run: python3 tests/test_patch_android_render_path.py
 
