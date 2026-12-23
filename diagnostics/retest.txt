@@ -1,4 +1,4 @@
-BUILD_RUN_ID=51297298892
-BUILD_SOURCE_SHA=66cfdb7054bf6b5a39b772c54e597ae8a989efa5
+BUILD_RUN_ID=51318718195
+BUILD_SOURCE_SHA=1a7be8b7fb66b917bc2813365f6828ada6d6e703
 
-Pinned APK build #499 (run ID 51297298892), successful build artifact. Run the proven Android emulator diagnostics against this exact build only. Verify branch, completed status, success conclusion, workflow name, APK SHA-256, and foreground Activity. Use the established bash diagnostics/test.sh emulator path. Capture screenshots and AndroidRender canvas pixel probes. Preserve original assets and game logic; do not mask a blank screen or claim success without visible original game content.
+Pinned APK build #505 (run ID 51318718195), successful build artifact on fix/android-logical-vs-physical-display. Run the established Android emulator diagnostics against this exact build only. Verify branch, completed status, success conclusion, workflow name, APK SHA-256, install, launch, foreground Activity, screenshots after the original intro has time to appear, and visible original game content. Capture AndroidRender logs and canvas pixel probes where available. Preserve original assets, intro video, Those Awesome Guys logo/animation, audio, and game logic. Do not mask a blank screen or claim success without visible original game content.
