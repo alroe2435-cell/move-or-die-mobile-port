@@ -9,16 +9,13 @@ on:
       - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
   workflow_dispatch:
 
-concurrency:
-  group: move-or-die-runtime-check
-  cancel-in-progress: false
-
 permissions:
   actions: read
   contents: read
 
 jobs:
   android-runtime-simulation:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
     name: Install, launch, and stress-test the exact Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
