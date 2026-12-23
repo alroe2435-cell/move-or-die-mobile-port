@@ -1,1 +1,1 @@
-Android render fix: restore logical window dimensions for original game buffers. Build and verify APK on this branch.
+Android logical viewport regression tests now pass. Build APK from latest branch head with corrected display metrics patch.
