@@ -638,11 +638,24 @@ function AndroidLoveMod.install(love)
     return false
   end
 
+  local renderPassProbeCount = {game = 0, ui = 0, above = 0}
   local function renderPass(pass, cameraTransform)
     local items = {}
+    local roots = 0
+    local rootMatches = 0
+    local rootImages = 0
+    local rootDrawables = 0
     for i = 1, #objects do
       local object = objects[i]
       if not object._parent then
+        roots = roots + 1
+        if objectMatchesPass(object, pass) then
+          rootMatches = rootMatches + 1
+          if object.image or object.sprite then rootImages = rootImages + 1 end
+          if (object.image or object.sprite) and object._visible ~= false and object._renderEnabled ~= false then
+            rootDrawables = rootDrawables + 1
+          end
+        end
         items[#items + 1] = {kind = "object", value = object}
       end
     end
@@ -656,6 +669,19 @@ function AndroidLoveMod.install(love)
     end
     appendRenderables(luaRenderables, "lua")
     appendRenderables(batchRenderables, "batch")
+    renderPassProbeCount[pass] = (renderPassProbeCount[pass] or 0) + 1
+    if renderPassProbeCount[pass] <= 6 then
+      local imageCount = 0
+      for i = 1, #items do
+        local value = items[i].value
+        if value.image or value.sprite then imageCount = imageCount + 1 end
+      end
+      print(string.format("[AndroidRender] pass-probe pass=%s call=%d roots=%d rootMatches=%d rootImages=%d rootDrawables=%d lua=%d batches=%d items=%d itemImages=%d screen=%sx%s",
+        tostring(pass), renderPassProbeCount[pass], roots, rootMatches, rootImages, rootDrawables,
+        #luaRenderables, #batchRenderables, #items, imageCount,
+        tostring(type(graphics.getWidth) == "function" and graphics.getWidth() or "?"),
+        tostring(type(graphics.getHeight) == "function" and graphics.getHeight() or "?")))
+    end
     table.sort(items, function(a, b)
       return sortByLayerDepth(a.value, b.value)
     end)
