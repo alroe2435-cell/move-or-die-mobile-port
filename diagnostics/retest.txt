@@ -1,5 +1,7 @@
-BUILD_RUN_ID=51266023726
-BUILD_SOURCE_SHA=cdb955112851e63e26c1e6833dfd07f39775d7a0
+BUILD_RUN_ID=51280645466
+BUILD_SOURCE_SHA=2de7542dad76d8d54426d3fd5b8a048d63d82ceb
 
-Run isolated Android emulator diagnosis against the exact successful APK from build #494. Do not build a new APK. Install, launch, wait through the original intro, capture screenshots at 25/50/75 seconds, foreground/process state, logcat, renderer object lifecycle diagnostics, and enforce the existing blank-screen visual gate. Preserve original assets.
-# Re-run pinned Build 494 after restoring the proven KVM setup; no APK build.
+Run isolated Android emulator diagnosis against the exact successful APK from build #497.
+Do not build a new APK for this diagnosis. Install and explicitly launch the app's MAIN/LAUNCHER activity.
+At 25/50/75 seconds, require the app process to exist, the game activity to be foreground, and the screenshot visual gate to pass.
+Capture logcat and renderer object lifecycle diagnostics. Preserve original assets.
