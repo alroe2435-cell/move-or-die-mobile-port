@@ -59,6 +59,9 @@ function AndroidLoveMod.install(love)
   local batchPlan = {}
   local nextId = 0
   local spatialDirty = true
+  local androidObjectCreateCounts = {game = 0, dynamic = 0, ui = 0}
+  local androidObjectProbeCount = 0
+  local androidResetCount = 0
   local batchPlanVersion = 0
   local faceMasksLoaded = false
   local unpackValues = unpack or table.unpack
@@ -206,6 +209,17 @@ function AndroidLoveMod.install(love)
       _baseScaleY = 1,
     }, Object)
     registerObject(object, parent == nil)
+    local objectKind = kind or "game"
+    if androidObjectCreateCounts[objectKind] ~= nil then
+      androidObjectCreateCounts[objectKind] = androidObjectCreateCounts[objectKind] + 1
+    end
+    if love.system and type(love.system.getOS) == "function" and love.system.getOS() == "Android"
+      and androidObjectProbeCount < 32 then
+      androidObjectProbeCount = androidObjectProbeCount + 1
+      print("[AndroidRender] object-created; kind=" .. tostring(objectKind)
+        .. "; id=" .. tostring(object._id) .. "; roots=" .. tostring(#objects)
+        .. "; imageName=" .. tostring(imageName) .. "; hasImage=" .. tostring(object.image ~= nil))
+    end
     if parent then
       parent._children[#parent._children + 1] = object
     end
@@ -1608,6 +1622,19 @@ function AndroidLoveMod.install(love)
   end
 
   function mod.resetRendering()
+    androidResetCount = androidResetCount + 1
+    if love.system and type(love.system.getOS) == "function" and love.system.getOS() == "Android" then
+      print("[AndroidRender] resetRendering #" .. tostring(androidResetCount)
+        .. "; before roots=" .. tostring(#objects)
+        .. "; lua=" .. tostring(#luaRenderables)
+        .. "; batches=" .. tostring(#batchRenderables)
+        .. "; createdGame=" .. tostring(androidObjectCreateCounts.game)
+        .. "; createdDynamic=" .. tostring(androidObjectCreateCounts.dynamic)
+        .. "; createdUI=" .. tostring(androidObjectCreateCounts.ui))
+      if androidResetCount == 1 and debug and type(debug.traceback) == "function" then
+        print("[AndroidRender] resetRendering caller: " .. debug.traceback("", 2))
+      end
+    end
     objects = {}
     luaRenderables = {}
     batchRenderables = {}
@@ -1615,6 +1642,20 @@ function AndroidLoveMod.install(love)
     spatialHash = {}
     batchPlan = {}
     spatialDirty = true
+  end
+
+  function mod.getRenderDiagnostics()
+    return {
+      roots = #objects,
+      luaRenderables = #luaRenderables,
+      batchRenderables = #batchRenderables,
+      resetCount = androidResetCount,
+      created = {
+        game = androidObjectCreateCounts.game,
+        dynamic = androidObjectCreateCounts.dynamic,
+        ui = androidObjectCreateCounts.ui,
+      },
+    }
   end
 
   function mod.createDynamicBatches()
