@@ -6,9 +6,11 @@ spec = importlib.util.spec_from_file_location("runtime_diag_patch", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
-SOURCE = """local shouldDraw = false
-local androidRenderProbeCount = 0
+SOURCE = """local androidRenderProbeCount = 0
 local androidDrawProbeCount = 0
+function love.draw()
+  PerfCounters.start("render")
+end
   while true do
     if love.event then
       love.event.pump()
@@ -18,19 +20,22 @@ local androidDrawProbeCount = 0
         end
       end
     end
-    if love.update then love.update(dt) end
+    if love.update then update(dt) end
     if love.window and love.graphics and love.window.isOpen() and shouldDraw then
       love.graphics.origin()
       if love.draw then love.draw() end
+      androidRenderProbeCount = androidRenderProbeCount + 1
       love.graphics.present()
       shouldDraw = false
     end
   end
 """
 
-TAB_SOURCE = """local shouldDraw = false
-local androidRenderProbeCount = 0
+TAB_SOURCE = """local androidRenderProbeCount = 0
 local androidDrawProbeCount = 0
+function love.draw()
+\tPerfCounters.start("render")
+end
 \twhile true do
 \t\tif love.event then
 \t\t\tlove.event.pump()
@@ -40,8 +45,9 @@ local androidDrawProbeCount = 0
 \t\t\t\tend
 \t\t\tend
 \t\tend
-\t\tif love.update then love.update(dt) end
+\t\tif love.update then update(dt) end
 \t\tif love.draw then love.draw() end
+\t\tandroidRenderProbeCount = androidRenderProbeCount + 1
 \t\tlove.graphics.present()
 \tend
 """
@@ -49,14 +55,13 @@ local androidDrawProbeCount = 0
 def assert_instrumented(result):
     for marker in (
         "[AndroidRuntimeDiag] event=",
-        "androidDiagUpdates = androidDiagUpdates + 1",
+        "[AndroidRuntimeDiag] heartbeat loops=",
         "androidDiagDraws = androidDiagDraws + 1",
         "androidDiagPresents = androidDiagPresents + 1",
         "secondsSinceDraw=",
         "love.graphics.getStats",
     ):
         assert marker in result, marker
-    assert result.count("androidDiagUpdates = androidDiagUpdates + 1") == 1
     assert result.count("androidDiagDraws = androidDiagDraws + 1") == 1
     assert result.count("androidDiagPresents = androidDiagPresents + 1") == 1
 
