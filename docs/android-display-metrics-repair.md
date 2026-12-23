@@ -1,15 +1,21 @@
 # Android display metrics repair
 
-The Android EGL drawable surface can report dimensions that differ from the
-logical window mode. During APK staging, `scripts/patch_android_display_metrics.py`
-updates the original `GameSetup:ResizeEvent` path to use
-`love.graphics.getDimensions()` on Android before refreshing the game's screen
-dimensions and render buffers.
+The Android SDL window mode and LÖVE drawing dimensions are DPI-scaled logical
+coordinates. They must not be stored as the original game's physical design
+viewport. Build #547 exposed that defect: `love.window.getMode()` returned
+`731x363`, and the previous patch incorrectly saved those values as physical
+dimensions, leaving the UI position transform at `1x1`.
 
-Desktop continues to use `love.window.getMode()`. The patch is guarded to Android,
-requires one exact source anchor, and has regression tests for ordering,
-idempotence, desktop preservation, and ambiguous-source rejection.
+The current staging patch converts the logical drawable dimensions back to
+pixels with `love.window.toPixels()`, falling back to
+`love.window.getDPIScale()`, and stores those pixel dimensions separately.
+It then keeps `_Screen` and the render buffers in LÖVE logical coordinates.
+The Android window adapter continues to restore logical dimensions after
+skipping repeated SDL window reconfiguration.
 
-This file also records the source-level repair included in the approved Android
-APK build; emulator screenshot validation is still required to establish that
-the black-screen defect is resolved.
+This preserves original game assets, UI sizes, and rendering behavior while
+mapping original physical UI positions into the logical viewport. Desktop
+behavior is unchanged. Regression tests cover the incorrect prior patch,
+legacy patch migration, idempotence, adapter behavior, and fail-closed source
+matching. Exact APK emulator screenshots are still required to prove the
+black-screen issue is resolved.

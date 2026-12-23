@@ -17,7 +17,19 @@ function GameSetup:ResizeEvent()
 end
 return GameSetup
 """
-LOGICAL_BLOCK = """  -- Preserve the physical design viewport before switching _Screen to
+LEGACY_BLOCK = """  -- Android SDL reports physical window pixels from getMode(), while
+  -- LÖVE draws in its DPI-scaled logical coordinate space. The original
+  -- game sizes UI and render buffers from _Screen, so use draw dimensions.
+  if love._os == "Android" and love.graphics
+      and type(love.graphics.getDimensions) == "function" then
+    local logicalWidth, logicalHeight = love.graphics.getDimensions()
+    if type(logicalWidth) == "number" and type(logicalHeight) == "number"
+        and logicalWidth > 0 and logicalHeight > 0 then
+      w, h = logicalWidth, logicalHeight
+    end
+  end
+"""
+PREVIOUS_BLOCK = """  -- Preserve the physical design viewport before switching _Screen to
   -- LÖVE's DPI-scaled logical drawing dimensions. UI positions in the
   -- original menu are authored in this physical coordinate space.
   if love._os == "Android" then
@@ -29,6 +41,38 @@ LOGICAL_BLOCK = """  -- Preserve the physical design viewport before switching _
     local logicalWidth, logicalHeight = love.graphics.getDimensions()
     if type(logicalWidth) == "number" and type(logicalHeight) == "number"
         and logicalWidth > 0 and logicalHeight > 0 then
+      w, h = logicalWidth, logicalHeight
+    end
+  end
+"""
+PHYSICAL_BLOCK = """  -- Android getMode() is DPI-scaled on LÖVE 11.5, so it is NOT the
+  -- physical design viewport. Convert the logical drawable dimensions back
+  -- to pixels before _Screen is changed to logical drawing coordinates.
+  if love._os == "Android" and love.graphics
+      and type(love.graphics.getDimensions) == "function" then
+    local logicalWidth, logicalHeight = love.graphics.getDimensions()
+    if type(logicalWidth) == "number" and type(logicalHeight) == "number"
+        and logicalWidth > 0 and logicalHeight > 0 then
+      local pixelWidth, pixelHeight
+      if love.window and type(love.window.toPixels) == "function" then
+        pixelWidth, pixelHeight = love.window.toPixels(logicalWidth, logicalHeight)
+      elseif love.window and type(love.window.getDPIScale) == "function" then
+        local dpiScale = love.window.getDPIScale()
+        if type(dpiScale) == "number" and dpiScale > 0 then
+          pixelWidth, pixelHeight = logicalWidth * dpiScale, logicalHeight * dpiScale
+        end
+      end
+      if type(pixelWidth) == "number" and type(pixelHeight) == "number"
+          and pixelWidth > 0 and pixelHeight > 0 then
+        love._androidPhysicalWidth = pixelWidth
+        love._androidPhysicalHeight = pixelHeight
+        print("[AndroidCompatibility] Physical design viewport from DPI conversion "
+          .. tostring(pixelWidth) .. "x" .. tostring(pixelHeight)
+          .. "; logical viewport " .. tostring(logicalWidth) .. "x" .. tostring(logicalHeight))
+      else
+        print("[AndroidCompatibility] WARNING: LÖVE pixel/DPI conversion unavailable; "
+          .. "physical UI coordinate mapping cannot be applied.")
+      end
       w, h = logicalWidth, logicalHeight
     end
   end
@@ -50,27 +94,49 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(SCRIPT), str(root)],
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    def files(self, root: Path) -> tuple[Path, Path]:
+    def files(self, root: Path, game_source: str = ORIGINAL) -> tuple[Path, Path]:
         game = root / "Engine" / "GameSetup.lua"
         compat = root / "AndroidCompatibility.lua"
         game.parent.mkdir(parents=True, exist_ok=True)
-        game.write_text(ORIGINAL, encoding="utf-8")
+        game.write_text(game_source, encoding="utf-8")
         compat.write_text(COMPAT_ORIGINAL, encoding="utf-8")
         return game, compat
 
-    def test_uses_logical_draw_dimensions_in_game_setup_and_both_adapter_paths(self):
+    def test_uses_dpi_converted_pixel_dimensions_and_logical_screen_dimensions(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             game, compat = self.files(root)
             result = self.run_patch(root)
             self.assertEqual(result.returncode, 0, result.stdout)
             patched = game.read_text(encoding="utf-8")
-            self.assertEqual(patched.count(LOGICAL_BLOCK), 1)
+            self.assertEqual(patched.count(PHYSICAL_BLOCK), 1)
+            self.assertIn("love.window.toPixels(logicalWidth, logicalHeight)", patched)
+            self.assertIn("love.window.getDPIScale()", patched)
+            self.assertIn("love._androidPhysicalWidth = pixelWidth", patched)
+            self.assertNotIn("love._androidPhysicalWidth = w", patched)
             self.assertLess(patched.index("w, h = logicalWidth, logicalHeight"), patched.index("_Screen.width = w"))
             self.assertLess(patched.index("_Screen.width = w"), patched.index("r:RefreshBuffer()"))
             adapter = compat.read_text(encoding="utf-8")
             self.assertEqual(adapter.count(LOGICAL_READ), 2)
             self.assertNotIn("local actualWidth, actualHeight = love.window.getMode()", adapter)
+
+    def test_replaces_the_previous_incorrect_physical_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, compat = self.files(root, ORIGINAL.replace(ANCHOR, ANCHOR + PREVIOUS_BLOCK))
+            result = self.run_patch(root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            patched = game.read_text(encoding="utf-8")
+            self.assertEqual(patched.count(PHYSICAL_BLOCK), 1)
+            self.assertNotIn("love._androidPhysicalWidth = w", patched)
+
+    def test_replaces_legacy_logical_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, compat = self.files(root, ORIGINAL.replace(ANCHOR, ANCHOR + LEGACY_BLOCK))
+            result = self.run_patch(root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(game.read_text(encoding="utf-8").count(PHYSICAL_BLOCK), 1)
 
     def test_patch_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
