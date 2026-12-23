@@ -1,4 +1,4 @@
-BUILD_RUN_ID=51146006877
-BUILD_SOURCE_SHA=b8b79236f2ec7323ad9fcbc0a22d23f68f31605e
+BUILD_RUN_ID=51254416602
+BUILD_SOURCE_SHA=cffcfdb0eb01487f95ba0e17665cf5604065595a
 
-Pinned APK build #484 (run ID 51146006877), successful build artifact. Run emulator diagnostics against this exact build only. Verify branch, completed status, success conclusion, workflow name, APK SHA-256, and foreground Activity. Lock emulator rotation before launching, then verify actual display rotation after the game Activity starts. Capture screenshots and AndroidRender canvas pixel probes to determine whether original game content is drawn into the offscreen canvas and whether that image reaches the Android display. Preserve original assets and game logic; do not mask a blank screen or claim success without visible original game content.
+Pinned APK build #486 (run ID 51254416602), successful build artifact. Run emulator diagnostics against this exact build only. Verify branch, completed status, success conclusion, workflow name, APK SHA-256, and foreground Activity. Lock emulator rotation before launching, then verify actual display rotation after the game Activity starts. Capture screenshots and AndroidRender pass-probe/canvas pixel evidence to determine whether original game objects are registered, selected by the correct render pass, drawn into the offscreen canvas, and blitted to the Android display. Preserve original assets and game logic; do not mask a blank screen or claim success without visible original game content.
