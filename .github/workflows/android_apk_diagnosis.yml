@@ -1,0 +1,117 @@
+name: Move or Die APK Diagnosis
+
+on:
+  push:
+    branches:
+      - "fix/android-logical-vs-physical-display"
+    paths:
+      - ".github/workflows/android_apk_diagnosis.yml"
+      - "diagnostics/retest.txt"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  diagnose-apk:
+    name: Diagnose pinned APK on Android 14 emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout diagnosis scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Validate and download the pinned successful APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_RUN_ID="$(sed -n 's/^BUILD_RUN_ID=//p' diagnostics/retest.txt | head -n 1)"
+          EXPECTED_SHA="$(sed -n 's/^BUILD_SOURCE_SHA=//p' diagnostics/retest.txt | head -n 1)"
+          test -n "$BUILD_RUN_ID"
+          test -n "$EXPECTED_SHA"
+          BUILD_JSON="$(gh run view "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --json databaseId,headSha,headBranch,status,conclusion,workflowName)"
+          echo "$BUILD_JSON" > diagnostics/build_run.json
+          test "$(jq -r '.headSha' <<< "$BUILD_JSON")" = "$EXPECTED_SHA"
+          test "$(jq -r '.headBranch' <<< "$BUILD_JSON")" = "$GITHUB_REF_NAME"
+          test "$(jq -r '.status' <<< "$BUILD_JSON")" = "completed"
+          test "$(jq -r '.conclusion' <<< "$BUILD_JSON")" = "success"
+          test "$(jq -r '.workflowName' <<< "$BUILD_JSON")" = "Build Original Move or Die Android"
+          mkdir -p diagnostics/apk
+          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "MoveOrDie-Android-Release" --dir diagnostics/apk
+          APK="$(find diagnostics/apk -type f -name '*.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          cp "$APK" diagnostics/MoveOrDie.apk
+          sha256sum diagnostics/MoveOrDie.apk | tee diagnostics/apk_sha256.txt
+          echo "PINNED_BUILD_RUN_ID=$BUILD_RUN_ID" | tee diagnostics/build_identity.txt
+          echo "PINNED_BUILD_SHA=$EXPECTED_SHA" | tee -a diagnostics/build_identity.txt
+
+      - name: Boot Android 14 emulator and inspect the exact APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 300
+          disable-linux-hw-accel: auto
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096
+          script: |
+            set -euo pipefail
+            PACKAGE=com.alroe2435.moveordie
+            mkdir -p diagnostics/screenshots
+            adb wait-for-device
+            adb shell settings put system accelerometer_rotation 0
+            adb shell cmd window user-rotation lock 1
+            adb logcat -c
+            adb install -r diagnostics/MoveOrDie.apk | tee diagnostics/install.txt
+            adb shell monkey -p "$PACKAGE" 1 | tee diagnostics/launch.txt
+            sleep 25
+            adb exec-out screencap -p > diagnostics/screenshots/after-25s.png
+            python3 scripts/check_android_screenshot.py diagnostics/screenshots/after-25s.png | tee diagnostics/screenshots/after-25s.txt || true
+            sleep 25
+            adb exec-out screencap -p > diagnostics/screenshots/after-50s.png
+            python3 scripts/check_android_screenshot.py diagnostics/screenshots/after-50s.png | tee diagnostics/screenshots/after-50s.txt || true
+            sleep 25
+            adb exec-out screencap -p > diagnostics/screenshots/after-75s.png
+            python3 scripts/check_android_screenshot.py diagnostics/screenshots/after-75s.png | tee diagnostics/screenshots/after-75s.txt || true
+            adb shell pidof "$PACKAGE" | tee diagnostics/app_pid.txt
+            adb shell dumpsys activity activities > diagnostics/activity.txt
+            adb shell dumpsys window displays > diagnostics/display.txt
+            adb logcat -b all -d -v threadtime > diagnostics/logcat.txt
+            adb logcat -b crash -d -v threadtime > diagnostics/crash_logcat.txt
+            grep -E '\[AndroidRender\]|\[AndroidVideo\]|LuaError|stack traceback|FATAL EXCEPTION|Fatal signal|SIGSEGV|attempt to ' diagnostics/logcat.txt > diagnostics/render_and_error_log.txt || true
+
+      - name: Enforce real emulator result
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s diagnostics/install.txt
+          test -s diagnostics/launch.txt
+          test -s diagnostics/app_pid.txt
+          grep -q 'SCREENSHOT_VISUAL=PASS' diagnostics/screenshots/after-25s.txt diagnostics/screenshots/after-50s.txt diagnostics/screenshots/after-75s.txt || {
+            echo "::error::No emulator screenshot showed rendered game content."
+            cat diagnostics/screenshots/*.txt 2>/dev/null || true
+            exit 1
+          }
+          if grep -Eqi 'FATAL EXCEPTION|Fatal signal|SIGSEGV|LuaError|stack traceback' diagnostics/crash_logcat.txt; then
+            echo "::error::Android runtime crash detected."
+            tail -n 120 diagnostics/crash_logcat.txt
+            exit 1
+          fi
+          echo "PASS: APK installed, launched, remained running, and rendered visible content."
+
+      - name: Upload diagnosis evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoveOrDie-APK-Diagnosis
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
