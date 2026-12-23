@@ -1,4 +1,4 @@
-BUILD_RUN_ID=51262674812
-BUILD_SOURCE_SHA=05a74dbe01d66896a7b48aea37b2d8c4239004dd
+BUILD_RUN_ID=51266023726
+BUILD_SOURCE_SHA=cdb955112851e63e26c1e6833dfd07f39775d7a0
 
-Pinned successful APK build #493 on the correct Android render branch. Install and launch this exact APK in the Android 14 emulator, wait through the original intro, and capture screenshots, foreground/process state, logcat, renderer object lifecycle diagnostics, and blank-screen gate results. Do not weaken the visual gate or modify original game assets.
+Pinned successful APK build #494 on the correct Android render branch. Install and launch this exact APK in the Android 14 emulator, wait through the original intro, and capture screenshots, foreground/process state, logcat, renderer object lifecycle diagnostics, and blank-screen gate results. Do not weaken the visual gate or modify original game assets.
