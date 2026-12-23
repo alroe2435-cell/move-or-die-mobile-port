@@ -5,3 +5,4 @@ Run isolated Android emulator diagnosis against the exact successful APK from bu
 Do not build a new APK for this diagnosis. Install and explicitly launch the app's MAIN/LAUNCHER activity.
 At 25/50/75 seconds, require the app process to exist, the game activity to be foreground, and the screenshot visual gate to pass.
 Capture logcat and renderer object lifecycle diagnostics. Preserve original assets.
+# Trigger a fresh retest from this exact revision; pin remains Build 497.
