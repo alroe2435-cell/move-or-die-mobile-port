@@ -58,6 +58,8 @@ class RuntimeDiagnosticsPatchTests(unittest.TestCase):
         for marker in (
             "[AndroidRuntimeDiag] event=",
             "[AndroidRuntimeDiag] heartbeat loops=",
+            "androidRenderProbeCount % 30 == 0",
+            "windowOpen=",
             "androidDiagDraws = androidDiagDraws + 1",
             "androidDiagPresents = androidDiagPresents + 1",
             "secondsSinceDraw=",
