@@ -1,1 +1,1 @@
-Main now includes the verified LuaJIT recovery workflow. Rebuild Android APK.
+Android render fix: restore logical window dimensions for original game buffers. Build and verify APK on this branch.
