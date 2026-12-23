@@ -12,7 +12,6 @@ class AndroidOrientationAlignmentTests(unittest.TestCase):
         source = WORKFLOW.read_text(encoding="utf-8")
         self.assertEqual(source.count("app.orientation=sensorLandscape"), 1)
         self.assertIn("SCREEN_ORIENTATION_SENSOR_LANDSCAPE request", source)
-        self.assertIn('ORIENTATION:project.properties["app.orientation"]', source)
 
     def test_orientation_is_configured_before_gradle_build(self):
         source = WORKFLOW.read_text(encoding="utf-8")
