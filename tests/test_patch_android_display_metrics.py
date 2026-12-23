@@ -78,7 +78,7 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target = self.target(root)
-            target.write_text(ORIGINAL.replace(ANCHOR, "  local w, h = love.graphics.getDimensions()\n"), encoding="utf-8")
+            target.write_text(ORIGINAL.replace(ANCHOR, ANCHOR + "  local x, y = love.graphics.getDimensions()\n"), encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Unrecognized Android viewport override", result.stdout)
