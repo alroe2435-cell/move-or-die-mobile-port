@@ -18,9 +18,6 @@ jobs:
     name: Diagnose pinned APK on Android 14 emulator
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    env:
-      # GitHub Linux runners do not expose KVM; emulator 37 requires explicit TCG opt-in.
-      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout diagnosis scripts
         uses: actions/checkout@v4
@@ -53,6 +50,20 @@ jobs:
           rm -rf "$RUNNER_TEMP/pinned-apk"
           echo "PINNED_BUILD_RUN_ID=$BUILD_RUN_ID" | tee diagnostics/build_identity.txt
           echo "PINNED_BUILD_SHA=$EXPECTED_SHA" | tee -a diagnostics/build_identity.txt
+
+      - name: Enable KVM when available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod 666 /dev/kvm || true
+            ls -l /dev/kvm
+          else
+            echo "KVM device unavailable; emulator will use the runner's software fallback."
+          fi
 
       - name: Boot Android 14 emulator and inspect the exact APK
         uses: reactivecircus/android-emulator-runner@v2
