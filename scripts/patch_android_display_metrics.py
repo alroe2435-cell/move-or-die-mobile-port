@@ -8,9 +8,25 @@ ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "work/game_root").resolve()
 TARGET = ROOT / "Engine" / "GameSetup.lua"
 COMPAT = ROOT / "AndroidCompatibility.lua"
 ANCHOR = "  local w, h = love.window.getMode()\n"
-LOGICAL_BLOCK = """  -- Android SDL reports physical window pixels from getMode(), while
+LEGACY_LOGICAL_BLOCK = """  -- Android SDL reports physical window pixels from getMode(), while
   -- LÖVE draws in its DPI-scaled logical coordinate space. The original
   -- game sizes UI and render buffers from _Screen, so use draw dimensions.
+  if love._os == "Android" and love.graphics
+      and type(love.graphics.getDimensions) == "function" then
+    local logicalWidth, logicalHeight = love.graphics.getDimensions()
+    if type(logicalWidth) == "number" and type(logicalHeight) == "number"
+        and logicalWidth > 0 and logicalHeight > 0 then
+      w, h = logicalWidth, logicalHeight
+    end
+  end
+"""
+LOGICAL_BLOCK = """  -- Preserve the physical design viewport before switching _Screen to
+  -- LÖVE's DPI-scaled logical drawing dimensions. UI positions in the
+  -- original menu are authored in this physical coordinate space.
+  if love._os == "Android" then
+    love._androidPhysicalWidth = w
+    love._androidPhysicalHeight = h
+  end
   if love._os == "Android" and love.graphics
       and type(love.graphics.getDimensions) == "function" then
     local logicalWidth, logicalHeight = love.graphics.getDimensions()
@@ -28,7 +44,12 @@ def patch_game_setup() -> None:
         raise SystemExit(f"Missing or unsafe GameSetup source: {TARGET}")
     source = TARGET.read_text(encoding="utf-8")
     count = source.count(LOGICAL_BLOCK)
-    if count == 0:
+    legacy_count = source.count(LEGACY_LOGICAL_BLOCK)
+    if count == 0 and legacy_count == 1:
+        source = source.replace(LEGACY_LOGICAL_BLOCK, LOGICAL_BLOCK, 1)
+        TARGET.write_text(source, encoding="utf-8")
+        print("Updated GameSetup to preserve physical design dimensions for UI coordinate mapping.")
+    elif count == 0 and legacy_count == 0:
         if "love.graphics.getDimensions()" in source or "logicalWidth" in source or "surfaceWidth" in source:
             raise SystemExit("Unrecognized GameSetup viewport override; refusing unsafe edit.")
         if source.count(ANCHOR) != 1:
@@ -36,10 +57,10 @@ def patch_game_setup() -> None:
         source = source.replace(ANCHOR, ANCHOR + LOGICAL_BLOCK, 1)
         TARGET.write_text(source, encoding="utf-8")
         print("Applied GameSetup Android logical-viewport fix.")
-    elif count != 1:
-        raise SystemExit(f"Expected one logical viewport block, found {count}")
+    elif count != 1 or legacy_count != 0:
+        raise SystemExit(f"Expected one logical viewport block and no legacy block; found current={count}, legacy={legacy_count}")
     else:
-        print("GameSetup logical-viewport fix already present.")
+        print("GameSetup logical viewport and physical design dimensions already preserved.")
 
     verified = TARGET.read_text(encoding="utf-8")
     if verified.count(LOGICAL_BLOCK) != 1:
