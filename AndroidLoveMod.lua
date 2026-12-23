@@ -699,6 +699,49 @@ function AndroidLoveMod.install(love)
     end
     local androidPostMenuProbe = love.system and type(love.system.getOS) == "function"
       and love.system.getOS() == "Android" and roots > 0 and not androidPostMenuPassProbeLogged[pass]
+    if androidPostMenuProbe then
+      local audit = {
+        destroyed = 0, invisible = 0, renderDisabled = 0, uninitialized = 0,
+        ui = 0, above = 0, gameEligible = 0, uiEligible = 0, aboveEligible = 0,
+        noImage = 0, imageNotResolved = 0,
+      }
+      for i = 1, #objects do
+        local object = objects[i]
+        if object._destroyed then audit.destroyed = audit.destroyed + 1 end
+        if object._visible == false then audit.invisible = audit.invisible + 1 end
+        if object._renderEnabled == false then audit.renderDisabled = audit.renderDisabled + 1 end
+        if object._initialized == false then audit.uninitialized = audit.uninitialized + 1 end
+        if object._isUI then audit.ui = audit.ui + 1 end
+        if object._renderAbove then audit.above = audit.above + 1 end
+        if not (object.image or object.sprite) then
+          audit.noImage = audit.noImage + 1
+        elseif type(object.image or object.sprite) == "string" then
+          audit.imageNotResolved = audit.imageNotResolved + 1
+        end
+        if not object._destroyed and object._visible ~= false
+            and object._renderEnabled ~= false and object._initialized ~= false then
+          if not object._isUI and not object._renderAbove then
+            audit.gameEligible = audit.gameEligible + 1
+          elseif object._isUI and not object._renderAbove then
+            audit.uiEligible = audit.uiEligible + 1
+          elseif object._renderAbove then
+            audit.aboveEligible = audit.aboveEligible + 1
+          end
+        end
+      end
+      print("[AndroidRender] object-filter-audit"
+        .. "; destroyed=" .. tostring(audit.destroyed)
+        .. "; invisible=" .. tostring(audit.invisible)
+        .. "; renderDisabled=" .. tostring(audit.renderDisabled)
+        .. "; uninitialized=" .. tostring(audit.uninitialized)
+        .. "; ui=" .. tostring(audit.ui)
+        .. "; above=" .. tostring(audit.above)
+        .. "; gameEligible=" .. tostring(audit.gameEligible)
+        .. "; uiEligible=" .. tostring(audit.uiEligible)
+        .. "; aboveEligible=" .. tostring(audit.aboveEligible)
+        .. "; noImage=" .. tostring(audit.noImage)
+        .. "; imageNotResolved=" .. tostring(audit.imageNotResolved))
+    end
     local androidPostMenuDrawcallsBefore = nil
     if androidPostMenuProbe then
       local imageCount = 0
