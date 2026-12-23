@@ -1660,6 +1660,7 @@ jobs:
           python3 scripts/patch_android_render_path.py "$ROOT"
 
           # Keep the original game viewport in logical window coordinates; scale the final blit separately.
+          # Regression guard: never feed physical drawable pixels into _Screen or canvas allocation.
           python3 -m py_compile scripts/patch_android_display_metrics.py
           python3 tests/test_patch_android_display_metrics.py -v
           python3 scripts/patch_android_display_metrics.py "$ROOT"
