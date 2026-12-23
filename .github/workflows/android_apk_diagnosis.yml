@@ -1,11 +1,6 @@
 name: Move or Die APK Diagnosis
 
 on:
-  push:
-    branches:
-      - "fix/android-logical-vs-physical-display"
-    paths:
-      - "diagnostics/retest.txt"
   workflow_dispatch:
 
 permissions:
