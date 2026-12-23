@@ -1097,7 +1097,34 @@ function AndroidLoveMod.install(love)
   function Object:getAngle() return self._angle end
   function Object:setName(value) self._name = value end
   function Object:getName() return self._name end
-  function Object:setVisible(value) self._visible = not not value end
+  -- Bounded forensic tracing: identify which original game call changes
+  -- render eligibility before altering any rendering semantics.
+  local androidFlagMutationProbeCount = {visible = 0, render = 0, ui = 0, above = 0}
+  local function traceAndroidFlagMutation(object, flag, oldValue, newValue)
+    if oldValue == newValue or not (love.system and type(love.system.getOS) == "function"
+        and love.system.getOS() == "Android") then
+      return
+    end
+    local count = androidFlagMutationProbeCount[flag] or 0
+    if count >= 24 then return end
+    androidFlagMutationProbeCount[flag] = count + 1
+    local caller = debug and type(debug.traceback) == "function"
+        and debug.traceback("", 3) or "traceback unavailable"
+    print("[AndroidRender] flag-mutation"
+      .. "; flag=" .. tostring(flag)
+      .. "; object=" .. tostring(object._id)
+      .. "; image=" .. tostring(object._imageName)
+      .. "; old=" .. tostring(oldValue)
+      .. "; new=" .. tostring(newValue)
+      .. "; sample=" .. tostring(count + 1)
+      .. "; caller=" .. tostring(caller))
+  end
+
+  function Object:setVisible(value)
+    local nextValue = not not value
+    traceAndroidFlagMutation(self, "visible", self._visible, nextValue)
+    self._visible = nextValue
+  end
   function Object:getVisible() return self._visible end
   function Object:setOffsetX(value) self._offsetX = number(value) end
   function Object:getOffsetX() return self._offsetX end
@@ -1138,9 +1165,17 @@ function AndroidLoveMod.install(love)
   function Object:setFixedRotation(value) self._fixedRotation = not not value end
   function Object:hasFixedRotation() return self._fixedRotation end
   function Object:setAlwaysRender(value) self._alwaysRender = not not value end
-  function Object:setIsUI(value) self._isUI = not not value end
+  function Object:setIsUI(value)
+    local nextValue = not not value
+    traceAndroidFlagMutation(self, "ui", self._isUI, nextValue)
+    self._isUI = nextValue
+  end
   function Object:isUI() return self._isUI end
-  function Object:setRenderAbove(value) self._renderAbove = not not value end
+  function Object:setRenderAbove(value)
+    local nextValue = not not value
+    traceAndroidFlagMutation(self, "above", self._renderAbove, nextValue)
+    self._renderAbove = nextValue
+  end
   function Object:getRenderAbove() return self._renderAbove end
   function Object:setQuad(value) self._quad = value; spatialDirty = true end
   function Object:updateQuad(value) self:setQuad(value) end
@@ -1233,7 +1268,11 @@ function AndroidLoveMod.install(love)
   function Object:setBox2dBody(body) self._box2dBody = body end
   function Object:enableUpdate(value) self._updateEnabled = not not value end
   function Object:getUpdateEnabled() return self._updateEnabled end
-  function Object:enableRender(value) self._renderEnabled = not not value end
+  function Object:enableRender(value)
+    local nextValue = not not value
+    traceAndroidFlagMutation(self, "render", self._renderEnabled, nextValue)
+    self._renderEnabled = nextValue
+  end
   function Object:getRenderEnabled() return self._renderEnabled end
   function Object:addUpdate(priority, owner, callback)
     self._updates[#self._updates + 1] = {
