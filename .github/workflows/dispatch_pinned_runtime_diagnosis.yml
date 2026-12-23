@@ -15,7 +15,6 @@ permissions:
 
 jobs:
   android-runtime-simulation:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
     name: Install, launch, and stress-test the exact Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -23,7 +22,7 @@ jobs:
       - name: Check out the exact source revision for diagnostics
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Download the exact APK from the triggering build
         env:
