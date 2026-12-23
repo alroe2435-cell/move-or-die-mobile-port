@@ -1,4 +1,4 @@
 BUILD_RUN_ID=51254416602
 BUILD_SOURCE_SHA=cffcfdb0eb01487f95ba0e17665cf5604065595a
 
-Pinned APK build #486. Extract the exact embedded original game.love from this APK and audit the original GameObject, UIObject, and MainMenuState APIs/bytecode strings. Run emulator diagnostics against this exact APK and retain render-pass, canvas pixel, screenshot, and logcat evidence. Do not alter original game assets or weaken the blank-screen gate.
+Pinned successful APK build #486 on the correct Android render branch. Extract the exact embedded game.love from this APK and audit the original GameObject, UIObject, and MainMenuState APIs/bytecode strings. Preserve render-pass, canvas pixel, screenshot, and logcat evidence. Do not change original assets or weaken the blank-screen gate.
