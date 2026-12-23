@@ -83,27 +83,52 @@ jobs:
             adb shell settings put system accelerometer_rotation 0
             adb shell cmd window user-rotation lock 1
             adb logcat -c
+            # Read package and launcher component from the exact APK manifest.
+            # The Android applicationId and Activity class namespace need not match.
+            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt -print | sort -V | tail -n 1)"
+            test -n "$AAPT" && test -x "$AAPT"
+            "$AAPT" dump badging "$RUNNER_TEMP/MoveOrDie.apk" > diagnostics/apk_badging.txt
+            PACKAGE="$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" diagnostics/apk_badging.txt | head -n 1)"
+            ACTIVITY="$(sed -n "s/^launchable-activity: name='\\([^']*\\)'.*/\\1/p" diagnostics/apk_badging.txt | head -n 1)"
+            if [[ -z "$PACKAGE" || -z "$ACTIVITY" ]]; then
+              "$AAPT" dump xmltree "$RUNNER_TEMP/MoveOrDie.apk" AndroidManifest.xml > diagnostics/manifest_tree.txt || true
+              echo "::error::APK manifest has no resolvable package or MAIN/LAUNCHER activity."
+              exit 1
+            fi
+            case "$ACTIVITY" in
+              .*) ACTIVITY="${PACKAGE}${ACTIVITY}" ;;
+              *.*) ;;
+              *) ACTIVITY="${PACKAGE}.${ACTIVITY}" ;;
+            esac
+            COMPONENT="$PACKAGE/$ACTIVITY"
+            {
+              echo "APK_PACKAGE=$PACKAGE"
+              echo "APK_LAUNCH_ACTIVITY=$ACTIVITY"
+              echo "APK_LAUNCH_COMPONENT=$COMPONENT"
+            } | tee diagnostics/launch_target.txt
             adb install -r "$RUNNER_TEMP/MoveOrDie.apk" | tee diagnostics/install.txt
-            # Use an explicit package launch; do not depend on a shell variable inside
-            # the emulator action's script runner.
-            adb shell am force-stop com.alroe2435.moveordie
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.alroe2435.moveordie | tee diagnostics/launch.txt
+            adb shell pm path "$PACKAGE" | tee diagnostics/installed_package_path.txt
+            grep -q '^package:' diagnostics/installed_package_path.txt
+            adb shell dumpsys package "$PACKAGE" > diagnostics/package.txt
+            adb shell am force-stop "$PACKAGE"
+            adb shell am start -W -n "$COMPONENT" | tee diagnostics/launch.txt
             grep -q 'Status: ok' diagnostics/launch.txt
             for sample in 25 50 75; do
               sleep 25
-              adb shell pidof com.alroe2435.moveordie > "diagnostics/screenshots/pid-$sample.txt"
+              adb shell pidof "$PACKAGE" > "diagnostics/screenshots/pid-$sample.txt"
               test -s "diagnostics/screenshots/pid-$sample.txt"
               adb shell dumpsys activity activities > "diagnostics/screenshots/activity-$sample.txt"
-              if ! grep -E 'topResumedActivity|ResumedActivity|mResumedActivity|mFocusedApp' "diagnostics/screenshots/activity-$sample.txt" | grep -q 'com.alroe2435.moveordie'; then
-                echo "SCREENSHOT_APP_FOREGROUND=NO" > "diagnostics/screenshots/after-$sample"s.txt
-                echo "SCREENSHOT_VISUAL=FAIL_NOT_GAME_FOREGROUND" >> "diagnostics/screenshots/after-$sample"s.txt
+              if ! grep -E 'topResumedActivity|ResumedActivity|mResumedActivity|mFocusedApp' "diagnostics/screenshots/activity-$sample.txt" | grep -q "$PACKAGE"; then
+                echo "SCREENSHOT_APP_FOREGROUND=NO" > "diagnostics/screenshots/after-${sample}s.txt"
+                echo "SCREENSHOT_VISUAL=FAIL_NOT_GAME_FOREGROUND" >> "diagnostics/screenshots/after-${sample}s.txt"
                 continue
               fi
-              adb exec-out screencap -p > "diagnostics/screenshots/after-$sample"s.png
-              echo "SCREENSHOT_APP_FOREGROUND=YES" > "diagnostics/screenshots/after-$sample"s.txt
-              python3 scripts/check_android_screenshot.py "diagnostics/screenshots/after-$sample"s.png >> "diagnostics/screenshots/after-$sample"s.txt || true
+              adb exec-out screencap -p > "diagnostics/screenshots/after-${sample}s.png"
+              echo "SCREENSHOT_APP_FOREGROUND=YES" > "diagnostics/screenshots/after-${sample}s.txt"
+              python3 scripts/check_android_screenshot.py "diagnostics/screenshots/after-${sample}s.png" >> "diagnostics/screenshots/after-${sample}s.txt" || true
             done
-            adb shell pidof com.alroe2435.moveordie | tee diagnostics/app_pid.txt
+            adb shell pidof "$PACKAGE" | tee diagnostics/app_pid.txt
             adb shell dumpsys activity activities > diagnostics/activity.txt
             adb shell dumpsys window displays > diagnostics/display.txt
             adb logcat -b all -d -v threadtime > diagnostics/logcat.txt
