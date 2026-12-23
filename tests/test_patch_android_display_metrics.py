@@ -91,7 +91,7 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
             target.write_text(ORIGINAL.replace("local w, h = love.window.getMode()", "local w, h = love.graphics.getDimensions()"), encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("logical window-mode dimensions are missing", result.stdout)
+            self.assertIn("Unrecognized physical-pixel override", result.stdout)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
