@@ -16,9 +16,15 @@ def patch(source: str) -> str:
           end
         end"""
     if "[AndroidRuntimeDiag] event=" not in source:
-        if source.count(event_anchor) != 1:
-            raise SystemExit("Expected exactly one main event-poll loop; refusing unsafe diagnostics patch.")
-        source = source.replace(event_anchor, event_instrument, 1)
+        event_count = source.count(event_anchor)
+        if event_count == 1:
+            source = source.replace(event_anchor, event_instrument, 1)
+        elif event_count == 0:
+            # The established Android render-path patch may wrap or replace the
+            # original poll loop. Keep frame diagnostics active; do not abort APK build.
+            print("[AndroidRuntimeDiag] event-loop anchor already transformed; event hook skipped.")
+        else:
+            raise SystemExit("Ambiguous main event-poll loop; refusing unsafe diagnostics patch.")
 
     loop_anchor = "  while true do\n    if love.event then"
     loop_instrument = """  local androidDiagUpdates = 0
