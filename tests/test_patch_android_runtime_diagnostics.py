@@ -91,6 +91,15 @@ class RuntimeDiagnosticsPatchTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             module.patch("print('not the original main loop')")
 
+    def test_render_flag_tracer_keeps_both_transition_directions(self):
+        source_path = Path(__file__).resolve().parents[1] / "AndroidLoveMod.lua"
+        source = source_path.read_text(encoding="utf-8")
+        self.assertIn("visible = {}, render = {}, ui = {}, above = {}", source)
+        self.assertIn('local transition = tostring(oldValue) .. "->" .. tostring(newValue)', source)
+        self.assertIn("local count = flagCounts[transition] or 0", source)
+        self.assertIn('.. "; transition=" .. transition', source)
+        self.assertNotIn("local count = androidFlagMutationProbeCount[flag] or 0", source)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
