@@ -1,1 +1,1 @@
-Android viewport correction: derive the original game's _Screen dimensions from love.graphics.getDimensions() on Android, not physical love.window.getMode() pixels. Verify original Canvas dimensions, rendering quality, assets, and menu rendering without downscaling source art.
+Android viewport correction regression-test fix: use love.graphics.getDimensions() for the logical coordinate space used by the original game's UI and Canvas sizing. Preserve original artwork, source resolution, shaders, and assets; validate real emulator rendering.
