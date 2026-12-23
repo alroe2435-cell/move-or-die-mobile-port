@@ -64,8 +64,6 @@ class RuntimeDiagnosticsPatchTests(unittest.TestCase):
             "androidDiagPresents = androidDiagPresents + 1",
             "secondsSinceDraw=",
             "love.graphics.getStats",
-            "androidDiagGateChecks = androidDiagGateChecks + 1",
-            "[AndroidRuntimeDiag] draw-gate-check #",
             "[AndroidRuntimeDiag] draw-gate-after-draw #",
             "[AndroidRuntimeDiag] draw-gate-after-present #",
         ):
@@ -74,10 +72,16 @@ class RuntimeDiagnosticsPatchTests(unittest.TestCase):
         self.assertEqual(result.count("androidDiagPresents = androidDiagPresents + 1"), 1)
 
     def test_space_indented_bootstrap(self):
-        self.assert_instrumented(module.patch(SOURCE))
+        result = module.patch(SOURCE)
+        self.assert_instrumented(result)
+        self.assertIn("androidDiagGateChecks = androidDiagGateChecks + 1", result)
+        self.assertIn("[AndroidRuntimeDiag] draw-gate-check #", result)
 
     def test_tab_indented_bootstrap(self):
-        self.assert_instrumented(module.patch(TAB_SOURCE))
+        result = module.patch(TAB_SOURCE)
+        self.assert_instrumented(result)
+        self.assertNotIn("[AndroidRuntimeDiag] draw-gate-check #", result)
+        self.assertIn("[AndroidRuntimeDiag] draw-gate-after-draw #", result)
 
     def test_patch_is_idempotent(self):
         once = module.patch(SOURCE)
