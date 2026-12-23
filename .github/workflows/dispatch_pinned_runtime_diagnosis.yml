@@ -1,12 +1,6 @@
 name: Pinned Android runtime diagnosis
 
 on:
-  push:
-    branches:
-      - "fix/android-logical-vs-physical-display"
-    paths:
-      - "diagnostics/retest.txt"
-      - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
   workflow_dispatch:
 
 permissions:
