@@ -1,6 +1,11 @@
 name: Diagnose Move or Die Android Runtime
 
 on:
+  push:
+    branches:
+      - "fix/android-logical-vs-physical-display"
+    paths:
+      - "diagnostics/retest.txt"
   workflow_dispatch:
   workflow_run:
     workflows:
