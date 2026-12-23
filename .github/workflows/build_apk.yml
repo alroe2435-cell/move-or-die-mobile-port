@@ -2194,6 +2194,10 @@ jobs:
           cat >> "$FILE" <<'EOF'
 
           app.name=Move or Die
+          # Match SDL's runtime SCREEN_ORIENTATION_SENSOR_LANDSCAPE request from
+          # the first Activity frame. A fixed "landscape" manifest value forces
+          # Android to relaunch GameActivity during LÖVE startup on rotation.
+          app.orientation=sensorLandscape
           EOF
 
           echo "Configured Android package:"
