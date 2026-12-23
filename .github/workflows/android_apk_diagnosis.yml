@@ -18,6 +18,9 @@ jobs:
     name: Diagnose pinned APK on Android 14 emulator
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # GitHub Linux runners do not expose KVM; emulator 37 requires explicit TCG opt-in.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout diagnosis scripts
         uses: actions/checkout@v4
@@ -41,12 +44,13 @@ jobs:
           test "$(jq -r '.status' <<< "$BUILD_JSON")" = "completed"
           test "$(jq -r '.conclusion' <<< "$BUILD_JSON")" = "success"
           test "$(jq -r '.workflowName' <<< "$BUILD_JSON")" = "Build Original Move or Die Android"
-          mkdir -p diagnostics/apk
-          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "MoveOrDie-Android-Release" --dir diagnostics/apk
-          APK="$(find diagnostics/apk -type f -name '*.apk' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/pinned-apk"
+          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "MoveOrDie-Android-Release" --dir "$RUNNER_TEMP/pinned-apk"
+          APK="$(find "$RUNNER_TEMP/pinned-apk" -type f -name '*.apk' -print -quit)"
           test -n "$APK" && test -s "$APK"
-          cp "$APK" diagnostics/MoveOrDie.apk
-          sha256sum diagnostics/MoveOrDie.apk | tee diagnostics/apk_sha256.txt
+          cp "$APK" "$RUNNER_TEMP/MoveOrDie.apk"
+          sha256sum "$RUNNER_TEMP/MoveOrDie.apk" | tee diagnostics/apk_sha256.txt
+          rm -rf "$RUNNER_TEMP/pinned-apk"
           echo "PINNED_BUILD_RUN_ID=$BUILD_RUN_ID" | tee diagnostics/build_identity.txt
           echo "PINNED_BUILD_SHA=$EXPECTED_SHA" | tee -a diagnostics/build_identity.txt
 
@@ -69,7 +73,7 @@ jobs:
             adb shell settings put system accelerometer_rotation 0
             adb shell cmd window user-rotation lock 1
             adb logcat -c
-            adb install -r diagnostics/MoveOrDie.apk | tee diagnostics/install.txt
+            adb install -r "$RUNNER_TEMP/MoveOrDie.apk" | tee diagnostics/install.txt
             adb shell monkey -p "$PACKAGE" 1 | tee diagnostics/launch.txt
             sleep 25
             adb exec-out screencap -p > diagnostics/screenshots/after-25s.png
@@ -88,7 +92,7 @@ jobs:
             grep -E '\[AndroidRender\]|\[AndroidVideo\]|LuaError|stack traceback|FATAL EXCEPTION|Fatal signal|SIGSEGV|attempt to ' diagnostics/logcat.txt > diagnostics/render_and_error_log.txt || true
 
       - name: Enforce real emulator result
-        if: always()
+        if: success()
         shell: bash
         run: |
           set -euo pipefail
