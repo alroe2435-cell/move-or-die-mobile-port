@@ -78,24 +78,32 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096
           script: |
             set -euo pipefail
-            PACKAGE=com.alroe2435.moveordie
             mkdir -p diagnostics/screenshots
             adb wait-for-device
             adb shell settings put system accelerometer_rotation 0
             adb shell cmd window user-rotation lock 1
             adb logcat -c
             adb install -r "$RUNNER_TEMP/MoveOrDie.apk" | tee diagnostics/install.txt
-            adb shell monkey -p "$PACKAGE" 1 | tee diagnostics/launch.txt
-            sleep 25
-            adb exec-out screencap -p > diagnostics/screenshots/after-25s.png
-            python3 scripts/check_android_screenshot.py diagnostics/screenshots/after-25s.png | tee diagnostics/screenshots/after-25s.txt || true
-            sleep 25
-            adb exec-out screencap -p > diagnostics/screenshots/after-50s.png
-            python3 scripts/check_android_screenshot.py diagnostics/screenshots/after-50s.png | tee diagnostics/screenshots/after-50s.txt || true
-            sleep 25
-            adb exec-out screencap -p > diagnostics/screenshots/after-75s.png
-            python3 scripts/check_android_screenshot.py diagnostics/screenshots/after-75s.png | tee diagnostics/screenshots/after-75s.txt || true
-            adb shell pidof "$PACKAGE" | tee diagnostics/app_pid.txt
+            # Use an explicit package launch; do not depend on a shell variable inside
+            # the emulator action's script runner.
+            adb shell am force-stop com.alroe2435.moveordie
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.alroe2435.moveordie | tee diagnostics/launch.txt
+            grep -q 'Status: ok' diagnostics/launch.txt
+            for sample in 25 50 75; do
+              sleep 25
+              adb shell pidof com.alroe2435.moveordie > "diagnostics/screenshots/pid-$sample.txt"
+              test -s "diagnostics/screenshots/pid-$sample.txt"
+              adb shell dumpsys activity activities > "diagnostics/screenshots/activity-$sample.txt"
+              if ! grep -E 'topResumedActivity|ResumedActivity|mResumedActivity|mFocusedApp' "diagnostics/screenshots/activity-$sample.txt" | grep -q 'com.alroe2435.moveordie'; then
+                echo "SCREENSHOT_APP_FOREGROUND=NO" > "diagnostics/screenshots/after-$sample"s.txt
+                echo "SCREENSHOT_VISUAL=FAIL_NOT_GAME_FOREGROUND" >> "diagnostics/screenshots/after-$sample"s.txt
+                continue
+              fi
+              adb exec-out screencap -p > "diagnostics/screenshots/after-$sample"s.png
+              echo "SCREENSHOT_APP_FOREGROUND=YES" > "diagnostics/screenshots/after-$sample"s.txt
+              python3 scripts/check_android_screenshot.py "diagnostics/screenshots/after-$sample"s.png >> "diagnostics/screenshots/after-$sample"s.txt || true
+            done
+            adb shell pidof com.alroe2435.moveordie | tee diagnostics/app_pid.txt
             adb shell dumpsys activity activities > diagnostics/activity.txt
             adb shell dumpsys window displays > diagnostics/display.txt
             adb logcat -b all -d -v threadtime > diagnostics/logcat.txt
@@ -110,11 +118,19 @@ jobs:
           test -s diagnostics/install.txt
           test -s diagnostics/launch.txt
           test -s diagnostics/app_pid.txt
-          grep -q 'SCREENSHOT_VISUAL=PASS' diagnostics/screenshots/after-25s.txt diagnostics/screenshots/after-50s.txt diagnostics/screenshots/after-75s.txt || {
-            echo "::error::No emulator screenshot showed rendered game content."
-            cat diagnostics/screenshots/*.txt 2>/dev/null || true
-            exit 1
-          }
+          for sample in 25 50 75; do
+            report="diagnostics/screenshots/after-${sample}s.txt"
+            grep -q 'SCREENSHOT_APP_FOREGROUND=YES' "$report" || {
+              echo "::error::Move or Die was not foreground at ${sample}s."
+              cat "$report" 2>/dev/null || true
+              exit 1
+            }
+            grep -q 'SCREENSHOT_VISUAL=PASS' "$report" || {
+              echo "::error::Move or Die did not render visible content at ${sample}s."
+              cat "$report" 2>/dev/null || true
+              exit 1
+            }
+          done
           if grep -Eqi 'FATAL EXCEPTION|Fatal signal|SIGSEGV|LuaError|stack traceback' diagnostics/crash_logcat.txt; then
             echo "::error::Android runtime crash detected."
             tail -n 120 diagnostics/crash_logcat.txt
