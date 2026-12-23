@@ -699,6 +699,41 @@ function AndroidLoveMod.install(love)
     end
     local androidPostMenuProbe = love.system and type(love.system.getOS) == "function"
       and love.system.getOS() == "Android" and roots > 0 and not androidPostMenuPassProbeLogged[pass]
+    if androidPostMenuProbe then
+      local rejected = {
+        destroyed = 0, invisible = 0, renderDisabled = 0, uninitialized = 0,
+        ui = 0, above = 0, gameEligible = 0, uiEligible = 0, aboveEligible = 0,
+      }
+      for i = 1, #objects do
+        local object = objects[i]
+        if object._destroyed then rejected.destroyed = rejected.destroyed + 1 end
+        if object._visible == false then rejected.invisible = rejected.invisible + 1 end
+        if object._renderEnabled == false then rejected.renderDisabled = rejected.renderDisabled + 1 end
+        if object._initialized == false then rejected.uninitialized = rejected.uninitialized + 1 end
+        if object._isUI then rejected.ui = rejected.ui + 1 end
+        if object._renderAbove then rejected.above = rejected.above + 1 end
+        if not object._destroyed and object._visible ~= false
+            and object._renderEnabled ~= false and object._initialized ~= false then
+          if not object._isUI and not object._renderAbove then
+            rejected.gameEligible = rejected.gameEligible + 1
+          elseif object._isUI and not object._renderAbove then
+            rejected.uiEligible = rejected.uiEligible + 1
+          elseif object._renderAbove then
+            rejected.aboveEligible = rejected.aboveEligible + 1
+          end
+        end
+      end
+      print("[AndroidRender] object-filter-audit"
+        .. "; destroyed=" .. tostring(rejected.destroyed)
+        .. "; invisible=" .. tostring(rejected.invisible)
+        .. "; renderDisabled=" .. tostring(rejected.renderDisabled)
+        .. "; uninitialized=" .. tostring(rejected.uninitialized)
+        .. "; ui=" .. tostring(rejected.ui)
+        .. "; above=" .. tostring(rejected.above)
+        .. "; gameEligible=" .. tostring(rejected.gameEligible)
+        .. "; uiEligible=" .. tostring(rejected.uiEligible)
+        .. "; aboveEligible=" .. tostring(rejected.aboveEligible))
+    end
     local androidPostMenuDrawcallsBefore = nil
     if androidPostMenuProbe then
       local imageCount = 0
