@@ -1099,15 +1099,25 @@ function AndroidLoveMod.install(love)
   function Object:getName() return self._name end
   -- Bounded forensic tracing: identify which original game call changes
   -- render eligibility before altering any rendering semantics.
-  local androidFlagMutationProbeCount = {visible = 0, render = 0, ui = 0, above = 0}
+  -- Keep separate bounded samples for each transition direction. The original
+  -- menu intentionally disables objects during construction; a single per-flag
+  -- cap hides the later false->true transitions that determine whether they ever
+  -- become renderable.
+  local androidFlagMutationProbeCount = {visible = {}, render = {}, ui = {}, above = {}}
   local function traceAndroidFlagMutation(object, flag, oldValue, newValue)
     if oldValue == newValue or not (love.system and type(love.system.getOS) == "function"
         and love.system.getOS() == "Android") then
       return
     end
-    local count = androidFlagMutationProbeCount[flag] or 0
+    local transition = tostring(oldValue) .. "->" .. tostring(newValue)
+    local flagCounts = androidFlagMutationProbeCount[flag]
+    if type(flagCounts) ~= "table" then
+      flagCounts = {}
+      androidFlagMutationProbeCount[flag] = flagCounts
+    end
+    local count = flagCounts[transition] or 0
     if count >= 24 then return end
-    androidFlagMutationProbeCount[flag] = count + 1
+    flagCounts[transition] = count + 1
     -- Some Android/LuaJIT builds return an empty traceback string even
     -- when debug.traceback exists. Capture concrete caller frames instead.
     local callerFrames = {}
@@ -1131,6 +1141,7 @@ function AndroidLoveMod.install(love)
       .. "; image=" .. tostring(object._imageName)
       .. "; old=" .. tostring(oldValue)
       .. "; new=" .. tostring(newValue)
+      .. "; transition=" .. transition
       .. "; sample=" .. tostring(count + 1)
       .. "; caller=" .. tostring(caller))
   end
