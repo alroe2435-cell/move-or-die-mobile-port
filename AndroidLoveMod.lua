@@ -806,6 +806,42 @@ function AndroidLoveMod.install(love)
         .. "; drawcallsBefore=" .. tostring(androidPostMenuDrawcallsBefore)
         .. "; drawcallsAfter=" .. tostring(drawcallsAfter)
         .. "; drawcallDelta=" .. delta)
+      -- Capture the exact objects admitted to each post-menu pass. This is
+      -- diagnostic-only: it does not alter transforms, visibility, or drawing.
+      local loggedObjects = 0
+      for i = 1, #objects do
+        local object = objects[i]
+        if not object._parent and objectMatchesPass(object, pass) and loggedObjects < 8 then
+          loggedObjects = loggedObjects + 1
+          local transform = worldTransform(object, cameraTransform and not object._isUI and cameraTransform or nil)
+          local width, height = imageDimensions(object)
+          local image = object.image or object.sprite
+          local imageWidth = image and type(image.getWidth) == "function" and image:getWidth() or "?"
+          local imageHeight = image and type(image.getHeight) == "function" and image:getHeight() or "?"
+          local canvasLabel = "default"
+          if type(graphics.getCanvas) == "function" then
+            local ok, currentCanvas = pcall(graphics.getCanvas)
+            if ok and currentCanvas ~= nil then
+              local cw = type(currentCanvas.getWidth) == "function" and currentCanvas:getWidth() or "?"
+              local ch = type(currentCanvas.getHeight) == "function" and currentCanvas:getHeight() or "?"
+              canvasLabel = tostring(cw) .. "x" .. tostring(ch)
+            end
+          end
+          print("[AndroidRender] post-menu-object"
+            .. "; pass=" .. tostring(pass)
+            .. "; id=" .. tostring(object._id)
+            .. "; image=" .. tostring(object._imageName)
+            .. "; x=" .. tostring(transform.x)
+            .. "; y=" .. tostring(transform.y)
+            .. "; scaleX=" .. tostring(transform.sx)
+            .. "; scaleY=" .. tostring(transform.sy)
+            .. "; alpha=" .. tostring(object._alpha)
+            .. "; objectSize=" .. tostring(width) .. "x" .. tostring(height)
+            .. "; imageSize=" .. tostring(imageWidth) .. "x" .. tostring(imageHeight)
+            .. "; quad=" .. tostring(object._quad ~= nil)
+            .. "; canvas=" .. canvasLabel)
+        end
+      end
       androidPostMenuPassProbeLogged[pass] = true
     end
   end
