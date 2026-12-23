@@ -1,1 +1,1 @@
-Android logical viewport synchronization fix: build and verify actual GameActivity dimensions before original canvas allocation. Preserve original game resolution, rendering quality, and assets.
+Android viewport correction: derive the original game's _Screen dimensions from love.graphics.getDimensions() on Android, not physical love.window.getMode() pixels. Verify original Canvas dimensions, rendering quality, assets, and menu rendering without downscaling source art.
