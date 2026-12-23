@@ -6,7 +6,10 @@ spec = importlib.util.spec_from_file_location("runtime_diag_patch", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
-SOURCE = """  while true do
+SOURCE = """local shouldDraw = false
+local androidRenderProbeCount = 0
+local androidDrawProbeCount = 0
+  while true do
     if love.event then
       love.event.pump()
       for e,a,b,c,d in love.event.poll() do
@@ -25,8 +28,25 @@ SOURCE = """  while true do
   end
 """
 
-def test_instruments_lifecycle_and_frame_pipeline():
-    result = module.patch(SOURCE)
+TAB_SOURCE = """local shouldDraw = false
+local androidRenderProbeCount = 0
+local androidDrawProbeCount = 0
+\twhile true do
+\t\tif love.event then
+\t\t\tlove.event.pump()
+\t\t\tfor e,a,b,c,d in love.event.poll() do
+\t\t\t\tif e == "wrapup" then
+\t\t\t\t\treturn
+\t\t\t\tend
+\t\t\tend
+\t\tend
+\t\tif love.update then love.update(dt) end
+\t\tif love.draw then love.draw() end
+\t\tlove.graphics.present()
+\tend
+"""
+
+def assert_instrumented(result):
     for marker in (
         "[AndroidRuntimeDiag] event=",
         "androidDiagUpdates = androidDiagUpdates + 1",
@@ -40,12 +60,17 @@ def test_instruments_lifecycle_and_frame_pipeline():
     assert result.count("androidDiagDraws = androidDiagDraws + 1") == 1
     assert result.count("androidDiagPresents = androidDiagPresents + 1") == 1
 
+def test_instruments_space_indented_bootstrap():
+    assert_instrumented(module.patch(SOURCE))
+
+def test_instruments_tab_indented_bootstrap():
+    assert_instrumented(module.patch(TAB_SOURCE))
+
 def test_patch_is_idempotent():
     once = module.patch(SOURCE)
-    twice = module.patch(once)
-    assert twice == once
+    assert module.patch(once) == once
 
-def test_refuses_unknown_main_loop():
+def test_refuses_unknown_main_source():
     try:
         module.patch("print('not the original main loop')")
     except SystemExit:
