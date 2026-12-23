@@ -17,9 +17,13 @@ function GameSetup:ResizeEvent()
 end
 return GameSetup
 """
-LOGICAL_BLOCK = """  -- Android SDL reports physical window pixels from getMode(), while
-  -- LÖVE draws in its DPI-scaled logical coordinate space. The original
-  -- game sizes UI and render buffers from _Screen, so use draw dimensions.
+LOGICAL_BLOCK = """  -- Preserve the physical design viewport before switching _Screen to
+  -- LÖVE's DPI-scaled logical drawing dimensions. UI positions in the
+  -- original menu are authored in this physical coordinate space.
+  if love._os == "Android" then
+    love._androidPhysicalWidth = w
+    love._androidPhysicalHeight = h
+  end
   if love._os == "Android" and love.graphics
       and type(love.graphics.getDimensions) == "function" then
     local logicalWidth, logicalHeight = love.graphics.getDimensions()
