@@ -864,14 +864,16 @@ jobs:
           {
             echo "BUILD_COMMIT=$GITHUB_SHA"
             echo "TARGET=$TARGET"
-            if [ -f "$TARGET" ]; then
+            if [ ! -d "$ROOT" ]; then
+              echo "SOURCE_NOT_AVAILABLE_BECAUSE_BUILD_STOPPED_BEFORE_EXTRACTION"
+            elif [ -f "$TARGET" ]; then
               file "$TARGET" || true
               sha256sum "$TARGET" || true
               echo "===== lines 195-245 ====="
               nl -ba "$TARGET" | sed -n '195,245p'
             else
               echo "TARGET_NOT_FOUND"
-              find "$ROOT" -iname '*MakeList*' -type f -print
+              find "$ROOT" -iname '*MakeList*' -type f -print || true
             fi
             for f in "$ROOT/Src/Menu/State_MakeList.luac" "$ROOT/Src/Menu/State_MakeList.el"; do
               if [ -f "$f" ]; then
