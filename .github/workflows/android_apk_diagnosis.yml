@@ -5,7 +5,6 @@ on:
     branches:
       - "fix/android-logical-vs-physical-display"
     paths:
-      - ".github/workflows/android_apk_diagnosis.yml"
       - "diagnostics/retest.txt"
   workflow_dispatch:
 
@@ -85,7 +84,10 @@ jobs:
             adb logcat -c
             # Read package and launcher component from the exact APK manifest.
             # The Android applicationId and Activity class namespace need not match.
-            SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            if [[ ! -d "$SDK_ROOT/build-tools" ]]; then
+              SDK_ROOT="/usr/local/lib/android/sdk"
+            fi
             AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt -print | sort -V | tail -n 1)"
             test -n "$AAPT" && test -x "$AAPT"
             "$AAPT" dump badging "$RUNNER_TEMP/MoveOrDie.apk" > diagnostics/apk_badging.txt
