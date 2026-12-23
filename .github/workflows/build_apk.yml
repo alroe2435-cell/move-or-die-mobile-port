@@ -41,6 +41,8 @@ on:
       - "tests/test_recover_control_button_groups.py"
       - ".github/workflows/test_control_button_groups_recovery.yml"
       - ".github/workflows/dispatch_pinned_runtime_diagnosis.yml"
+      - ".github/workflows/android_apk_diagnosis.yml"
+      - ".github/workflows/diagnose_android_runtime.yml"
       - ".github/workflows/daily_challenge_source_probe.yml"
       - ".github/workflows/rebinding_source_probe.yml"
       - ".github/workflows/test_daily_challenge_getwrap_patch.yml"
