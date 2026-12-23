@@ -1,8 +1,7 @@
-BUILD_RUN_ID=51280645466
-BUILD_SOURCE_SHA=2de7542dad76d8d54426d3fd5b8a048d63d82ceb
+BUILD_RUN_ID=51297298892
+BUILD_SOURCE_SHA=66cfdb7054bf6b5a39b772c54e597ae8a989efa5
 
-Run isolated Android emulator diagnosis against the exact successful APK from build #497.
+Run isolated Android emulator diagnosis against the exact successful APK from build #499.
 Do not build a new APK for this diagnosis. Install and explicitly launch the app's MAIN/LAUNCHER activity.
 At 25/50/75 seconds, require the app process to exist, the game activity to be foreground, and the screenshot visual gate to pass.
 Capture logcat and renderer object lifecycle diagnostics. Preserve original assets.
-# Trigger a fresh retest from this exact revision; pin remains Build 497.
