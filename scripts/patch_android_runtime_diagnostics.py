@@ -59,10 +59,18 @@ local androidDiagLastDrawAt = os.clock()"""
         i = indent + "\t"
         return "\n".join([
             indent + "androidRenderProbeCount = androidRenderProbeCount + 1",
-            indent + "if androidRenderProbeCount % 120 == 0 then",
+            indent + "if androidRenderProbeCount % 30 == 0 then",
+            i + 'local windowOpen = love.window and type(love.window.isOpen) == "function" and love.window.isOpen()',
+            i + 'local windowWidth, windowHeight = -1, -1',
+            i + 'if love.graphics and type(love.graphics.getDimensions) == "function" then',
+            i + '  windowWidth, windowHeight = love.graphics.getDimensions()',
+            i + 'end',
             i + 'print("[AndroidRuntimeDiag] heartbeat loops=" .. tostring(androidRenderProbeCount)',
             i + '  .. " draws=" .. tostring(androidDiagDraws)',
             i + '  .. " presents=" .. tostring(androidDiagPresents)',
+            i + '  .. " windowOpen=" .. tostring(windowOpen)',
+            i + '  .. " shouldDraw=" .. tostring(shouldDraw)',
+            i + '  .. " window=" .. tostring(windowWidth) .. "x" .. tostring(windowHeight)',
             i + '  .. " secondsSinceDraw=" .. tostring(os.clock() - androidDiagLastDrawAt))',
             indent + "end",
         ])
@@ -81,7 +89,7 @@ local androidDiagLastDrawAt = os.clock()"""
         return "\n".join([
             indent + "androidDiagDraws = androidDiagDraws + 1",
             indent + "androidDiagLastDrawAt = os.clock()",
-            indent + "if androidDiagDraws == 1 or androidDiagDraws % 120 == 0 then",
+            indent + "if androidDiagDraws == 1 or androidDiagDraws % 30 == 0 then",
             i + 'print("[AndroidRuntimeDiag] draw-entry count=" .. tostring(androidDiagDraws)',
             i + '  .. " loops=" .. tostring(androidRenderProbeCount))',
             indent + "end",
@@ -103,7 +111,7 @@ local androidDiagLastDrawAt = os.clock()"""
         return "\n".join([
             indent + "love.graphics.present()",
             indent + "androidDiagPresents = androidDiagPresents + 1",
-            indent + "if androidDiagPresents == 1 or androidDiagPresents % 120 == 0 then",
+            indent + "if androidDiagPresents == 1 or androidDiagPresents % 30 == 0 then",
             i + 'local statsText = "unavailable"',
             i + "if love.graphics.getStats then",
             ii + "local ok, stats = pcall(love.graphics.getStats)",
