@@ -117,6 +117,10 @@ assert(preDrawCount == 1 and postDrawCount == 1 and maskCount == 1, "pre/post dr
 local dynamic = mod.newDynamicObject(5, 6, "dynamic", image)
 local ui = mod.newUIObject(7, 8, "ui", image)
 assert(dynamic and ui, "all three object constructors must return objects")
+local objectDiagnostics = mod.getRenderDiagnostics()
+assert(objectDiagnostics.created.game >= 1 and objectDiagnostics.created.dynamic == 1
+  and objectDiagnostics.created.ui == 1, "object constructor diagnostics count created roots")
+assert(objectDiagnostics.roots >= 3, "new objects must be registered as render roots")
 ui:setIsUI(true)
 
 local updateOrder = {}
