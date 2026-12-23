@@ -7,6 +7,13 @@ on:
     paths:
       - "diagnostics/retest.txt"
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "Build Original Move or Die Android"
+    types:
+      - completed
+    branches:
+      - "fix/android-logical-vs-physical-display"
 
 concurrency:
   group: move-or-die-runtime-check
