@@ -1,7 +1,4 @@
 BUILD_RUN_ID=51297298892
 BUILD_SOURCE_SHA=66cfdb7054bf6b5a39b772c54e597ae8a989efa5
 
-Run isolated Android emulator diagnosis against the exact successful APK from build #499.
-Do not build a new APK for this diagnosis. Install and explicitly launch the app's MAIN/LAUNCHER activity.
-At 25/50/75 seconds, require the app process to exist, the game activity to be foreground, and the screenshot visual gate to pass.
-Capture logcat and renderer object lifecycle diagnostics. Preserve original assets.
+Pinned APK build #499 (run ID 51297298892), successful build artifact. Run the proven Android emulator diagnostics against this exact build only. Verify branch, completed status, success conclusion, workflow name, APK SHA-256, and foreground Activity. Use the established bash diagnostics/test.sh emulator path. Capture screenshots and AndroidRender canvas pixel probes. Preserve original assets and game logic; do not mask a blank screen or claim success without visible original game content.
