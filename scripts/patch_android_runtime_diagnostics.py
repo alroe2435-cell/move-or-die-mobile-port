@@ -86,7 +86,7 @@ local androidDiagGateChecks = 0"""
 
     # Trace whether Android reaches the draw branch and where a frame stops.
     gate_pattern = re.compile(
-        r"^(?P<indent>[ \\t]*)if love\\.window and love\\.graphics and \\(\\(",
+        r"^(?P<indent>[ \\t]*)if love\\.window and love\\.graphics and .* then[ \\t]*$",
         re.MULTILINE,
     )
     if "[AndroidRuntimeDiag] draw-gate-check #" not in source:
