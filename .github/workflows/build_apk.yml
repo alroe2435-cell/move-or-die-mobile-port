@@ -1878,6 +1878,11 @@ jobs:
           manager.write_text(source, encoding="utf-8")
           PY
 
+          # Embed bounded lifecycle and frame-pipeline diagnostics into the actual APK.
+          python3 -m py_compile scripts/patch_android_runtime_diagnostics.py
+          python3 tests/test_patch_android_runtime_diagnostics.py
+          python3 scripts/patch_android_runtime_diagnostics.py "$ROOT"
+
           luajit -b "$ROOT/main.lua" /dev/null
           luajit -b "$ROOT/Src/ModManager.lua" /dev/null
           luajit tests/lua/test_android_mod_loader.lua "$ROOT"
