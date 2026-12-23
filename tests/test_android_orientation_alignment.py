@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ensure the manifest orientation matches SDL's runtime landscape request."""
+"""Ensure Android's manifest orientation matches SDL's runtime request."""
 from pathlib import Path
 import unittest
 
@@ -8,16 +8,18 @@ WORKFLOW = ROOT / ".github" / "workflows" / "build_apk.yml"
 
 
 class AndroidOrientationAlignmentTests(unittest.TestCase):
-    def test_build_sets_sensor_landscape_before_manifest_merge(self):
+    def test_build_sets_sensor_landscape_for_the_manifest(self):
         source = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("app.orientation=sensorLandscape", source)
-        self.assertIn("app.orientation=sensorLandscape", source)
-        self.assertIn("Match SDL's runtime SCREEN_ORIENTATION_SENSOR_LANDSCAPE request", source)
-
-    def test_build_keeps_original_love_manifest_orientation_placeholder(self):
-        source = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(source.count("app.orientation=sensorLandscape"), 1)
+        self.assertIn("SCREEN_ORIENTATION_SENSOR_LANDSCAPE request", source)
         self.assertIn('ORIENTATION:project.properties["app.orientation"]', source)
-        self.assertIn('android:screenOrientation="${ORIENTATION}"', source) if False else None
+
+    def test_orientation_is_configured_before_gradle_build(self):
+        source = WORKFLOW.read_text(encoding="utf-8")
+        self.assertLess(
+            source.index("app.orientation=sensorLandscape"),
+            source.index("./gradlew"),
+        )
 
 
 if __name__ == "__main__":
