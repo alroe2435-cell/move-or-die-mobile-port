@@ -29,65 +29,79 @@ LOGICAL_BLOCK = """  -- Android SDL reports physical window pixels from getMode(
     end
   end
 """
+COMPAT_ORIGINAL = """local love = love
+love.window.setMode = function(width, height, flags)
+  local actualWidth, actualHeight = love.window.getMode()
+  _Screen.width = actualWidth
+  _Screen.height = actualHeight
+  local actualWidth, actualHeight = love.window.getMode()
+  _Screen.width = actualWidth
+  _Screen.height = actualHeight
+end
+"""
+LOGICAL_READ = "local actualWidth, actualHeight = love.graphics.getDimensions()"
 
 class AndroidDisplayMetricsPatchTests(unittest.TestCase):
     def run_patch(self, root: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, str(SCRIPT), str(root)],
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    def target(self, root: Path) -> Path:
-        path = root / "Engine" / "GameSetup.lua"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        return path
+    def files(self, root: Path) -> tuple[Path, Path]:
+        game = root / "Engine" / "GameSetup.lua"
+        compat = root / "AndroidCompatibility.lua"
+        game.parent.mkdir(parents=True, exist_ok=True)
+        game.write_text(ORIGINAL, encoding="utf-8")
+        compat.write_text(COMPAT_ORIGINAL, encoding="utf-8")
+        return game, compat
 
-    def test_uses_love_logical_draw_dimensions_for_android(self):
+    def test_uses_logical_draw_dimensions_in_game_setup_and_both_adapter_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = self.target(root)
-            target.write_text(ORIGINAL, encoding="utf-8")
+            game, compat = self.files(root)
             result = self.run_patch(root)
             self.assertEqual(result.returncode, 0, result.stdout)
-            patched = target.read_text(encoding="utf-8")
+            patched = game.read_text(encoding="utf-8")
             self.assertEqual(patched.count(LOGICAL_BLOCK), 1)
             self.assertLess(patched.index("w, h = logicalWidth, logicalHeight"), patched.index("_Screen.width = w"))
             self.assertLess(patched.index("_Screen.width = w"), patched.index("r:RefreshBuffer()"))
-            self.assertIn("local w, h = love.window.getMode()", patched)
+            adapter = compat.read_text(encoding="utf-8")
+            self.assertEqual(adapter.count(LOGICAL_READ), 2)
+            self.assertNotIn("local actualWidth, actualHeight = love.window.getMode()", adapter)
 
     def test_patch_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = self.target(root)
-            target.write_text(ORIGINAL, encoding="utf-8")
+            game, compat = self.files(root)
             first = self.run_patch(root)
             self.assertEqual(first.returncode, 0, first.stdout)
-            once = target.read_text(encoding="utf-8")
+            once = (game.read_text(encoding="utf-8"), compat.read_text(encoding="utf-8"))
             second = self.run_patch(root)
             self.assertEqual(second.returncode, 0, second.stdout)
-            self.assertEqual(target.read_text(encoding="utf-8"), once)
+            self.assertEqual((game.read_text(encoding="utf-8"), compat.read_text(encoding="utf-8")), once)
 
-    def test_preserves_existing_exact_logical_block(self):
+    def test_unknown_game_viewport_override_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = self.target(root)
-            target.write_text(ORIGINAL.replace(ANCHOR, ANCHOR + LOGICAL_BLOCK), encoding="utf-8")
-            result = self.run_patch(root)
-            self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertEqual(target.read_text(encoding="utf-8").count(LOGICAL_BLOCK), 1)
-
-    def test_unknown_viewport_override_fails_closed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            target = self.target(root)
-            target.write_text(ORIGINAL.replace(ANCHOR, ANCHOR + "  local x, y = love.graphics.getDimensions()\n"), encoding="utf-8")
+            game, compat = self.files(root)
+            game.write_text(ORIGINAL.replace(ANCHOR, ANCHOR + "  local x, y = love.graphics.getDimensions()\n"), encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Unrecognized Android viewport override", result.stdout)
+            self.assertIn("Unrecognized GameSetup viewport override", result.stdout)
+
+    def test_unexpected_adapter_shape_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, compat = self.files(root)
+            compat.write_text(COMPAT_ORIGINAL.replace("local actualWidth, actualHeight = love.window.getMode()", "local width, height = love.window.getMode()", 1), encoding="utf-8")
+            result = self.run_patch(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Unexpected AndroidCompatibility viewport adapter", result.stdout)
 
     def test_missing_anchor_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = self.target(root)
-            target.write_text("return {}\n", encoding="utf-8")
+            game, compat = self.files(root)
+            game.write_text("return {}\n", encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Expected exactly one GameSetup window-size anchor", result.stdout)
