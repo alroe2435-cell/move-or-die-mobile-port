@@ -1108,8 +1108,23 @@ function AndroidLoveMod.install(love)
     local count = androidFlagMutationProbeCount[flag] or 0
     if count >= 24 then return end
     androidFlagMutationProbeCount[flag] = count + 1
-    local caller = debug and type(debug.traceback) == "function"
-        and debug.traceback("", 3) or "traceback unavailable"
+    -- Some Android/LuaJIT builds return an empty traceback string even
+    -- when debug.traceback exists. Capture concrete caller frames instead.
+    local callerFrames = {}
+    if debug and type(debug.getinfo) == "function" then
+      for level = 3, 7 do
+        local ok, info = pcall(debug.getinfo, level, "nSl")
+        if ok and type(info) == "table" then
+          callerFrames[#callerFrames + 1] = table.concat({
+            tostring(info.short_src or info.source or "?"),
+            tostring(info.currentline or 0),
+            tostring(info.name or info.namewhat or "?")
+          }, ":")
+        end
+      end
+    end
+    local caller = #callerFrames > 0 and table.concat(callerFrames, " <- ")
+      or "debug-frames-unavailable"
     print("[AndroidRender] flag-mutation"
       .. "; flag=" .. tostring(flag)
       .. "; object=" .. tostring(object._id)
