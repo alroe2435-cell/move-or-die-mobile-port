@@ -110,14 +110,22 @@ local androidDiagGateChecks = 0"""
         elif len(matches) > 1:
             raise SystemExit(f"Expected at most one Android draw gate; found {len(matches)}.")
         else:
-            print("[AndroidRuntimeDiag] explicit draw-gate anchor absent; stage probes remain enabled.")
+            print("[AndroidRuntimeDiag] explicit draw-gate anchor absent; using the unconditional draw branch as the gate.")
+            draw_anchor = "if love.draw then love.draw() end\n"
+            if source.count(draw_anchor) != 1:
+                raise SystemExit(f"Expected exactly one unconditional draw call; found {source.count(draw_anchor)}.")
+            source = source.replace(
+                draw_anchor,
+                "androidDiagGateChecks = androidDiagGateChecks + 1\n" + draw_anchor,
+                1,
+            )
 
     for anchor, marker, label in (
         ("if love.draw then love.draw() end\n",
-         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-draw #" .. tostring(androidDiagGateChecks)) end\n',
+         '          if androidDiagGateChecks > 0 and androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-draw #" .. tostring(androidDiagGateChecks)) end\n',
          "post-draw gate"),
         ("love.graphics.present()\n",
-         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-present #" .. tostring(androidDiagGateChecks)) end\n',
+         '          if androidDiagGateChecks > 0 and androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-present #" .. tostring(androidDiagGateChecks)) end\n',
          "post-present gate"),
     ):
         if marker.strip() not in source:
