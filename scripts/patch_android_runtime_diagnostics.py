@@ -86,7 +86,7 @@ local androidDiagGateChecks = 0"""
 
     # Trace whether Android reaches the draw branch and where a frame stops.
     gate_pattern = re.compile(
-        r"^(?P<indent>[ \\t]*)if love\\.window and love\\.graphics and .* then[ \\t]*$",
+        r"^(?P<indent>[ \t]*)if love\.window and love\.graphics and .* then[ \t]*$",
         re.MULTILINE,
     )
     if "[AndroidRuntimeDiag] draw-gate-check #" not in source:
@@ -94,8 +94,8 @@ local androidDiagGateChecks = 0"""
         if len(matches) != 1:
             raise SystemExit(f"Expected exactly one Android draw gate; found {len(matches)}.")
         indent = matches[0].group("indent")
-        i = indent + "\\t"
-        block = "\\n".join([
+        i = indent + "\t"
+        block = "\n".join([
             indent + "androidDiagGateChecks = androidDiagGateChecks + 1",
             indent + "if androidDiagGateChecks <= 12 or androidDiagGateChecks % 30 == 0 then",
             i + 'local androidWindowOpen = love.window and type(love.window.isOpen) == "function" and love.window.isOpen()',
@@ -110,11 +110,11 @@ local androidDiagGateChecks = 0"""
         source = gate_pattern.sub(lambda _: block, source, count=1)
 
     for anchor, marker, label in (
-        ("if love.draw then love.draw() end\\n",
-         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-draw #" .. tostring(androidDiagGateChecks)) end\\n',
+        ("if love.draw then love.draw() end\n",
+         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-draw #" .. tostring(androidDiagGateChecks)) end\n',
          "post-draw gate"),
-        ("love.graphics.present()\\n",
-         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-present #" .. tostring(androidDiagGateChecks)) end\\n',
+        ("love.graphics.present()\n",
+         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-present #" .. tostring(androidDiagGateChecks)) end\n',
          "post-present gate"),
     ):
         if marker.strip() not in source:
