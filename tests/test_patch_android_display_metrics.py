@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "patch_android_display_metrics.py"
+ANCHOR = "  local w, h = love.window.getMode()\n"
 ORIGINAL = """local GameSetup = {}
 function GameSetup:ResizeEvent()
   local w, h = love.window.getMode()
@@ -16,25 +17,17 @@ function GameSetup:ResizeEvent()
 end
 return GameSetup
 """
-OLD_PATCH = """local GameSetup = {}
-function GameSetup:ResizeEvent()
-  local w, h = love.window.getMode()
-  -- Android may report a logical window mode that differs from the EGL surface.
-  -- Render buffers and AspectRatioFix must use the actual drawable dimensions.
+LOGICAL_BLOCK = """  -- Android SDL reports physical window pixels from getMode(), while
+  -- LÖVE draws in its DPI-scaled logical coordinate space. The original
+  -- game sizes UI and render buffers from _Screen, so use draw dimensions.
   if love._os == "Android" and love.graphics
       and type(love.graphics.getDimensions) == "function" then
-    local surfaceWidth, surfaceHeight = love.graphics.getDimensions()
-    if type(surfaceWidth) == "number" and type(surfaceHeight) == "number"
-        and surfaceWidth > 0 and surfaceHeight > 0 then
-      w, h = surfaceWidth, surfaceHeight
+    local logicalWidth, logicalHeight = love.graphics.getDimensions()
+    if type(logicalWidth) == "number" and type(logicalHeight) == "number"
+        and logicalWidth > 0 and logicalHeight > 0 then
+      w, h = logicalWidth, logicalHeight
     end
   end
-  _Screen.width = w
-  _Screen.height = h
-  _cam.zoom = fixer:GetScale()
-  r:RefreshBuffer()
-end
-return GameSetup
 """
 
 class AndroidDisplayMetricsPatchTests(unittest.TestCase):
@@ -47,7 +40,7 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
-    def test_original_logical_window_dimensions_are_preserved(self):
+    def test_uses_love_logical_draw_dimensions_for_android(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target = self.target(root)
@@ -55,28 +48,16 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
             result = self.run_patch(root)
             self.assertEqual(result.returncode, 0, result.stdout)
             patched = target.read_text(encoding="utf-8")
-            self.assertIn("local w, h = love.window.getMode()", patched)
+            self.assertEqual(patched.count(LOGICAL_BLOCK), 1)
+            self.assertLess(patched.index("w, h = logicalWidth, logicalHeight"), patched.index("_Screen.width = w"))
             self.assertLess(patched.index("_Screen.width = w"), patched.index("r:RefreshBuffer()"))
-            self.assertNotIn("love.graphics.getDimensions()", patched)
-            self.assertNotIn("surfaceWidth", patched)
-
-    def test_removes_known_physical_pixel_override(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            target = self.target(root)
-            target.write_text(OLD_PATCH, encoding="utf-8")
-            result = self.run_patch(root)
-            self.assertEqual(result.returncode, 0, result.stdout)
-            patched = target.read_text(encoding="utf-8")
             self.assertIn("local w, h = love.window.getMode()", patched)
-            self.assertNotIn("surfaceWidth", patched)
-            self.assertNotIn("love.graphics.getDimensions()", patched)
 
     def test_patch_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target = self.target(root)
-            target.write_text(OLD_PATCH, encoding="utf-8")
+            target.write_text(ORIGINAL, encoding="utf-8")
             first = self.run_patch(root)
             self.assertEqual(first.returncode, 0, first.stdout)
             once = target.read_text(encoding="utf-8")
@@ -84,14 +65,32 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stdout)
             self.assertEqual(target.read_text(encoding="utf-8"), once)
 
-    def test_unknown_surface_override_fails_closed(self):
+    def test_preserves_existing_exact_logical_block(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target = self.target(root)
-            target.write_text(ORIGINAL.replace("local w, h = love.window.getMode()", "local w, h = love.graphics.getDimensions()"), encoding="utf-8")
+            target.write_text(ORIGINAL.replace(ANCHOR, ANCHOR + LOGICAL_BLOCK), encoding="utf-8")
+            result = self.run_patch(root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(target.read_text(encoding="utf-8").count(LOGICAL_BLOCK), 1)
+
+    def test_unknown_viewport_override_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = self.target(root)
+            target.write_text(ORIGINAL.replace(ANCHOR, "  local w, h = love.graphics.getDimensions()\n"), encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Unrecognized physical-pixel override", result.stdout)
+            self.assertIn("Unrecognized Android viewport override", result.stdout)
+
+    def test_missing_anchor_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = self.target(root)
+            target.write_text("return {}\n", encoding="utf-8")
+            result = self.run_patch(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected exactly one GameSetup window-size anchor", result.stdout)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
