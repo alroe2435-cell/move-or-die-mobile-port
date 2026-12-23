@@ -26,10 +26,10 @@ def main() -> None:
     source = TARGET.read_text(encoding="utf-8")
     count = source.count(LOGICAL_BLOCK)
     if count == 0:
-        if source.count(ANCHOR) != 1:
-            raise SystemExit(f"Expected exactly one GameSetup window-size anchor, found {source.count(ANCHOR)}")
         if "love.graphics.getDimensions()" in source or "logicalWidth" in source or "surfaceWidth" in source:
             raise SystemExit("Unrecognized Android viewport override; refusing unsafe edit.")
+        if source.count(ANCHOR) != 1:
+            raise SystemExit(f"Expected exactly one GameSetup window-size anchor, found {source.count(ANCHOR)}")
         source = source.replace(ANCHOR, ANCHOR + LOGICAL_BLOCK, 1)
         TARGET.write_text(source, encoding="utf-8")
         print("Applied Android logical-viewport fix using love.graphics.getDimensions().")
