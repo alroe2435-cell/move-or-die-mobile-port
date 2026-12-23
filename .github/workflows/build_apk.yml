@@ -80,7 +80,9 @@ jobs:
         run: python3 tests/test_android_orientation_alignment.py -v
 
       - name: Test Android render-path guard and probes
-        run: python3 tests/test_patch_android_render_path.py
+        run: |
+          python3 tests/test_patch_android_render_path.py
+          python3 tests/test_patch_android_runtime_diagnostics.py
 
       - name: Test Android original video frame texture reuse
         run: python3 tests/test_prepare_android_splash_video.py -v

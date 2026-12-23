@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "patch_android_runtime_diagnostics.py"
 spec = importlib.util.spec_from_file_location("runtime_diag_patch", SCRIPT)
@@ -52,32 +53,34 @@ end
 \tend
 """
 
-def assert_instrumented(result):
-    for marker in (
-        "[AndroidRuntimeDiag] event=",
-        "[AndroidRuntimeDiag] heartbeat loops=",
-        "androidDiagDraws = androidDiagDraws + 1",
-        "androidDiagPresents = androidDiagPresents + 1",
-        "secondsSinceDraw=",
-        "love.graphics.getStats",
-    ):
-        assert marker in result, marker
-    assert result.count("androidDiagDraws = androidDiagDraws + 1") == 1
-    assert result.count("androidDiagPresents = androidDiagPresents + 1") == 1
+class RuntimeDiagnosticsPatchTests(unittest.TestCase):
+    def assert_instrumented(self, result):
+        for marker in (
+            "[AndroidRuntimeDiag] event=",
+            "[AndroidRuntimeDiag] heartbeat loops=",
+            "androidDiagDraws = androidDiagDraws + 1",
+            "androidDiagPresents = androidDiagPresents + 1",
+            "secondsSinceDraw=",
+            "love.graphics.getStats",
+        ):
+            self.assertIn(marker, result)
+        self.assertEqual(result.count("androidDiagDraws = androidDiagDraws + 1"), 1)
+        self.assertEqual(result.count("androidDiagPresents = androidDiagPresents + 1"), 1)
 
-def test_instruments_space_indented_bootstrap():
-    assert_instrumented(module.patch(SOURCE))
+    def test_space_indented_bootstrap(self):
+        self.assert_instrumented(module.patch(SOURCE))
 
-def test_instruments_tab_indented_bootstrap():
-    assert_instrumented(module.patch(TAB_SOURCE))
+    def test_tab_indented_bootstrap(self):
+        self.assert_instrumented(module.patch(TAB_SOURCE))
 
-def test_patch_is_idempotent():
-    once = module.patch(SOURCE)
-    assert module.patch(once) == once
+    def test_patch_is_idempotent(self):
+        once = module.patch(SOURCE)
+        self.assertEqual(module.patch(once), once)
 
-def test_refuses_unknown_main_source():
-    try:
-        module.patch("print('not the original main loop')")
-    except SystemExit:
-        return
-    raise AssertionError("patch must refuse unknown source")
+    def test_unknown_main_source_fails_closed(self):
+        with self.assertRaises(SystemExit):
+            module.patch("print('not the original main loop')")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
