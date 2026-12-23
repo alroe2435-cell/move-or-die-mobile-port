@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep original Android game buffers in LÖVE's logical drawing coordinates."""
+"""Keep GameSetup and SDL window-adapter buffers in LÖVE logical drawing coordinates."""
 from __future__ import annotations
 import sys
 from pathlib import Path
