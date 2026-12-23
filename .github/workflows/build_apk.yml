@@ -785,6 +785,54 @@ jobs:
 
           cat "$REPORT"
 
+      - name: Capture recovered original object-construction API for black-screen repair
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/work/game_root"
+          OUT="$GITHUB_WORKSPACE/work/render-api-audit"
+          mkdir -p "$OUT/game_root" "$OUT/src_engine"
+          REPORT="$OUT/object-api-report.txt"
+          {
+            echo "BUILD_COMMIT=$GITHUB_SHA"
+            for rel in Engine/GameObject.lua Engine/GameObject.luac Engine/GameObject.el Engine/UIObject.lua Engine/UIObject.luac Engine/UIObject.el Engine/RenderingSystem.lua Src/Menu/init.lua Src/Menu/MainMenuState.lua; do
+              file="$ROOT/$rel"
+              if [ -f "$file" ]; then
+                mkdir -p "$OUT/game_root/$(dirname "$rel")"
+                cp "$file" "$OUT/game_root/$rel"
+                echo "===== $rel ====="
+                file "$file" || true
+                sha256sum "$file" || true
+                echo "--- symbols ---"
+                strings -n 3 "$file" | grep -E 'newGameUIObject|newUIObject|newGameObject|newDynamicObject|listOfObjects|love[.]mod|registerObject|MakeObject|function|setCustomRender|renderAbove' | head -n 160 || true
+              else
+                echo "MISSING $rel"
+              fi
+            done
+            echo "===== matching original src+engine files ====="
+            while IFS= read -r file; do
+              rel="${file#"$GITHUB_WORKSPACE/work/src_engine/"}"
+              mkdir -p "$OUT/src_engine/$(dirname "$rel")"
+              cp "$file" "$OUT/src_engine/$rel"
+              echo "--- $rel ---"
+              file "$file" || true
+              sha256sum "$file" || true
+              strings -n 3 "$file" | grep -E 'newGameUIObject|newUIObject|newGameObject|newDynamicObject|listOfObjects|registerObject|MakeObject|setCustomRender|renderAbove' | head -n 120 || true
+            done < <(find "$GITHUB_WORKSPACE/work/src_engine" -type f \
+              \( -iname '*GameObject*' -o -iname '*UIObject*' -o -iname '*RenderingSystem*' \) | sort)
+          } > "$REPORT" 2>&1
+          cat "$REPORT"
+
+      - name: Upload recovered original object-construction API evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Original-Object-API-Audit
+          path: work/render-api-audit/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Apply verified MainMenuState banner line-count fix after LuaJIT source recovery
         shell: bash
         run: |
