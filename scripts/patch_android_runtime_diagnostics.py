@@ -49,7 +49,8 @@ def patch(source: str) -> str:
     counter_block = """local androidDrawProbeCount = 0
 local androidDiagDraws = 0
 local androidDiagPresents = 0
-local androidDiagLastDrawAt = os.clock()"""
+local androidDiagLastDrawAt = os.clock()
+local androidDiagGateChecks = 0"""
     if "local androidDiagDraws = 0" not in source:
         if source.count(counter_anchor) != 1:
             raise SystemExit("Expected existing Android draw-probe counter; refusing unsafe diagnostics insertion.")
@@ -82,6 +83,44 @@ local androidDiagLastDrawAt = os.clock()"""
         "Android render-loop counter",
         '[AndroidRuntimeDiag] heartbeat loops=',
     )
+
+    # Trace whether Android reaches the draw branch and where a frame stops.
+    gate_pattern = re.compile(
+        r"^(?P<indent>[ \\t]*)if love\\.window and love\\.graphics and \\(\\(",
+        re.MULTILINE,
+    )
+    if "[AndroidRuntimeDiag] draw-gate-check #" not in source:
+        matches = list(gate_pattern.finditer(source))
+        if len(matches) != 1:
+            raise SystemExit(f"Expected exactly one Android draw gate; found {len(matches)}.")
+        indent = matches[0].group("indent")
+        i = indent + "\\t"
+        block = "\\n".join([
+            indent + "androidDiagGateChecks = androidDiagGateChecks + 1",
+            indent + "if androidDiagGateChecks <= 12 or androidDiagGateChecks % 30 == 0 then",
+            i + 'local androidWindowOpen = love.window and type(love.window.isOpen) == "function" and love.window.isOpen()',
+            i + 'print("[AndroidRuntimeDiag] draw-gate-check #" .. tostring(androidDiagGateChecks)',
+            i + '  .. " windowOpen=" .. tostring(androidWindowOpen)',
+            i + '  .. " shouldDraw=" .. tostring(shouldDraw)',
+            i + '  .. " draw=" .. tostring(type(love.draw))',
+            i + '  .. " present=" .. tostring(love.graphics and type(love.graphics.present)))',
+            indent + "end",
+            matches[0].group(0),
+        ])
+        source = gate_pattern.sub(lambda _: block, source, count=1)
+
+    for anchor, marker, label in (
+        ("if love.draw then love.draw() end\\n",
+         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-draw #" .. tostring(androidDiagGateChecks)) end\\n',
+         "post-draw gate"),
+        ("love.graphics.present()\\n",
+         '          if androidDiagGateChecks <= 12 then print("[AndroidRuntimeDiag] draw-gate-after-present #" .. tostring(androidDiagGateChecks)) end\\n',
+         "post-present gate"),
+    ):
+        if marker.strip() not in source:
+            if source.count(anchor) != 1:
+                raise SystemExit(f"Expected exactly one {label} anchor; found {source.count(anchor)}.")
+            source = source.replace(anchor, anchor + marker, 1)
 
     def draw_entry(indent: str) -> str:
         i = indent + "\t"
