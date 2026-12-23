@@ -653,6 +653,7 @@ function AndroidLoveMod.install(love)
   end
 
   local renderPassProbeCount = {game = 0, ui = 0, above = 0}
+  local androidPostMenuPassProbeLogged = {}
   local function renderPass(pass, cameraTransform)
     local items = {}
     local roots = 0
@@ -696,6 +697,32 @@ function AndroidLoveMod.install(love)
         tostring(type(graphics.getWidth) == "function" and graphics.getWidth() or "?"),
         tostring(type(graphics.getHeight) == "function" and graphics.getHeight() or "?")))
     end
+    local androidPostMenuProbe = love.system and type(love.system.getOS) == "function"
+      and love.system.getOS() == "Android" and roots > 0 and not androidPostMenuPassProbeLogged[pass]
+    local androidPostMenuDrawcallsBefore = nil
+    if androidPostMenuProbe then
+      local imageCount = 0
+      for i = 1, #items do
+        local value = items[i].value
+        if value.image or value.sprite then imageCount = imageCount + 1 end
+      end
+      if type(graphics.getStats) == "function" then
+        local ok, stats = pcall(graphics.getStats)
+        if ok and type(stats) == "table" then
+          androidPostMenuDrawcallsBefore = number(stats.drawcalls)
+        end
+      end
+      print("[AndroidRender] post-menu-pass pass=" .. tostring(pass)
+        .. "; roots=" .. tostring(roots)
+        .. "; rootMatches=" .. tostring(rootMatches)
+        .. "; rootImages=" .. tostring(rootImages)
+        .. "; rootDrawables=" .. tostring(rootDrawables)
+        .. "; lua=" .. tostring(#luaRenderables)
+        .. "; batches=" .. tostring(#batchRenderables)
+        .. "; items=" .. tostring(#items)
+        .. "; itemImages=" .. tostring(imageCount)
+        .. "; createdUI=" .. tostring(androidObjectCreateCounts.ui))
+    end
     table.sort(items, function(a, b)
       return sortByLayerDepth(a.value, b.value)
     end)
@@ -723,6 +750,20 @@ function AndroidLoveMod.install(love)
           end
         end
       end
+    end
+    if androidPostMenuProbe then
+      local drawcallsAfter = nil
+      if type(graphics.getStats) == "function" then
+        local ok, stats = pcall(graphics.getStats)
+        if ok and type(stats) == "table" then drawcallsAfter = number(stats.drawcalls) end
+      end
+      local delta = androidPostMenuDrawcallsBefore ~= nil and drawcallsAfter ~= nil
+        and tostring(drawcallsAfter - androidPostMenuDrawcallsBefore) or "unavailable"
+      print("[AndroidRender] post-menu-draw pass=" .. tostring(pass)
+        .. "; drawcallsBefore=" .. tostring(androidPostMenuDrawcallsBefore)
+        .. "; drawcallsAfter=" .. tostring(drawcallsAfter)
+        .. "; drawcallDelta=" .. delta)
+      androidPostMenuPassProbeLogged[pass] = true
     end
   end
 
