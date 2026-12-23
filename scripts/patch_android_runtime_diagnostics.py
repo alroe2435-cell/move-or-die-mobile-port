@@ -91,23 +91,26 @@ local androidDiagGateChecks = 0"""
     )
     if "[AndroidRuntimeDiag] draw-gate-check #" not in source:
         matches = list(gate_pattern.finditer(source))
-        if len(matches) != 1:
-            raise SystemExit(f"Expected exactly one Android draw gate; found {len(matches)}.")
-        indent = matches[0].group("indent")
-        i = indent + "\t"
-        block = "\n".join([
-            indent + "androidDiagGateChecks = androidDiagGateChecks + 1",
-            indent + "if androidDiagGateChecks <= 12 or androidDiagGateChecks % 30 == 0 then",
-            i + 'local androidWindowOpen = love.window and type(love.window.isOpen) == "function" and love.window.isOpen()',
-            i + 'print("[AndroidRuntimeDiag] draw-gate-check #" .. tostring(androidDiagGateChecks)',
-            i + '  .. " windowOpen=" .. tostring(androidWindowOpen)',
-            i + '  .. " shouldDraw=" .. tostring(shouldDraw)',
-            i + '  .. " draw=" .. tostring(type(love.draw))',
-            i + '  .. " present=" .. tostring(love.graphics and type(love.graphics.present)))',
-            indent + "end",
-            matches[0].group(0),
-        ])
-        source = gate_pattern.sub(lambda _: block, source, count=1)
+        if len(matches) == 1:
+            indent = matches[0].group("indent")
+            i = indent + "\t"
+            block = "\n".join([
+                indent + "androidDiagGateChecks = androidDiagGateChecks + 1",
+                indent + "if androidDiagGateChecks <= 12 or androidDiagGateChecks % 30 == 0 then",
+                i + 'local androidWindowOpen = love.window and type(love.window.isOpen) == "function" and love.window.isOpen()',
+                i + 'print("[AndroidRuntimeDiag] draw-gate-check #" .. tostring(androidDiagGateChecks)',
+                i + '  .. " windowOpen=" .. tostring(androidWindowOpen)',
+                i + '  .. " shouldDraw=" .. tostring(shouldDraw)',
+                i + '  .. " draw=" .. tostring(type(love.draw))',
+                i + '  .. " present=" .. tostring(love.graphics and type(love.graphics.present)))',
+                indent + "end",
+                matches[0].group(0),
+            ])
+            source = gate_pattern.sub(lambda _: block, source, count=1)
+        elif len(matches) > 1:
+            raise SystemExit(f"Expected at most one Android draw gate; found {len(matches)}.")
+        else:
+            print("[AndroidRuntimeDiag] explicit draw-gate anchor absent; stage probes remain enabled.")
 
     for anchor, marker, label in (
         ("if love.draw then love.draw() end\n",
