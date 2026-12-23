@@ -1249,10 +1249,35 @@ jobs:
                   if isAndroid then
                       androidSetModeCalls = androidSetModeCalls + 1
                       if androidSetModeCalls > 1 then
+                          -- The legacy GlobalVariables wrapper writes the requested
+                          -- dimensions into _Screen before calling this adapter.
+                          -- A skipped SDL resize must restore the dimensions of the
+                          -- window that actually exists, not keep the requested size.
+                          local actualWidth, actualHeight = love.window.getMode()
+                          if type(actualWidth) == "number" and type(actualHeight) == "number"
+                              and actualWidth > 0 and actualHeight > 0 and _G._Screen then
+                              _Screen.width = actualWidth
+                              _Screen.height = actualHeight
+                              print("[AndroidCompatibility] Kept logical viewport at actual window size "
+                                  .. tostring(actualWidth) .. "x" .. tostring(actualHeight))
+                          end
                           print("[AndroidCompatibility] Preserving initialized Android SDL window; skipped repeated setMode")
                           return true
                       end
                       print("[AndroidCompatibility] Creating initial Android LÖVE graphics window")
+                      local result = originalSetMode(width, height, flags)
+                      -- Android may clamp the requested desktop dimensions to the
+                      -- GameActivity surface. Use the actual logical window size for
+                      -- _Screen and the original game's Canvas allocation.
+                      local actualWidth, actualHeight = love.window.getMode()
+                      if type(actualWidth) == "number" and type(actualHeight) == "number"
+                          and actualWidth > 0 and actualHeight > 0 and _G._Screen then
+                          _Screen.width = actualWidth
+                          _Screen.height = actualHeight
+                          print("[AndroidCompatibility] Synchronized logical viewport to actual window size "
+                              .. tostring(actualWidth) .. "x" .. tostring(actualHeight))
+                      end
+                      return result
                   end
                   return originalSetMode(width, height, flags)
               end
@@ -1520,6 +1545,7 @@ jobs:
                       modeCalls[modeCallCount] = flags
                       return true
                   end,
+                  getMode = function() return 800, 450, { fullscreen = true } end,
                   setTitle = function() return true end
               },
               graphics = {
@@ -1542,6 +1568,7 @@ jobs:
                   end
               }
           }
+          _G._Screen = { width = 960, height = 540 }
           dofile("work/game_root/AndroidCompatibility.lua")
           assert(love._os == "Android", "legacy OS name was not restored")
           assert(love.graphics.isSupported("canvas"), "canvas should be supported in LÖVE 11")
@@ -1551,11 +1578,18 @@ jobs:
           assert(love.window.setMode(960, 540, androidFlags), "Android initial setMode wrapper failed")
           assert(modeCallCount == 1 and modeCalls[1] == androidFlags,
               "Android must create its initial native LÖVE graphics window")
+          assert(_Screen.width == 800 and _Screen.height == 450,
+              "Android viewport must synchronize to the actual native logical window dimensions")
           assert(androidFlags.msaa == 4 and androidFlags.fsaa == nil, "legacy fsaa flag translation regressed")
           assert(androidFlags.fullscreentype == "desktop", "legacy fullscreen type translation regressed")
           local repeatedAndroidFlags = { fsaa = 8, fullscreentype = "normal" }
-          assert(love.window.setMode(960, 540, repeatedAndroidFlags), "Android repeated setMode wrapper failed")
+          -- Simulate Engine/GlobalVariables.lua writing requested desktop pixels
+          -- before the adapter skips a second native resize.
+          _Screen.width, _Screen.height = 5046, 2507
+          assert(love.window.setMode(5046, 2507, repeatedAndroidFlags), "Android repeated setMode wrapper failed")
           assert(modeCallCount == 1, "repeated Android setMode must not recreate the initialized SDL window")
+          assert(_Screen.width == 800 and _Screen.height == 450,
+              "skipped Android resize must restore actual logical dimensions, not requested desktop dimensions")
           assert(repeatedAndroidFlags.msaa == 8 and repeatedAndroidFlags.fsaa == nil,
               "repeated Android fsaa flag translation regressed")
           love.system.getOS = function() return "Windows" end
