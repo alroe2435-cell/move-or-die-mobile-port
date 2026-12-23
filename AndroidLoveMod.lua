@@ -247,8 +247,10 @@ function AndroidLoveMod.install(love)
     local localX = number(object._x)
     local localY = number(object._y)
     local radians = number(parent.angle)
-    local scaledX = localX * number(parent.sx, 1)
-    local scaledY = localY * number(parent.sy, 1)
+    local parentPositionScaleX = number(parent.positionScaleX, number(parent.sx, 1))
+    local parentPositionScaleY = number(parent.positionScaleY, number(parent.sy, 1))
+    local scaledX = localX * parentPositionScaleX
+    local scaledY = localY * parentPositionScaleY
     local cosine = math.cos(radians)
     local sine = math.sin(radians)
     local worldX = number(parent.x) + scaledX * cosine - scaledY * sine
@@ -264,6 +266,8 @@ function AndroidLoveMod.install(love)
       angle = radians + number(object._angle),
       sx = scaleX,
       sy = scaleY,
+      positionScaleX = parentPositionScaleX * number(object._scaleX, 1) * number(object._oScaleX, 1),
+      positionScaleY = parentPositionScaleY * number(object._scaleY, 1) * number(object._oScaleY, 1),
     }
   end
 
@@ -294,6 +298,19 @@ function AndroidLoveMod.install(love)
       centerX = centerX,
       centerY = centerY,
       zoom = totalZoom,
+    }
+  end
+
+  local function makeUIPositionTransform()
+    local logicalWidth = type(graphics.getWidth) == "function" and number(graphics.getWidth()) or 0
+    local logicalHeight = type(graphics.getHeight) == "function" and number(graphics.getHeight()) or 0
+    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)
+    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)
+    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1
+    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1
+    return {
+      x = 0, y = 0, angle = 0, sx = 1, sy = 1,
+      positionScaleX = scaleX, positionScaleY = scaleY,
     }
   end
 
@@ -655,6 +672,7 @@ function AndroidLoveMod.install(love)
   local renderPassProbeCount = {game = 0, ui = 0, above = 0}
   local androidPostMenuPassProbeLogged = {}
   local function renderPass(pass, cameraTransform)
+    local uiPositionTransform = pass == "ui" and makeUIPositionTransform() or nil
     local items = {}
     local roots = 0
     local rootMatches = 0
@@ -772,7 +790,12 @@ function AndroidLoveMod.install(love)
     for i = 1, #items do
       local item = items[i]
       if item.kind == "object" then
-        local parentTransform = cameraTransform and not item.value._isUI and cameraTransform or nil
+        local parentTransform = nil
+        if item.value._isUI then
+          parentTransform = uiPositionTransform
+        elseif cameraTransform then
+          parentTransform = cameraTransform
+        end
         drawTreeForPass(item.value, pass, parentTransform)
       elseif item.kind == "batch" then
         if type(item.value.render) == "function" then
