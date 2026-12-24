@@ -14,3 +14,7 @@ Retest note: rerun the same immutable Build #568 after extending the emulator jo
 
 
 # Retest the newly successful render-scale fix using the exact APK from Build run 51549375158; source SHA 9ac9447d0c018c4ab1aa5922689240b4e33df556. Verify installation, startup, original menu visibility, screenshots, and stability. Do not rebuild or change the APK during diagnosis.
+
+BUILD_RUN_ID=51549375158
+BUILD_SOURCE_SHA=9ac9447d0c018c4ab1aa5922689240b4e33df556
+APK_SHA256=a28c9c781617295d88a2def8bc7e398b446657b444c425918d88b279358d41f6
