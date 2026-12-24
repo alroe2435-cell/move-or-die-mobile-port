@@ -62,7 +62,7 @@ class PrepareAndroidMenuVideosTests(unittest.TestCase):
             self.assertIn("-c:v", command)
             self.assertIn("png", command)
             self.assertIn("-compression_level", command)
-            self.assertIn("1", command)
+            self.assertEqual(command[command.index("-compression_level") + 1], "9")
             self.assertNotIn("-vf", command)
             self.assertFalse(any("fps=" in part or "scale=" in part for part in command))
             self.assertTrue(command[-1].endswith("frame_%05d.png"))

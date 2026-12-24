@@ -306,7 +306,7 @@ def prepare_video(src: Path):
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(src), "-map", "0:v:0", "-an", "-vsync", "0",
         "-frames:v", str(len(metadata["timestamps"])),
-        "-start_number", "1", "-c:v", "png", "-compression_level", "1",
+        "-start_number", "1", "-c:v", "png", "-compression_level", "9",
         str(out / "frame_%05d.png"),
     ])
 

@@ -2188,7 +2188,7 @@ jobs:
 
           (
             cd "$ROOT"
-            zip -qr "$EMBED/game.love" .
+            zip -9qr "$EMBED/game.love" .
           )
 
           test -s "$EMBED/game.love"
