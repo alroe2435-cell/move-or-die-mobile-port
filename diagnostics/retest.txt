@@ -11,3 +11,6 @@ Retest note: rerun the same immutable Build #568 after extending the emulator jo
 # Retry with the bounded non-streaming APK installer and visible install-stage diagnostics; supersede the stale long-running emulator check.
 
 # Retry exact Build #568 with a 12GB Android emulator data partition; capture post-failure free-space and inode diagnostics.
+
+
+# Retest the newly successful render-scale fix using the exact APK from Build run 51549375158; source SHA 9ac9447d0c018c4ab1aa5922689240b4e33df556. Verify installation, startup, original menu visibility, screenshots, and stability. Do not rebuild or change the APK during diagnosis.
