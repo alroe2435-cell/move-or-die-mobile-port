@@ -85,8 +85,8 @@ class WindowApiPatchTests(unittest.TestCase):
         self.assertIn("Android must create its initial native LÖVE graphics window", workflow)
         self.assertIn("repeated Android setMode must not recreate the initialized SDL window", workflow)
         self.assertIn("desktop setMode must still call the native LÖVE implementation", workflow)
-        self.assertIn("flags.stencil = 8", workflow)
-        self.assertIn("Requested 8-bit stencil buffer for original LoveFrames UI clipping", workflow)
+        self.assertIn("flags.stencil = true", workflow)
+        self.assertIn("Enabled 8-bit stencil buffer for original LoveFrames UI clipping", workflow)
         self.assertLess(workflow.index("if isAndroid then\n                      -- LoveFrames list widgets require a real stencil buffer"), workflow.index("flags.stencil = 8"))
 
     def test_build_workflow_records_original_source_inventory(self) -> None:
