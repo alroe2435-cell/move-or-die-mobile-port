@@ -29,6 +29,8 @@ remain available as the reference implementation during migration.
 - Stage 1: runtime kernel and basic subsystem contract are present.
 - Stage 2 (in progress): confirmed body/fixture calls from the recovered
   `Engine/GameObject.lua` are documented in [PhysicsAPI.md](PhysicsAPI.md).
+- Stage 3 (inventory started): the original Canvas composition, shader, blend-mode and
+  presentation responsibilities are documented in [RenderAPI.md](RenderAPI.md).
 - `PhysicsContract.lua` validates body and fixture-filter interfaces.
 - `tests/android_engine_contract_test.lua` tests fixed-step scheduling, pause behavior,
   deterministic system ordering, and physics snapshots. Run it from the repository root:
