@@ -14,6 +14,13 @@ local DEFAULT_TOLERANCES = {
     velocityX = 1e-4, velocityY = 1e-4, angularVelocity = 1e-4,
 }
 
+local function sortedKeys(value)
+    local keys = {}
+    for key in pairs(value) do keys[#keys + 1] = key end
+    table.sort(keys)
+    return keys
+end
+
 local function copySnapshot(snapshot)
     local result = {}
     for k, v in pairs(snapshot) do result[k] = v end
@@ -79,13 +86,19 @@ function Parity:compare(candidate)
         }
     end
 
-    for tick, expectedFrame in pairs(self.frames) do
+    local referenceTicks = sortedKeys(self.frames)
+    for ti = 1, #referenceTicks do
+        local tick = referenceTicks[ti]
+        local expectedFrame = self.frames[tick]
         local actualFrame = candidate.frames[tick]
         if not actualFrame then
             mismatch("missing_frame", tick, nil, nil, true, false, nil, nil)
         else
             report.comparedFrames = report.comparedFrames + 1
-            for name, expected in pairs(expectedFrame) do
+            local expectedNames = sortedKeys(expectedFrame)
+            for ni = 1, #expectedNames do
+                local name = expectedNames[ni]
+                local expected = expectedFrame[name]
                 local actual = actualFrame[name]
                 if not actual then
                     mismatch("missing_body", tick, name, nil, true, false, nil, nil)
@@ -108,7 +121,9 @@ function Parity:compare(candidate)
                     end
                 end
             end
-            for name in pairs(actualFrame) do
+            local actualNames = sortedKeys(actualFrame)
+            for ni = 1, #actualNames do
+                local name = actualNames[ni]
                 if expectedFrame[name] == nil then
                     mismatch("unexpected_body", tick, name, nil, false, true, nil, nil)
                 end
@@ -116,7 +131,9 @@ function Parity:compare(candidate)
         end
     end
 
-    for tick in pairs(candidate.frames) do
+    local candidateTicks = sortedKeys(candidate.frames)
+    for ti = 1, #candidateTicks do
+        local tick = candidateTicks[ti]
         if self.frames[tick] == nil then
             mismatch("unexpected_frame", tick, nil, nil, false, true, nil, nil)
         end
