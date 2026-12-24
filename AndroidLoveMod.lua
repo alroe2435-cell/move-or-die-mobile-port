@@ -317,6 +317,9 @@ function AndroidLoveMod.install(love)
       screen and number(screen.height, logicalHeight) or logicalHeight)
     local scaleX = designWidth > 0 and logicalWidth / designWidth or 1
     local scaleY = designHeight > 0 and logicalHeight / designHeight or 1
+    local uniformScale = math.min(scaleX, scaleY)
+    local offsetX = (logicalWidth - designWidth * uniformScale) / 2
+    local offsetY = (logicalHeight - designHeight * uniformScale) / 2
     if not androidUIViewportProbeLogged and love.system
         and type(love.system.getOS) == "function" and love.system.getOS() == "Android" then
       androidUIViewportProbeLogged = true
@@ -326,8 +329,8 @@ function AndroidLoveMod.install(love)
         .. "; scale=" .. tostring(scaleX) .. "x" .. tostring(scaleY))
     end
     return {
-      x = 0, y = 0, angle = 0, sx = 1, sy = 1,
-      positionScaleX = scaleX, positionScaleY = scaleY,
+      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,
+      positionScaleX = uniformScale, positionScaleY = uniformScale,
     }
   end
 
