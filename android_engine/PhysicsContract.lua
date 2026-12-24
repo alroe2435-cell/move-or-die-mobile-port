@@ -103,8 +103,8 @@ function PhysicsContract.validateObject(object)
         assert(type(entry) == "table" and entry[1] ~= nil,
             "physics shapeArray entry must contain a shape")
         PhysicsContract.validateShape(entry[1])
-        assert(type(entry[2]) == "boolean",
-            "physics shapeArray sensor flag must be boolean")
+        assert(entry[2] == nil or type(entry[2]) == "boolean",
+            "physics shapeArray sensor flag must be nil or boolean")
     end
     return true
 end
@@ -115,6 +115,19 @@ function PhysicsContract.snapshotBody(body)
     PhysicsContract.validateBody(body)
     local x, y = body:getPosition()
     local vx, vy = body:getLinearVelocity()
+    local fixtures = body:getFixtureList()
+    local fixtureFilters = {}
+    for i = 1, #fixtures do
+        PhysicsContract.validateFixture(fixtures[i])
+        local category, mask, group = fixtures[i]:getFilterData()
+        local userData = fixtures[i]:getUserData()
+        fixtureFilters[i] = {
+            category = category,
+            mask = mask,
+            group = group,
+            userDataName = type(userData) == "table" and userData[1] or nil,
+        }
+    end
     return {
         x = x, y = y,
         angle = body:getAngle(),
@@ -122,6 +135,7 @@ function PhysicsContract.snapshotBody(body)
         angularVelocity = body:getAngularVelocity(),
         bodyType = body:getType(),
         awake = body:isAwake(),
+        fixtureFilters = fixtureFilters,
     }
 end
 
