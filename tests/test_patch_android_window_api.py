@@ -87,7 +87,7 @@ class WindowApiPatchTests(unittest.TestCase):
         self.assertIn("desktop setMode must still call the native LÖVE implementation", workflow)
         self.assertIn("flags.stencil = true", workflow)
         self.assertIn("Enabled 8-bit stencil buffer for original LoveFrames UI clipping", workflow)
-        self.assertLess(workflow.index("if isAndroid then\n                      -- LoveFrames list widgets require a real stencil buffer"), workflow.index("flags.stencil = 8"))
+        self.assertLess(workflow.index("if isAndroid then\n                      -- LoveFrames list widgets require a real stencil buffer"), workflow.index("flags.stencil = true"))
 
     def test_build_workflow_records_original_source_inventory(self) -> None:
         workflow = (REPO_ROOT / ".github" / "workflows" / "build_apk.yml").read_text(encoding="utf-8")
