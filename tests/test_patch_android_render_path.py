@@ -27,6 +27,7 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             "  love.graphics.draw(postFinalScreen)\n"
             "  love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
             "  love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
+            "  love.mod.renderUIAbove(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
             "  local _v4 = _cam\n"
             "  _cam.y = camy\n"
             "  _v4.x = camx\n"
@@ -93,6 +94,12 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("love.graphics.scale(scaleX, scaleY)", render_source)
             self.assertIn("[AndroidRender] UI coordinate scale", render_source)
             self.assertEqual(render_source.count("renderAndroidUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)"), 2)
+            self.assertIn("renderAndroidUIAbove(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)", render_source)
+            self.assertIn("RenderingSystem._androidPendingUI = {}", render_source)
+            self.assertIn("RenderingSystem._androidPendingUIAbove = {}", render_source)
+            self.assertIn("[AndroidRender] deferred-ui-flush", render_source)
+            self.assertLess(render_source.index("for i = 1, #pendingUI do"), render_source.index("local _v4 = _cam"))
+            self.assertLess(render_source.index("for i = 1, #pendingAbove do"), render_source.index("local _v4 = _cam"))
             self.assertNotIn("love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)", render_source)
             self.assertNotIn("love.graphics.draw(finalScreen)", render_source)
             self.assertNotIn("love.graphics.draw(postFinalScreen)", render_source)
