@@ -9,3 +9,5 @@ Retest note: rerun the same immutable Build #568 after extending the emulator jo
 # Retry exact Build #568 after fixing the runtime diagnostic script: literal escaped newlines had commented out the adb install command.
 
 # Retry with the bounded non-streaming APK installer and visible install-stage diagnostics; supersede the stale long-running emulator check.
+
+# Retry exact Build #568 with a 12GB Android emulator data partition; capture post-failure free-space and inode diagnostics.
