@@ -31,6 +31,7 @@ PhysicsContract.REQUIRED_BODY_METHODS = {
 
 PhysicsContract.REQUIRED_FIXTURE_METHODS = {
     "getUserData",
+    "setUserData",
     "getFilterData",
     "setFilterData",
 }
@@ -66,6 +67,44 @@ function PhysicsContract.validateBodyFixtures(body)
     assert(type(fixtures) == "table", "physics body fixture list must be a table")
     for i = 1, #fixtures do
         PhysicsContract.validateFixture(fixtures[i])
+    end
+    return true
+end
+
+
+PhysicsContract.REQUIRED_SHAPE_METHODS = {
+    "getType",
+}
+
+function PhysicsContract.validateShape(shape)
+    checkMethods(shape, PhysicsContract.REQUIRED_SHAPE_METHODS, "physics shape")
+    local shapeType = shape:getType()
+    assert(shapeType == "polygon" or shapeType == "edge" or shapeType == "circle",
+        "unsupported original-game debug shape type: " .. tostring(shapeType))
+    if shapeType == "polygon" or shapeType == "edge" then
+        assert(type(shape.getPoints) == "function",
+            "polygon/edge shape is missing getPoints")
+    elseif shapeType == "circle" then
+        assert(type(shape.getRadius) == "function",
+            "circle shape is missing getRadius")
+    end
+    return true
+end
+
+-- The game stores the body and its debug/render shape metadata in a wrapper.
+-- shapeArray entries are { shape, isSensor }, where isSensor is a boolean.
+function PhysicsContract.validateObject(object)
+    assert(type(object) == "table", "physics object wrapper must be a table")
+    PhysicsContract.validateBodyFixtures(object.body)
+    assert(type(object.shapeArray) == "table",
+        "physics object is missing shapeArray")
+    for i = 1, #object.shapeArray do
+        local entry = object.shapeArray[i]
+        assert(type(entry) == "table" and entry[1] ~= nil,
+            "physics shapeArray entry must contain a shape")
+        PhysicsContract.validateShape(entry[1])
+        assert(type(entry[2]) == "boolean",
+            "physics shapeArray sensor flag must be boolean")
     end
     return true
 end
