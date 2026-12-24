@@ -35,7 +35,14 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             encoding="utf-8",
         )
         (root / "AndroidLoveMod.lua").write_text(
-            '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
+            '  local function makeUIPositionTransform()\\n'
+            '    local scaleX, scaleY = 0.5, 0.5\\n'
+            '    return {\\n'
+            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\\n'
+            '      positionScaleX = scaleX, positionScaleY = scaleY,\\n'
+            '    }\\n'
+            '  end\\n'
+            '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\\n'
             '    renderPass("ui")',
             encoding="utf-8",
         )
@@ -84,6 +91,10 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertNotIn("love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)", render_source)
             self.assertNotIn("love.graphics.draw(finalScreen)", render_source)
             self.assertNotIn("love.graphics.draw(postFinalScreen)", render_source)
+            ui_mod = (root / "AndroidLoveMod.lua").read_text(encoding="utf-8")
+            self.assertIn("sx = scaleX, sy = scaleY", ui_mod)
+            self.assertIn("positionScaleX = scaleX, positionScaleY = scaleY", ui_mod)
+            self.assertNotIn("sx = 1, sy = 1", ui_mod)
             self.assertIn("[AndroidRender] love.mod.renderUI reached", (root / "AndroidLoveMod.lua").read_text(encoding="utf-8"))
             video = (root / "Engine" / "VideoPlayer.lua").read_text(encoding="utf-8")
             self.assertIn("[AndroidVideo] update reached", video)
