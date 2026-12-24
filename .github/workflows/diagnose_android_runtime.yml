@@ -144,9 +144,20 @@ jobs:
             STABILITY_SAMPLE_COUNT=30
             STABILITY_SAMPLE_INTERVAL=20
           fi
-          # The full-fidelity release APK is very large. Give PackageManager a bounded\n          # installation window instead of letting the entire job hit its 25-minute ceiling.\n          INSTALL_TIMEOUT_SECONDS=1200\n          timeout --signal=TERM --kill-after=30s "${INSTALL_TIMEOUT_SECONDS}s" adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1\n          INSTALL_STATUS=$?\n          if [[ "$INSTALL_STATUS" -eq 124 ]]; then\n            echo "INSTALL_TIMEOUT_SECONDS=$INSTALL_TIMEOUT_SECONDS" >> diagnostics/install.txt\n          fi
-          echo "INSTALL_EXIT_CODE=$INSTALL_STATUS" > diagnostics/result.txt
-          if [[ "$INSTALL_STATUS" -eq 0 ]]; then
+          # The full-fidelity release APK is very large. Give PackageManager a bounded
+          # installation window instead of letting the entire job hit its 60-minute ceiling.
+          INSTALL_TIMEOUT_SECONDS=1200
+          : > diagnostics/install.txt
+          if timeout --signal=TERM --kill-after=30s "${INSTALL_TIMEOUT_SECONDS}s" adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1; then
+            INSTALL_STATUS=0
+          else
+            INSTALL_STATUS=$?
+          fi
+          if [[ "$INSTALL_STATUS" -eq 124 ]]; then
+            echo "INSTALL_TIMEOUT_SECONDS=$INSTALL_TIMEOUT_SECONDS" >> diagnostics/install.txt
+          fi
+          printf 'INSTALL_EXIT_CODE=%s\\n' "$INSTALL_STATUS" > diagnostics/result.txt
+          if [[ "$INSTALL_STATUS" == "0" ]]; then
             PACKAGE="com.alroe2435.moveordie"
             adb shell dumpsys package "$PACKAGE" > diagnostics/package.txt 2>&1
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PACKAGE" > diagnostics/launcher_resolution.txt 2>&1
@@ -337,6 +348,8 @@ jobs:
             fi
           else
             echo "LAUNCH_SKIPPED=INSTALL_FAILED" > diagnostics/launch.txt
+            echo "INSTALL_FAILURE_DETAILS_FOLLOW" >> diagnostics/launch.txt
+            cat diagnostics/install.txt >> diagnostics/launch.txt
           fi
           adb logcat -b all -d -v threadtime 2>&1 | tail -c 8388608 > diagnostics/logcat.txt
           adb logcat -b crash -d -v threadtime > diagnostics/crash_logcat.txt 2>&1 || true
