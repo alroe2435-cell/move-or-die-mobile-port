@@ -117,6 +117,21 @@ assert(preDrawCount == 1 and postDrawCount == 1 and maskCount == 1, "pre/post dr
 local dynamic = mod.newDynamicObject(5, 6, "dynamic", image)
 local ui = mod.newUIObject(7, 8, "ui", image)
 assert(dynamic and ui, "all three object constructors must return objects")
+
+-- Sprite-sheet objects must size and anchor from the active frame quad,
+-- not from the dimensions of the entire source texture.
+local sheetImage = {
+  getWidth = function() return 1024 end,
+  getHeight = function() return 2048 end,
+}
+local frameQuad = {
+  getViewport = function() return 100, 200, 120, 60 end,
+}
+local sheetUI = mod.newUIObject(20, 30, "sheet-ui", sheetImage)
+sheetUI:setQuad(frameQuad)
+assert(sheetUI:getWidth() == 120 and sheetUI:getHeight() == 60,
+  "sprite-sheet dimensions come from the active _quad viewport")
+
 local objectDiagnostics = mod.getRenderDiagnostics()
 assert(objectDiagnostics.created.game >= 1 and objectDiagnostics.created.dynamic == 1
   and objectDiagnostics.created.ui == 1, "object constructor diagnostics count created roots")
