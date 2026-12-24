@@ -36,12 +36,17 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
         )
         (root / "AndroidLoveMod.lua").write_text(
             '  local function makeUIPositionTransform()\n'
-            '    local scaleX, scaleY = 0.5, 0.5\n'
-            '    return {\n'
-            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n'
-            '      positionScaleX = scaleX, positionScaleY = scaleY,\n'
-            '    }\n'
-            '  end\n'
+            '    local logicalWidth = graphics.getWidth()\\n'
+            '    local logicalHeight = graphics.getHeight()\\n'
+            '    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)\\n'
+            '    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)\\n'
+            '    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1\\n'
+            '    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1\\n'
+            '    return {\\n'
+            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\\n'
+            '      positionScaleX = scaleX, positionScaleY = scaleY,\\n'
+            '    }\\n'
+            '  end\\n'
             '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
             '    renderPass("ui")',
             encoding="utf-8",
@@ -92,9 +97,12 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertNotIn("love.graphics.draw(finalScreen)", render_source)
             self.assertNotIn("love.graphics.draw(postFinalScreen)", render_source)
             ui_mod = (root / "AndroidLoveMod.lua").read_text(encoding="utf-8")
-            self.assertIn("sx = scaleX, sy = scaleY", ui_mod)
-            self.assertIn("positionScaleX = scaleX, positionScaleY = scaleY", ui_mod)
-            self.assertNotIn("sx = 1, sy = 1", ui_mod)
+            self.assertIn("local uniformScale = math.min(scaleX, scaleY)", ui_mod)
+            self.assertIn("local offsetX = (logicalWidth - 1920 * uniformScale) / 2", ui_mod)
+            self.assertIn("local offsetY = (logicalHeight - 1080 * uniformScale) / 2", ui_mod)
+            self.assertIn("x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1", ui_mod)
+            self.assertIn("positionScaleX = uniformScale, positionScaleY = uniformScale", ui_mod)
+            self.assertNotIn("sx = scaleX, sy = scaleY", ui_mod)
             self.assertIn("[AndroidRender] love.mod.renderUI reached", (root / "AndroidLoveMod.lua").read_text(encoding="utf-8"))
             video = (root / "Engine" / "VideoPlayer.lua").read_text(encoding="utf-8")
             self.assertIn("[AndroidVideo] update reached", video)
