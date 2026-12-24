@@ -33,3 +33,8 @@ APK_SHA256=
 BUILD_RUN_ID=51595179641
 BUILD_SOURCE_SHA=562a801099c34d57f113ee2fbcb614a51cc96974
 APK_SHA256=
+
+# Retest exact successful Build #595 after applying design viewport to the above UI pass; do not rebuild or substitute another APK.
+BUILD_RUN_ID=51600507661
+BUILD_SOURCE_SHA=bcca9aaacd8dfed4031bb78138bb3a4a23832c6b
+APK_SHA256=
