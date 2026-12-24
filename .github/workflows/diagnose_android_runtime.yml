@@ -6,6 +6,7 @@ on:
       - "fix/android-logical-vs-physical-display"
     paths:
       - "diagnostics/retest.txt"
+      - ".github/workflows/diagnose_android_runtime.yml"
   workflow_dispatch:
 
 concurrency:
