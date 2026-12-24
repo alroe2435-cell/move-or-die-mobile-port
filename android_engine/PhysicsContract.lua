@@ -25,6 +25,14 @@ PhysicsContract.REQUIRED_BODY_METHODS = {
     "getType",
     "isAwake",
     "setAwake",
+    "getFixtureList",
+    "destroy",
+}
+
+PhysicsContract.REQUIRED_FIXTURE_METHODS = {
+    "getUserData",
+    "getFilterData",
+    "setFilterData",
 }
 
 local function checkMethods(value, methods, label)
@@ -44,6 +52,21 @@ end
 
 function PhysicsContract.validateBody(body)
     checkMethods(body, PhysicsContract.REQUIRED_BODY_METHODS, "physics body")
+    return true
+end
+
+function PhysicsContract.validateFixture(fixture)
+    checkMethods(fixture, PhysicsContract.REQUIRED_FIXTURE_METHODS, "physics fixture")
+    return true
+end
+
+function PhysicsContract.validateBodyFixtures(body)
+    PhysicsContract.validateBody(body)
+    local fixtures = body:getFixtureList()
+    assert(type(fixtures) == "table", "physics body fixture list must be a table")
+    for i = 1, #fixtures do
+        PhysicsContract.validateFixture(fixtures[i])
+    end
     return true
 end
 
