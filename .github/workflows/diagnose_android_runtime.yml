@@ -144,18 +144,20 @@ jobs:
             STABILITY_SAMPLE_COUNT=30
             STABILITY_SAMPLE_INTERVAL=20
           fi
-          # The full-fidelity release APK is very large. Give PackageManager a bounded
-          # installation window instead of letting the entire job hit its 60-minute ceiling.
-          INSTALL_TIMEOUT_SECONDS=1200
+          # Preflight the emulator data partition, then use adb's non-streaming path:
+          # transfer the large APK first, then ask PackageManager to install it.
+          INSTALL_TIMEOUT_SECONDS=600
           : > diagnostics/install.txt
-          if timeout --signal=TERM --kill-after=30s "${INSTALL_TIMEOUT_SECONDS}s" adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1; then
-            INSTALL_STATUS=0
-          else
-            INSTALL_STATUS=$?
-          fi
+          echo "INSTALL_STAGE=preflight" | tee diagnostics/install_stage.txt
+          timeout 20s adb shell df -h /data 2>&1 | tee -a diagnostics/install.txt || true
+          echo "INSTALL_STAGE=adb-no-streaming" | tee -a diagnostics/install_stage.txt
+          echo "APK_SIZE_BYTES=$(stat -c %s diagnostics/MoveOrDie.apk)" | tee -a diagnostics/install.txt
+          timeout --signal=TERM --kill-after=15s "${INSTALL_TIMEOUT_SECONDS}s" adb install --no-streaming -r diagnostics/MoveOrDie.apk 2>&1 | tee -a diagnostics/install.txt
+          INSTALL_STATUS=${PIPESTATUS[0]}
           if [[ "$INSTALL_STATUS" -eq 124 ]]; then
-            echo "INSTALL_TIMEOUT_SECONDS=$INSTALL_TIMEOUT_SECONDS" >> diagnostics/install.txt
+            echo "INSTALL_TIMEOUT_SECONDS=$INSTALL_TIMEOUT_SECONDS" | tee -a diagnostics/install.txt
           fi
+          echo "INSTALL_STAGE=finished; status=$INSTALL_STATUS" | tee -a diagnostics/install_stage.txt
           printf 'INSTALL_EXIT_CODE=%s\\n' "$INSTALL_STATUS" > diagnostics/result.txt
           if [[ "$INSTALL_STATUS" == "0" ]]; then
             PACKAGE="com.alroe2435.moveordie"
