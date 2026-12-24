@@ -21,7 +21,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     name: Install, launch, and stress-test the exact Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - name: Check out the exact source revision for diagnostics
         uses: actions/checkout@v4
@@ -144,8 +144,7 @@ jobs:
             STABILITY_SAMPLE_COUNT=30
             STABILITY_SAMPLE_INTERVAL=20
           fi
-          adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1
-          INSTALL_STATUS=$?
+          # The full-fidelity release APK is very large. Give PackageManager a bounded\n          # installation window instead of letting the entire job hit its 25-minute ceiling.\n          INSTALL_TIMEOUT_SECONDS=1200\n          timeout --signal=TERM --kill-after=30s "${INSTALL_TIMEOUT_SECONDS}s" adb install -r diagnostics/MoveOrDie.apk > diagnostics/install.txt 2>&1\n          INSTALL_STATUS=$?\n          if [[ "$INSTALL_STATUS" -eq 124 ]]; then\n            echo "INSTALL_TIMEOUT_SECONDS=$INSTALL_TIMEOUT_SECONDS" >> diagnostics/install.txt\n          fi
           echo "INSTALL_EXIT_CODE=$INSTALL_STATUS" > diagnostics/result.txt
           if [[ "$INSTALL_STATUS" -eq 0 ]]; then
             PACKAGE="com.alroe2435.moveordie"
