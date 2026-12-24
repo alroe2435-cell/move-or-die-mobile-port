@@ -257,9 +257,6 @@ def main() -> None:
     )
 
         "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
-        "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,",
-        "Apply Android DPI scale to original UI object sizes as well as positions",
-    )
     patch(
         "AndroidLoveMod.lua",
         "  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n"
