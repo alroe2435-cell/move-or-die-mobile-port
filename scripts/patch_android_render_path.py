@@ -278,29 +278,42 @@ def main() -> None:
         "[AndroidRender] frame-state;",
         "post-render framebuffer and resolution probe",
     )
-    patch(
-        "AndroidLoveMod.lua",
-        "    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)\n"
-        "    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)\n"
-        "    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1\n"
-        "    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1\n",
-        "    -- Match Engine/AspectRatioFix.lua: uniform 1920x1080 design scaling.\n"
-        "    -- Object scales already contain this factor; only map their positions.\n"
-        "    local scaleX = logicalWidth / 1920\n"
-        "    local scaleY = logicalHeight / 1080\n"
-        "    local uniformScale = math.min(scaleX, scaleY)\n"
-        "    local offsetX = (logicalWidth - 1920 * uniformScale) / 2\n"
-        "    local offsetY = (logicalHeight - 1080 * uniformScale) / 2\n",
-        "    local uniformScale = math.min(scaleX, scaleY)",
-        "Use the original game's uniform aspect-ratio scale and centered offsets",
-    )
-    patch(
-        "AndroidLoveMod.lua",
-        "      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
-        "      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,\n      positionScaleX = uniformScale, positionScaleY = uniformScale,\n",
-        "      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,",
-        "Match original UI size scale and letterbox/pillarbox offset without double-scaling",
-    )
+    android_love_mod = (ROOT / "AndroidLoveMod.lua").read_text(encoding="utf-8")
+    if "local androidUIViewportProbeLogged = false" in android_love_mod:
+        required_ui_markers = (
+            "local uniformScale = math.min(scaleX, scaleY)",
+            "local offsetX = (logicalWidth - designWidth * uniformScale) / 2",
+            "local offsetY = (logicalHeight - designHeight * uniformScale) / 2",
+            "positionScaleX = uniformScale, positionScaleY = uniformScale",
+        )
+        missing_ui = [marker for marker in required_ui_markers if marker not in android_love_mod]
+        if missing_ui:
+            raise SystemExit("Android UI viewport implementation is incomplete; refusing to continue.")
+        print("Android UI viewport already uses uniform centered design scaling; skipping legacy transform patch.")
+    else:
+        patch(
+            "AndroidLoveMod.lua",
+            "    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)\n"
+            "    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)\n"
+            "    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1\n"
+            "    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1\n",
+            "    -- Match Engine/AspectRatioFix.lua: uniform 1920x1080 design scaling.\n"
+            "    -- Object scales already contain this factor; only map their positions.\n"
+            "    local scaleX = logicalWidth / 1920\n"
+            "    local scaleY = logicalHeight / 1080\n"
+            "    local uniformScale = math.min(scaleX, scaleY)\n"
+            "    local offsetX = (logicalWidth - 1920 * uniformScale) / 2\n"
+            "    local offsetY = (logicalHeight - 1080 * uniformScale) / 2\n",
+            "    local uniformScale = math.min(scaleX, scaleY)",
+            "Use the original game's uniform aspect-ratio scale and centered offsets",
+        )
+        patch(
+            "AndroidLoveMod.lua",
+            "      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
+            "      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,\n      positionScaleX = uniformScale, positionScaleY = uniformScale,\n",
+            "      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,",
+            "Match original UI size scale and letterbox/pillarbox offset without double-scaling",
+        )
 
     patch(
         "AndroidLoveMod.lua",
