@@ -31,10 +31,14 @@ remain available as the reference implementation during migration.
   `Engine/GameObject.lua` are documented in [PhysicsAPI.md](PhysicsAPI.md).
 - Stage 3 (inventory started): the original Canvas composition, shader, blend-mode and
   presentation responsibilities are documented in [RenderAPI.md](RenderAPI.md).
-- `PhysicsContract.lua` validates body and fixture-filter interfaces.
+- `PhysicsContract.lua` validates bodies, fixtures, shape types, sensor metadata and captures collision filters.
+- `PhysicsParity.lua` records named-body trajectories, fixture filters and ordered contact
+  events so original and candidate backends can be compared on identical scenarios.
 - `tests/android_engine_contract_test.lua` tests fixed-step scheduling, pause behavior,
-  deterministic system ordering, and physics snapshots. Run it from the repository root:
-  `luajit tests/android_engine_contract_test.lua`.
+  deterministic system ordering, shape contracts, physics snapshots and parity pass/fail.
+  Run it from the repository root: `luajit tests/android_engine_contract_test.lua`.
+- The Android build workflow now runs this Lua contract test after installing LuaJIT and
+  includes the recovered `Engine/b2Object.lua` in the original-source evidence artifact.
 
 The game is not yet switched to this runtime or to a replacement physics solver. The
 original LÖVE/Box2D path remains active until the complete original `b2Object.lua` API,
