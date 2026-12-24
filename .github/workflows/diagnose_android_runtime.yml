@@ -383,7 +383,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          for report in diagnostics/build_identity.txt diagnostics/result.txt diagnostics/intro_readiness.txt diagnostics/foreground_check.txt diagnostics/stability_check.txt diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt diagnostics/screenshot_visual_check.txt diagnostics/meminfo.txt diagnostics/gfxinfo.txt diagnostics/surfaceflinger_layers.txt; do
+          for report in diagnostics/build_identity.txt diagnostics/install_stage.txt diagnostics/install.txt diagnostics/result.txt diagnostics/intro_readiness.txt diagnostics/foreground_check.txt diagnostics/stability_check.txt diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt diagnostics/screenshot_visual_check.txt diagnostics/meminfo.txt diagnostics/gfxinfo.txt diagnostics/surfaceflinger_layers.txt; do
             if [[ -s "$report" ]]; then
               echo "===== $report ====="
               cat "$report"
