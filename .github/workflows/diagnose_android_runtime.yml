@@ -159,6 +159,11 @@ jobs:
           fi
           echo "INSTALL_STAGE=finished; status=$INSTALL_STATUS" | tee -a diagnostics/install_stage.txt
           printf 'INSTALL_EXIT_CODE=%s\\n' "$INSTALL_STATUS" > diagnostics/result.txt
+          if [[ "$INSTALL_STATUS" != "0" ]]; then
+            echo "INSTALL_POSTFAIL_STORAGE:" | tee -a diagnostics/install.txt
+            timeout 20s adb shell df -h /data /data/user/0 /data/local/tmp 2>&1 | tee -a diagnostics/install.txt || true
+            timeout 20s adb shell df -i /data 2>&1 | tee -a diagnostics/install.txt || true
+          fi
           if [[ "$INSTALL_STATUS" == "0" ]]; then
             PACKAGE="com.alroe2435.moveordie"
             adb shell dumpsys package "$PACKAGE" > diagnostics/package.txt 2>&1
@@ -375,7 +380,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           disable-linux-hw-accel: auto
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096 -partition-size 12288
           script: bash diagnostics/test.sh
 
       - name: Publish focused Android renderer evidence
