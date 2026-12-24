@@ -234,8 +234,8 @@ def main() -> None:
     )
     patch(
         "AndroidLoveMod.lua",
-        "      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\\n      positionScaleX = scaleX, positionScaleY = scaleY,\\n",
-        "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,\\n      positionScaleX = scaleX, positionScaleY = scaleY,\\n",
+        "      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
+        "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
         "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,",
         "Apply Android DPI scale to original UI object sizes as well as positions",
     )
