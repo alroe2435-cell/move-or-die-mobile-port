@@ -7,3 +7,5 @@ Pinned APK build #568 (run ID 51528710416), successful release artifact on fix/a
 Retest note: rerun the same immutable Build #568 after extending the emulator job timeout to 60 minutes and bounding APK installation at 20 minutes; do not rebuild or alter the APK.
 
 # Retry exact Build #568 after fixing the runtime diagnostic script: literal escaped newlines had commented out the adb install command.
+
+# Retry with the bounded non-streaming APK installer and visible install-stage diagnostics; supersede the stale long-running emulator check.
