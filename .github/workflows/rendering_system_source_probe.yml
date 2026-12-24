@@ -1,5 +1,5 @@
 name: Probe original Move or Die menu render API
-# Re-run after Build 478 showed RenderingSystem runs but all 144 canvas samples are black.
+# Re-run against the exact original renderer after #314: verify canvas binding and final-screen/UI pass order before changing runtime drawing.
 
 on:
   push:
