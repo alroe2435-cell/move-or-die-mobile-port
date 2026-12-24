@@ -301,13 +301,30 @@ function AndroidLoveMod.install(love)
     }
   end
 
+  local androidUIViewportProbeLogged = false
   local function makeUIPositionTransform()
     local logicalWidth = type(graphics.getWidth) == "function" and number(graphics.getWidth()) or 0
     local logicalHeight = type(graphics.getHeight) == "function" and number(graphics.getHeight()) or 0
-    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)
-    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)
-    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1
-    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1
+    local screen = rawget(_G, "_Screen")
+    -- GameSetup may retain its original 1920x1080 design coordinates when
+    -- SDL exposes a DPI-scaled 731x363 drawable. Prefer the explicitly
+    -- measured Android pixel viewport; otherwise use the game's design
+    -- viewport as the source coordinate space instead of silently assuming
+    -- that design coordinates already equal drawable coordinates.
+    local designWidth = number(love._androidPhysicalWidth,
+      screen and number(screen.width, logicalWidth) or logicalWidth)
+    local designHeight = number(love._androidPhysicalHeight,
+      screen and number(screen.height, logicalHeight) or logicalHeight)
+    local scaleX = designWidth > 0 and logicalWidth / designWidth or 1
+    local scaleY = designHeight > 0 and logicalHeight / designHeight or 1
+    if not androidUIViewportProbeLogged and love.system
+        and type(love.system.getOS) == "function" and love.system.getOS() == "Android" then
+      androidUIViewportProbeLogged = true
+      print("[AndroidRender] ui-viewport-transform; logical=" .. tostring(logicalWidth) .. "x" .. tostring(logicalHeight)
+        .. "; androidPhysical=" .. tostring(love._androidPhysicalWidth) .. "x" .. tostring(love._androidPhysicalHeight)
+        .. "; design=" .. tostring(designWidth) .. "x" .. tostring(designHeight)
+        .. "; scale=" .. tostring(scaleX) .. "x" .. tostring(scaleY))
+    end
     return {
       x = 0, y = 0, angle = 0, sx = 1, sy = 1,
       positionScaleX = scaleX, positionScaleY = scaleY,
