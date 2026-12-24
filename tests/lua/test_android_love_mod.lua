@@ -118,6 +118,11 @@ local dynamic = mod.newDynamicObject(5, 6, "dynamic", image)
 local ui = mod.newUIObject(7, 8, "ui", image)
 assert(dynamic and ui, "all three object constructors must return objects")
 
+local objectDiagnostics = mod.getRenderDiagnostics()
+assert(objectDiagnostics.created.game >= 1 and objectDiagnostics.created.dynamic == 1
+  and objectDiagnostics.created.ui == 1, "object constructor diagnostics count created roots")
+assert(objectDiagnostics.roots >= 3, "new objects must be registered as render roots")
+
 -- Sprite-sheet objects must size and anchor from the active frame quad,
 -- not from the dimensions of the entire source texture.
 local sheetImage = {
@@ -132,10 +137,6 @@ sheetUI:setQuad(frameQuad)
 assert(sheetUI:getWidth() == 120 and sheetUI:getHeight() == 60,
   "sprite-sheet dimensions come from the active _quad viewport")
 
-local objectDiagnostics = mod.getRenderDiagnostics()
-assert(objectDiagnostics.created.game >= 1 and objectDiagnostics.created.dynamic == 1
-  and objectDiagnostics.created.ui == 1, "object constructor diagnostics count created roots")
-assert(objectDiagnostics.roots >= 3, "new objects must be registered as render roots")
 ui:setIsUI(true)
 
 local updateOrder = {}
