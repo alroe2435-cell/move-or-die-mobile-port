@@ -256,7 +256,6 @@ def main() -> None:
         "Match original UI size scale and letterbox/pillarbox offset without double-scaling",
     )
 
-        "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
     patch(
         "AndroidLoveMod.lua",
         "  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n"
