@@ -50,7 +50,7 @@ jobs:
               report.append("ARCHIVE=" + archive.name)
               with ZipFile(archive) as z:
                   names = [n for n in z.namelist() if not n.endswith("/")]
-                  selected = [n for n in names if re.search(r"(^|/)Src/Menu/(init|LanguageScreenState|SimpleStates|State)\.(lua|luac|el)$", n, re.I)]
+                  selected = [n for n in names if re.search(r"(^|/)Src/Menu/(init|LanguageScreenState|SimpleStates|State)\.(lua|luac|el)$|(^|/)Engine/Loveframes/(init|objects/(base|text|list)|skins/Menu/skin|skins)\.(lua|luac|el)$", n, re.I)]
                   report.append("MENU_INIT=" + repr(selected))
                   for name in names:
                       if not name.lower().endswith((".lua", ".luac", ".el")):
@@ -91,7 +91,7 @@ jobs:
           DECODER="$(find work -type f -name lua-decompiler -print -quit)"
           test -n "$DECODER"
           chmod +x "$DECODER"
-          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__LanguageScreenState.lua work/source/*Src__Menu__LanguageScreenState.luac work/source/*Src__Menu__SimpleStates.lua work/source/*Src__Menu__SimpleStates.luac work/source/*Src__Menu__State.lua work/source/*Src__Menu__State.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Src__Menu__MainMenuState.luac work/source/*Engine__RenderingSystem.lua work/source/*Engine__RenderingSystem.luac work/source/*Engine__VideoPlayer.lua work/source/*Engine__VideoPlayer.luac work/source/*Src__States__SplashMode.lua work/source/*Src__States__SplashMode.luac work/source/*Engine__CustomError.lua work/source/*Engine__CustomError.luac; do
+          for INPUT in work/source/*Src__Menu__init.lua work/source/*Src__Menu__init.luac work/source/*Src__Menu__LanguageScreenState.lua work/source/*Src__Menu__LanguageScreenState.luac work/source/*Src__Menu__SimpleStates.lua work/source/*Src__Menu__SimpleStates.luac work/source/*Src__Menu__State.lua work/source/*Src__Menu__State.luac work/source/*Src__Menu__MainMenuState.lua work/source/*Engine__Loveframes__init.lua work/source/*Engine__Loveframes__init.luac work/source/*Engine__Loveframes__objects__base.lua work/source/*Engine__Loveframes__objects__base.luac work/source/*Engine__Loveframes__objects__text.lua work/source/*Engine__Loveframes__objects__text.luac work/source/*Engine__Loveframes__objects__list.lua work/source/*Engine__Loveframes__objects__list.luac work/source/*Engine__Loveframes__skins__Menu__skin.lua work/source/*Engine__Loveframes__skins__Menu__skin.luac work/source/*Engine__Loveframes__skins.lua work/source/*Engine__Loveframes__skins.luac work/source/*Src__Menu__MainMenuState.luac work/source/*Engine__RenderingSystem.lua work/source/*Engine__RenderingSystem.luac work/source/*Engine__VideoPlayer.lua work/source/*Engine__VideoPlayer.luac work/source/*Src__States__SplashMode.lua work/source/*Src__States__SplashMode.luac work/source/*Engine__CustomError.lua work/source/*Engine__CustomError.luac; do
             [ -f "$INPUT" ] || continue
             BASE="$(basename "$INPUT")"
             REPORT="work/source/$BASE.disassembly.txt"
