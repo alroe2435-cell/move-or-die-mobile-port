@@ -364,6 +364,26 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096
           script: bash diagnostics/test.sh
 
+      - name: Publish focused Android renderer evidence
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          for report in diagnostics/build_identity.txt diagnostics/result.txt diagnostics/intro_readiness.txt diagnostics/foreground_check.txt diagnostics/stability_check.txt diagnostics/screenshot_start_visual_check.txt diagnostics/screenshot_probe_2.txt diagnostics/screenshot_probe_3.txt diagnostics/screenshot_visual_check.txt diagnostics/meminfo.txt diagnostics/gfxinfo.txt diagnostics/surfaceflinger_layers.txt; do
+            if [[ -s "$report" ]]; then
+              echo "===== $report ====="
+              cat "$report"
+            fi
+          done
+          if [[ -s diagnostics/logcat.txt ]]; then
+            echo "===== Focused Android runtime/render log ====="
+            grep -iE '\[AndroidRender\]|\[AndroidVideo\]|\[AndroidCompatibility\]|AndroidRuntime|FATAL|SIGSEGV|lowmemorykiller|lmkd|am_kill|Killing|com\.alroe2435\.moveordie|EGL_emulation|SurfaceFlinger|Texture memory|out of memory|failed to allocate' diagnostics/logcat.txt | tail -n 700
+          fi
+          if [[ -s diagnostics/crash_logcat.txt ]]; then
+            echo "===== Crash buffer ====="
+            tail -n 300 diagnostics/crash_logcat.txt
+          fi
+
       - name: Reject blank or black game screenshots
         if: always()
         shell: bash
