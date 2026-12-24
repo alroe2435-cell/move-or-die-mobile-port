@@ -34,7 +34,9 @@ class PrepareAndroidMenuVideosTests(unittest.TestCase):
             original = b"unchanged original WebM"
             source.write_bytes(original)
 
+            commands = []
             def fake_ffmpeg(command):
+                commands.append(command)
                 output_pattern = Path(command[-1])
                 output_pattern.parent.mkdir(parents=True, exist_ok=True)
                 (output_pattern.parent / "frame_00001.jpg").write_bytes(b"frame-1")
@@ -44,6 +46,7 @@ class PrepareAndroidMenuVideosTests(unittest.TestCase):
                 count = MODULE.prepare_video(source)
 
             self.assertEqual(count, 2)
+            self.assertIn("fps=15,scale='min(640,iw)':-2", commands[0])
             self.assertEqual(source.read_bytes(), original)
             self.assertTrue((source.with_suffix(".frames") / "frame_00001.jpg").is_file())
             self.assertTrue((source.with_suffix(".frames") / "frame_00002.jpg").is_file())
@@ -99,6 +102,7 @@ class PrepareAndroidMenuVideosTests(unittest.TestCase):
             self.assertNotIn("love.graphics.newImage(", update_source)
             self.assertNotIn("previousFrame", update_source)
             self.assertIn("self.frameImage = love.graphics.newImage(frameDir", source)
+            self.assertIn("self.frameRate = 15", source)
 
 if __name__ == "__main__":
     unittest.main()
