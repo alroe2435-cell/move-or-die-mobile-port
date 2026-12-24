@@ -2,6 +2,7 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local Runtime = require("android_engine.Runtime")
 local PhysicsContract = require("android_engine.PhysicsContract")
+local PhysicsParity = require("android_engine.PhysicsParity")
 
 local calls = {}
 local runtime = Runtime.new({ fixedStep = 1 / 60, maxSteps = 5 })
@@ -64,5 +65,23 @@ local snapshot = PhysicsContract.snapshotBody(body)
 assert(snapshot.x == 2 and snapshot.y == 3, "body snapshot position mismatch")
 assert(snapshot.velocityX == 4 and snapshot.velocityY == 5,
     "body snapshot velocity mismatch")
+
+local reference = PhysicsParity.new()
+local candidate = PhysicsParity.new()
+reference:record(0, { player = body })
+candidate:record(0, { player = body })
+reference:recordEvent(0, "beginContact", "player", "floor")
+candidate:recordEvent(0, "beginContact", "player", "floor")
+local parity = reference:compare(candidate)
+assert(parity.passed and parity.comparedFrames == 1,
+    "identical physics traces must pass parity")
+
+local differentBody = {}
+for k, v in pairs(body) do differentBody[k] = v end
+differentBody.getPosition = function() return 2.1, 3 end
+local different = PhysicsParity.new()
+different:record(0, { player = differentBody })
+assert(not reference:compare(different).passed,
+    "different body trajectories must fail parity")
 
 print("ANDROID_ENGINE_CONTRACT_TEST=PASS")
