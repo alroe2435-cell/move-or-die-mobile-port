@@ -11,7 +11,8 @@ import sys
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "work/game_root")
 VIDEO_DIR = ROOT / "Lib/UI/Menu"
-FPS = 30
+FPS = 15
+MAX_WIDTH = 640
 
 def run(cmd):
     print("+", " ".join(map(str, cmd)), flush=True)
@@ -64,7 +65,7 @@ end""",
     end
     self.frameFiles = frames
     self.frameDir = frameDir
-    self.frameRate = 30
+    self.frameRate = 15
     self.frameIndex = 1
     self.curTime = 0
     self.videoFilename = filename
@@ -175,7 +176,7 @@ def prepare_video(src: Path):
         old.unlink()
     run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-i", str(src), "-an", "-vf", f"fps={FPS}",
+        "-i", str(src), "-an", "-vf", f"fps={FPS},scale='min({MAX_WIDTH},iw)':-2",
         "-q:v", "2", "-start_number", "1",
         str(out / "frame_%05d.jpg"),
     ])
