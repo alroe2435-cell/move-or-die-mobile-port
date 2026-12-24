@@ -1,15 +1,15 @@
 # Move or Die Android Engine
 
 This is the native Android-focused engine layer for the original Move or Die game.
-It is deliberately introduced alongside the original runtime. It does not replace,
-rewrite, or approximate original game content.
+It is introduced alongside the original runtime so original source, assets and behavior
+remain available as the reference implementation during migration.
 
 ## Fidelity contract
 
 - Original game assets, levels, UI definitions, gameplay rules and source remain authoritative.
-- Physics behavior must be measured against the original Box2D-backed implementation
-  (gravity, fixed-step behavior, contacts, sensors, filters, mass, friction, restitution,
-  joints, sleeping and collision ordering) before a replacement solver is enabled.
+- Physics must be measured against the original Box2D-backed implementation: gravity,
+  fixed-step behavior, contacts, sensors, filters, mass, friction, restitution, joints,
+  sleeping and collision ordering.
 - Rendering must preserve sprite frames, transforms, blend modes, shaders, layer/depth
   ordering, camera behavior and alpha/color semantics.
 - Every subsystem is migrated behind an adapter. No subsystem is switched by default
@@ -17,8 +17,8 @@ rewrite, or approximate original game content.
 
 ## Migration stages
 
-1. Runtime kernel and subsystem contracts (this directory).
-2. Physics compatibility adapter and deterministic parity harness.
+1. Runtime kernel and subsystem contracts.
+2. Physics API inventory, compatibility adapter and deterministic parity harness.
 3. Renderer and texture/resource lifecycle.
 4. Input/UI routing and original menu behavior.
 5. Replace individual backend implementations only after parity evidence.
@@ -26,7 +26,15 @@ rewrite, or approximate original game content.
 
 ## Current status
 
-Stage 1 foundation only. The current game still uses its original gameplay and physics
-implementation through the existing LÖVE runtime. The kernel below is not yet wired into
-the shipping APK. This is intentional: a half-migrated engine must never silently alter
-the original game.
+- Stage 1: runtime kernel and basic subsystem contract are present.
+- Stage 2 (in progress): confirmed body/fixture calls from the recovered
+  `Engine/GameObject.lua` are documented in [PhysicsAPI.md](PhysicsAPI.md).
+- `PhysicsContract.lua` validates body and fixture-filter interfaces.
+- `tests/android_engine_contract_test.lua` tests fixed-step scheduling, pause behavior,
+  deterministic system ordering, and physics snapshots. Run it from the repository root:
+  `luajit tests/android_engine_contract_test.lua`.
+
+The game is not yet switched to this runtime or to a replacement physics solver. The
+original LÖVE/Box2D path remains active until the complete original `b2Object.lua` API,
+contact semantics, shape types and parity scenarios have been inventoried and tested.
+An incomplete replacement must never silently alter the original game.
