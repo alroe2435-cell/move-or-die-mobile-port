@@ -2,6 +2,9 @@ name: Pinned Android runtime diagnosis
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/android-logical-vs-physical-display
 
 permissions:
   actions: read
