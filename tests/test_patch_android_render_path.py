@@ -36,17 +36,17 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
         )
         (root / "AndroidLoveMod.lua").write_text(
             '  local function makeUIPositionTransform()\n'
-            '    local logicalWidth = graphics.getWidth()\\n'
-            '    local logicalHeight = graphics.getHeight()\\n'
-            '    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)\\n'
-            '    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)\\n'
-            '    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1\\n'
-            '    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1\\n'
-            '    return {\\n'
-            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\\n'
-            '      positionScaleX = scaleX, positionScaleY = scaleY,\\n'
-            '    }\\n'
-            '  end\\n'
+            '    local logicalWidth = graphics.getWidth()\n'
+            '    local logicalHeight = graphics.getHeight()\n'
+            '    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)\n'
+            '    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)\n'
+            '    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1\n'
+            '    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1\n'
+            '    return {\n'
+            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n'
+            '      positionScaleX = scaleX, positionScaleY = scaleY,\n'
+            '    }\n'
+            '  end\n'
             '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
             '    renderPass("ui")',
             encoding="utf-8",
