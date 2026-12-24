@@ -38,3 +38,8 @@ APK_SHA256=
 BUILD_RUN_ID=51600507661
 BUILD_SOURCE_SHA=bcca9aaacd8dfed4031bb78138bb3a4a23832c6b
 APK_SHA256=
+
+# Retest exact successful Build #596 to isolate the active sprite-frame quad fix.
+BUILD_RUN_ID=51606280876
+BUILD_SOURCE_SHA=7410f3098d95a02fb00e05497d87b07c5e96b6ea
+APK_SHA256=
