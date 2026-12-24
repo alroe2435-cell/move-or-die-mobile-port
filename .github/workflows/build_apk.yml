@@ -2274,7 +2274,25 @@ jobs:
           new = "        release {\n            signingConfig signingConfigs.debug\n            minifyEnabled true"
           if old not in s:
               raise SystemExit("Could not locate Android release buildType block")
-          p.write_text(s.replace(old, new, 1))
+          s = s.replace(old, new, 1)
+
+          # game.love is already a ZIP archive. Re-compressing this multi-gigabyte
+          # asset inside AAPT needlessly allocates a huge Java byte array and can
+          # exhaust Gradle's heap. Store this one asset uncompressed in the APK;
+          # LÖVE reads the embedded ZIP directly, while its contents remain intact.
+          marker = "    buildTypes {"
+          block = """    aaptOptions {
+            noCompress 'love'
+          }
+          buildTypes {"""
+          if "noCompress 'love'" not in s:
+              if marker not in s:
+                  raise SystemExit("Could not locate Android buildTypes block for game.love noCompress")
+              s = s.replace(marker, block, 1)
+          if "noCompress 'love'" not in s:
+              raise SystemExit("game.love noCompress configuration was not applied")
+          p.write_text(s)
+          print("Configured AAPT to store the already-compressed game.love asset without recompressing it.")
           PY
 
           # GitHub-hosted runners can experience transient Maven Central / Google Maven
