@@ -1251,6 +1251,13 @@ jobs:
                   local isAndroid = love.system and type(love.system.getOS) == "function"
                       and love.system.getOS() == "Android"
                   if isAndroid then
+                      -- LoveFrames list widgets require a real stencil buffer for clipping.
+                      -- LÖVE 11.5 defaults window.stencil to nil; request the original 8-bit mask.
+                      if type(flags) ~= "table" then flags = {} end
+                      if flags.stencil == nil then
+                          flags.stencil = 8
+                          print("[AndroidCompatibility] Requested 8-bit stencil buffer for original LoveFrames UI clipping")
+                      end
                       androidSetModeCalls = androidSetModeCalls + 1
                       if androidSetModeCalls > 1 then
                           -- The legacy GlobalVariables wrapper writes the requested
