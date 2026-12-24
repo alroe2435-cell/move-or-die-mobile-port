@@ -234,7 +234,28 @@ def main() -> None:
     )
     patch(
         "AndroidLoveMod.lua",
-        "      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
+        "    local physicalWidth = number(love._androidPhysicalWidth, logicalWidth)\\n"
+        "    local physicalHeight = number(love._androidPhysicalHeight, logicalHeight)\\n"
+        "    local scaleX = physicalWidth > 0 and logicalWidth / physicalWidth or 1\\n"
+        "    local scaleY = physicalHeight > 0 and logicalHeight / physicalHeight or 1\\n",
+        "    -- Match Engine/AspectRatioFix.lua: uniform 1920x1080 design scaling.\\n"
+        "    -- Object scales already contain this factor; only map their positions.\\n"
+        "    local scaleX = logicalWidth / 1920\\n"
+        "    local scaleY = logicalHeight / 1080\\n"
+        "    local uniformScale = math.min(scaleX, scaleY)\\n"
+        "    local offsetX = (logicalWidth - 1920 * uniformScale) / 2\\n"
+        "    local offsetY = (logicalHeight - 1080 * uniformScale) / 2\\n",
+        "    local uniformScale = math.min(scaleX, scaleY)",
+        "Use the original game's uniform aspect-ratio scale and centered offsets",
+    )
+    patch(
+        "AndroidLoveMod.lua",
+        "      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\\n      positionScaleX = scaleX, positionScaleY = scaleY,\\n",
+        "      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,\\n      positionScaleX = uniformScale, positionScaleY = uniformScale,\\n",
+        "      x = offsetX, y = offsetY, angle = 0, sx = 1, sy = 1,",
+        "Match original UI size scale and letterbox/pillarbox offset without double-scaling",
+    )
+
         "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,\n      positionScaleX = scaleX, positionScaleY = scaleY,\n",
         "      x = 0, y = 0, angle = 0, sx = scaleX, sy = scaleY,",
         "Apply Android DPI scale to original UI object sizes as well as positions",
