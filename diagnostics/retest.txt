@@ -18,3 +18,8 @@ Retest note: rerun the same immutable Build #568 after extending the emulator jo
 BUILD_RUN_ID=51549375158
 BUILD_SOURCE_SHA=9ac9447d0c018c4ab1aa5922689240b4e33df556
 APK_SHA256=a28c9c781617295d88a2def8bc7e398b446657b444c425918d88b279358d41f6
+
+# Retest exact latest successful Build #589 on the established main Android runtime diagnosis workflow.
+BUILD_RUN_ID=51559231461
+BUILD_SOURCE_SHA=7688362bffa97c38531286430c59fcad79e8ebb4
+APK_SHA256=5284c823834905e29dff5b7cf05240bbc0c92d77bbcfe50a983511e383ba958e
