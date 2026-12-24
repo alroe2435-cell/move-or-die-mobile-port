@@ -78,7 +78,8 @@ function AndroidLoveMod.install(love)
   end
 
   local function imageDimensions(object)
-    local quad = object.quad
+    -- Sprite-sheet animation stores the active frame in _quad; dimensions and draw offsets must use that frame, not the full sheet.
+  local quad = object._quad or object.quad
     if quad and type(quad.getViewport) == "function" then
       local _, _, width, height = quad:getViewport()
       return number(width), number(height)
