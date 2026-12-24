@@ -119,6 +119,27 @@ function Parity:compare(candidate)
                                 expected[field], actual[field], nil, nil)
                         end
                     end
+                    local expectedFixtures = expected.fixtureFilters or {}
+                    local actualFixtures = actual.fixtureFilters or {}
+                    if #expectedFixtures ~= #actualFixtures then
+                        mismatch("fixture_count", tick, name, nil,
+                            #expectedFixtures, #actualFixtures, nil, nil)
+                    end
+                    for fi = 1, math.max(#expectedFixtures, #actualFixtures) do
+                        local ef, af = expectedFixtures[fi], actualFixtures[fi]
+                        if not ef or not af then
+                            mismatch("fixture_presence", tick, name, tostring(fi),
+                                ef ~= nil, af ~= nil, nil, nil)
+                        else
+                            for _, field in ipairs({ "category", "mask", "group", "userDataName" }) do
+                                if ef[field] ~= af[field] then
+                                    mismatch("fixture_filter", tick, name,
+                                        tostring(fi) .. "." .. field,
+                                        ef[field], af[field], nil, nil)
+                                end
+                            end
+                        end
+                    end
                 end
             end
             local actualNames = sortedKeys(actualFrame)
