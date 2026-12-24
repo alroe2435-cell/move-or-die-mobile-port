@@ -16,6 +16,7 @@ is intentionally limited to calls that were directly observed.
 ### Fixture
 
 - `fixture:getUserData()` — read fixture metadata; the game reads element `[1]`.
+- `fixture:setUserData(value)` — attach or clear metadata before body destruction.
 - `fixture:getFilterData()` — read category, mask and group.
 - `fixture:setFilterData(category, mask, group)` — update collision filtering.
 
@@ -27,6 +28,14 @@ is intentionally limited to calls that were directly observed.
 - `GameObject:attachBox` delegates shape/body creation to `Engine/b2Object.lua`.
 - Collision toggles are implemented by changing fixture masks, not by destroying fixtures.
 - Category bits, mask bits and signed collision groups must remain observable and mutable.
+
+### Physics-object wrapper and shape metadata
+
+- The wrapper exposes `body` and `shapeArray`.
+- Each `shapeArray` entry is `{ shape, isSensor }`.
+- Debug rendering branches on `shape:getType()` for `polygon`, `edge`, and `circle`.
+- Polygon and edge shapes expose `getPoints()`; circle shapes expose `getRadius()`.
+- Sensor state is separately retained in the wrapper and affects debug rendering.
 
 ## Not yet fully inventoried
 
