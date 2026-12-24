@@ -213,6 +213,12 @@ jobs:
           luajit -v
           unzip -v | head -n 2
 
+      - name: Test independent Android engine contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          luajit tests/android_engine_contract_test.lua
+
       - name: Test Android touch overlay source recovery
         shell: bash
         run: |
@@ -423,6 +429,7 @@ jobs:
           name: Original-Render-Source
           path: |
             work/game_root/Engine/RenderingSystem.lua
+            work/game_root/Engine/b2Object.lua
             work/game_root/Engine/GameSetup.lua
             work/game_root/Engine/VideoPlayer.lua
             work/game_root/Engine/AspectRatioFix.lua
