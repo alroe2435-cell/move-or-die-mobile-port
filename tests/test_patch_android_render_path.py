@@ -35,14 +35,14 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             encoding="utf-8",
         )
         (root / "AndroidLoveMod.lua").write_text(
-            '  local function makeUIPositionTransform()\\n'
-            '    local scaleX, scaleY = 0.5, 0.5\\n'
-            '    return {\\n'
-            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\\n'
-            '      positionScaleX = scaleX, positionScaleY = scaleY,\\n'
-            '    }\\n'
-            '  end\\n'
-            '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\\n'
+            '  local function makeUIPositionTransform()\n'
+            '    local scaleX, scaleY = 0.5, 0.5\n'
+            '    return {\n'
+            '      x = 0, y = 0, angle = 0, sx = 1, sy = 1,\n'
+            '      positionScaleX = scaleX, positionScaleY = scaleY,\n'
+            '    }\n'
+            '  end\n'
+            '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
             '    renderPass("ui")',
             encoding="utf-8",
         )
