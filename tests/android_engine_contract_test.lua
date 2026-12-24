@@ -29,6 +29,7 @@ runtime:setPaused(false)
 
 local fixture = {
     getUserData = function() return { "player" } end,
+    setUserData = function() end,
     getFilterData = function() return 1, 65535, 0 end,
     setFilterData = function() end,
 }
@@ -51,6 +52,14 @@ local body = {
 }
 
 assert(PhysicsContract.validateBodyFixtures(body))
+local polygon = {
+    getType = function() return "polygon" end,
+    getPoints = function() return -1, -1, 1, -1, 1, 1, -1, 1 end,
+}
+assert(PhysicsContract.validateObject({
+    body = body,
+    shapeArray = { { polygon, false } },
+}), "physics wrapper shape/sensor contract mismatch")
 local snapshot = PhysicsContract.snapshotBody(body)
 assert(snapshot.x == 2 and snapshot.y == 3, "body snapshot position mismatch")
 assert(snapshot.velocityX == 4 and snapshot.velocityY == 5,
