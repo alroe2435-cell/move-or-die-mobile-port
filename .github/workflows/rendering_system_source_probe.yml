@@ -50,7 +50,7 @@ jobs:
               report.append("ARCHIVE=" + archive.name)
               with ZipFile(archive) as z:
                   names = [n for n in z.namelist() if not n.endswith("/")]
-                  selected = [n for n in names if re.search(r"(^|/)Src/Menu/(init|LanguageScreenState|SimpleStates|State)\\.(lua|luac|el)$", n, re.I)]
+                  selected = [n for n in names if re.search(r"(^|/)Src/Menu/(init|LanguageScreenState|SimpleStates|State)\.(lua|luac|el)$", n, re.I)]
                   report.append("MENU_INIT=" + repr(selected))
                   for name in names:
                       if not name.lower().endswith((".lua", ".luac", ".el")):
