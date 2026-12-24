@@ -707,7 +707,11 @@ function AndroidLoveMod.install(love)
   local renderPassProbeCount = {game = 0, ui = 0, above = 0}
   local androidPostMenuPassProbeLogged = {}
   local function renderPass(pass, cameraTransform)
-    local uiPositionTransform = pass == "ui" and makeUIPositionTransform() or nil
+    -- UI objects use the original design viewport in both UI passes. The
+    -- above pass also contains UI overlays (for example emote/menu layers);
+    -- routing those through the world camera leaves their design-space
+    -- coordinates unscaled and can place them outside the Android drawable.
+    local uiPositionTransform = (pass == "ui" or pass == "above") and makeUIPositionTransform() or nil
     local items = {}
     local roots = 0
     local rootMatches = 0
