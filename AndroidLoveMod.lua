@@ -311,10 +311,25 @@ function AndroidLoveMod.install(love)
     -- measured Android pixel viewport; otherwise use the game's design
     -- viewport as the source coordinate space instead of silently assuming
     -- that design coordinates already equal drawable coordinates.
-    local designWidth = number(love._androidPhysicalWidth,
-      screen and number(screen.width, logicalWidth) or logicalWidth)
-    local designHeight = number(love._androidPhysicalHeight,
-      screen and number(screen.height, logicalHeight) or logicalHeight)
+    local designWidth = number(love._androidPhysicalWidth, 0)
+    local designHeight = number(love._androidPhysicalHeight, 0)
+    -- The Android startup compatibility path synchronizes _Screen to the
+    -- DPI-scaled SDL drawable (731x363 on the diagnostic Pixel profile).
+    -- Original Move or Die menu coordinates remain in the 1920x1080 design
+    -- space (for example, the main menu anchors at x=960 and y=250/700).
+    -- When no physical pixel metrics are available, do not mistake that
+    -- synchronized drawable size for the game's original design resolution.
+    if designWidth <= 0 or designHeight <= 0 then
+      local screenWidth = screen and number(screen.width, 0) or 0
+      local screenHeight = screen and number(screen.height, 0) or 0
+      if screenWidth > 0 and screenHeight > 0
+          and (screenWidth < 1200 or screenHeight < 700) then
+        designWidth, designHeight = 1920, 1080
+      else
+        designWidth = screenWidth > 0 and screenWidth or logicalWidth
+        designHeight = screenHeight > 0 and screenHeight or logicalHeight
+      end
+    end
     local scaleX = designWidth > 0 and logicalWidth / designWidth or 1
     local scaleY = designHeight > 0 and logicalHeight / designHeight or 1
     local uniformScale = math.min(scaleX, scaleY)
