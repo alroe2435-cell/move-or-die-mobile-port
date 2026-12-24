@@ -1,1 +1,1 @@
-Android viewport correction regression-test fix: use love.graphics.getDimensions() for the logical coordinate space used by the original game's UI and Canvas sizing. Preserve original artwork, source resolution, shaders, and assets; validate real emulator rendering.
+Android framebuffer isolation probe: build the exact original assets with a temporary Android-only magenta frame marker after gamesetup:Render() to distinguish native SurfaceView presentation failure from the in-game renderer. Remove this probe after the result; do not alter gameplay or physics.
