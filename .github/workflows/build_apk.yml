@@ -1245,50 +1245,30 @@ jobs:
                           flags.fullscreentype = "desktop"
                       end
                   end
-                  -- GameActivity owns the Android surface, but LÖVE still needs its
-                  -- first native setMode call to create the graphics window. Only skip
-                  -- subsequent reconfigurations, which can tear down SDL during startup.
+                  -- GameActivity/SDL has already created the Android EGL window before
+                  -- Lua startup (graphics capability probes use that context).
+                  -- Re-entering native setMode from GameSetup:init can recreate the
+                  -- Activity surface and stall startup before love.run reaches its loop.
+                  -- Reuse the existing Android window; desktop keeps native setMode.
                   local isAndroid = love.system and type(love.system.getOS) == "function"
                       and love.system.getOS() == "Android"
                   if isAndroid then
-                      -- LoveFrames list widgets require a real stencil buffer for clipping.
-                      -- LÖVE 11.5 setMode uses a boolean stencil flag; true requests an 8-bit mask.
-                      if type(flags) ~= "table" then flags = {} end
-                      if flags.stencil == nil then
-                          flags.stencil = true
-                          print("[AndroidCompatibility] Enabled 8-bit stencil buffer for original LoveFrames UI clipping")
-                      end
                       androidSetModeCalls = androidSetModeCalls + 1
-                      if androidSetModeCalls > 1 then
-                          -- The legacy GlobalVariables wrapper writes the requested
-                          -- dimensions into _Screen before calling this adapter.
-                          -- A skipped SDL resize must restore the dimensions of the
-                          -- window that actually exists, not keep the requested size.
-                          local actualWidth, actualHeight = love.window.getMode()
-                          if type(actualWidth) == "number" and type(actualHeight) == "number"
-                              and actualWidth > 0 and actualHeight > 0 and _G._Screen then
-                              _Screen.width = actualWidth
-                              _Screen.height = actualHeight
-                              print("[AndroidCompatibility] Kept logical viewport at actual window size "
-                                  .. tostring(actualWidth) .. "x" .. tostring(actualHeight))
-                          end
-                          print("[AndroidCompatibility] Preserving initialized Android SDL window; skipped repeated setMode")
-                          return true
+                      local sizeOk, actualWidth, actualHeight = pcall(love.graphics.getDimensions)
+                      if (not sizeOk or type(actualWidth) ~= "number" or type(actualHeight) ~= "number"
+                          or actualWidth <= 0 or actualHeight <= 0) and love.window.getMode then
+                          sizeOk, actualWidth, actualHeight = pcall(love.window.getMode)
                       end
-                      print("[AndroidCompatibility] Creating initial Android LÖVE graphics window")
-                      local result = originalSetMode(width, height, flags)
-                      -- Android may clamp the requested desktop dimensions to the
-                      -- GameActivity surface. Use the actual logical window size for
-                      -- _Screen and the original game's Canvas allocation.
-                      local actualWidth, actualHeight = love.window.getMode()
-                      if type(actualWidth) == "number" and type(actualHeight) == "number"
+                      if sizeOk and type(actualWidth) == "number" and type(actualHeight) == "number"
                           and actualWidth > 0 and actualHeight > 0 and _G._Screen then
                           _Screen.width = actualWidth
                           _Screen.height = actualHeight
-                          print("[AndroidCompatibility] Synchronized logical viewport to actual window size "
-                              .. tostring(actualWidth) .. "x" .. tostring(actualHeight))
                       end
-                      return result
+                      print("[AndroidCompatibility] Reusing existing GameActivity EGL surface; skipped native setMode"
+                          .. "; request=" .. tostring(width) .. "x" .. tostring(height)
+                          .. "; actual=" .. tostring(actualWidth) .. "x" .. tostring(actualHeight)
+                          .. "; call=" .. tostring(androidSetModeCalls))
+                      return true
                   end
                   return originalSetMode(width, height, flags)
               end

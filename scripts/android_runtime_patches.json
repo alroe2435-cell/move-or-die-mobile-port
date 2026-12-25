@@ -11,12 +11,6 @@
       "old": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\n    height = lines * text.font:getLineHeight()",
       "new": "    local w, lines = text.font:getWrap(content:sub(1, index), text.limit)\n    local lineCount = type(lines) == \"table\" and #lines or tonumber(lines) or 1\n    height = lineCount * text.font:getLineHeight()",
       "expected_count": 1
-    },
-    {
-      "path": "main.lua",
-      "old": "\tgamesetup:Render();",
-      "new": "\tgamesetup:Render();\n\tif love.system and love.system.getOS and love.system.getOS() == \"Android\" then\n\t\tlove.graphics.setCanvas()\n\t\tlove.graphics.origin()\n\t\tlove.graphics.setShader()\n\t\tlove.graphics.setColor(1, 0, 1, 1)\n\t\tlove.graphics.rectangle(\"fill\", love.graphics.getWidth() / 2 - 64, love.graphics.getHeight() / 2 - 64, 128, 128)\n\t\tlove.graphics.setColor(1, 1, 1, 1)\n\tend",
-      "expected_count": 1
     }
   ]
 }

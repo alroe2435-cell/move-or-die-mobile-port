@@ -255,16 +255,6 @@ end"""
     love.graphics.setShader()
     love.graphics.draw(self.frameImage, x, y, 0,
       w / self.frameImage:getWidth(), h / self.frameImage:getHeight())
-    -- Temporary renderer isolation probe: draw in the same VideoPlayer pass
-    -- on every frame so the emulator's delayed screenshot can still see it.
-    if not self._androidVideoPassProbeLogged then
-      self._androidVideoPassProbeLogged = true
-      print("[AndroidVideo] same-pass persistent cyan marker enabled")
-    end
-    love.graphics.setShader()
-    love.graphics.setColor(0, 1, 1, 1)
-    love.graphics.rectangle("fill", x + 12, y + 12, 64, 64)
-    love.graphics.setColor(255, 255, 255, 255)
     love.graphics.setColor(255, 255, 255, 255)
     return
   end
