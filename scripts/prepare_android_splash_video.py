@@ -255,6 +255,24 @@ end"""
     love.graphics.setShader()
     love.graphics.draw(self.frameImage, x, y, 0,
       w / self.frameImage:getWidth(), h / self.frameImage:getHeight())
+    -- Temporary renderer isolation probe: draw in the same VideoPlayer pass
+    -- and inspect the decoded source pixel once. Remove after black-screen cause is isolated.
+    if not self._androidVideoPassProbeLogged then
+      self._androidVideoPassProbeLogged = true
+      local ok, pixelReport = pcall(function()
+        local data = self.frameImage:getData()
+        local r, g, b, a = data:getPixel(
+          math.floor(data:getWidth() / 2), math.floor(data:getHeight() / 2))
+        data:release()
+        return string.format("centerPixel=%.3f,%.3f,%.3f,%.3f", r, g, b, a)
+      end)
+      print("[AndroidVideo] render-pass-probe; " .. tostring(ok and pixelReport or pixelReport))
+      love.graphics.setShader()
+      love.graphics.setColor(0, 1, 1, 1)
+      love.graphics.rectangle("fill", x + 12, y + 12, 64, 64)
+      love.graphics.setColor(255, 255, 255, 255)
+      print("[AndroidVideo] same-pass cyan marker drawn")
+    end
     love.graphics.setColor(255, 255, 255, 255)
     return
   end
