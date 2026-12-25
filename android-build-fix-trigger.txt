@@ -1,1 +1,2 @@
 Android framebuffer isolation probe: build the exact original assets with a temporary Android-only magenta frame marker after gamesetup:Render() to distinguish native SurfaceView presentation failure from the in-game renderer. Remove this probe after the result; do not alter gameplay or physics.
+# Consolidated Android EGL startup and original-render path repair: 4f97a958b7531d0f496e3342456adb1dc8e03f24
