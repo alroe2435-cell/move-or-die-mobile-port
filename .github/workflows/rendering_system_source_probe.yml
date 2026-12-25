@@ -234,3 +234,5 @@ jobs:
           path: work/source/
           if-no-files-found: warn
           retention-days: 14
+
+# Re-run source recovery against the current Android renderer regression; capture exact original Canvas binding and final-screen blit order.
