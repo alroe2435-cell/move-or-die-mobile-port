@@ -561,3 +561,5 @@ jobs:
           retention-days: 14
 
 # Re-run runtime diagnostics against the exact successful splash-video repair build.
+
+# Trigger-only update: rerun the pinned exact-build Android emulator diagnosis.
