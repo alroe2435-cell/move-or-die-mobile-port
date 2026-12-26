@@ -126,14 +126,30 @@ def patch_android_compatibility() -> None:
     logical_reads = source.count("pcall(love.graphics.getDimensions)")
     fallback_reads = source.count("pcall(love.window.getMode)")
     unsafe_physical_reads = source.count("local actualWidth, actualHeight = love.window.getMode()")
-    if logical_reads != 1 or fallback_reads != 1 or unsafe_physical_reads != 0:
+
+    # The active adapter initializes LÖVE once, then skips only redundant resizes.
+    legacy_adapter = (
+        logical_reads == 1 and fallback_reads == 1
+        and "Reusing existing GameActivity EGL surface; skipped native setMode" in source
+        and "local isAndroid = love.system" in source
+    )
+    one_time_init_adapter = (
+        logical_reads == 2 and fallback_reads == 2
+        and "local androidWindowInitialized = false" in source
+        and "if not androidWindowInitialized then" in source
+        and "local modeOk, modeError = originalSetMode(createWidth, createHeight, flags)" in source
+        and "androidWindowInitialized = true" in source
+        and "skipped redundant Android setMode" in source
+        and "local isAndroid = love.system" in source
+    )
+    if unsafe_physical_reads != 0 or not (legacy_adapter or one_time_init_adapter):
         raise SystemExit(
-            "Unexpected AndroidCompatibility viewport adapter: "
+            "Unexpected AndroidCompatibility viewport/window adapter: "
             f"logical drawable reads={logical_reads}, defensive mode fallbacks={fallback_reads}, "
             f"unsafe physical assignments={unsafe_physical_reads}; refusing unsafe edit."
         )
+
     required = (
-        "Reusing existing GameActivity EGL surface; skipped native setMode",
         "return originalSetMode(width, height, flags)",
         "_Screen.width = actualWidth",
         "_Screen.height = actualHeight",
@@ -141,8 +157,10 @@ def patch_android_compatibility() -> None:
     missing = [marker for marker in required if marker not in source]
     if missing:
         raise SystemExit("AndroidCompatibility adapter is missing required behavior: " + "; ".join(missing))
-    print("Verified Android setMode uses logical drawable dimensions, with getMode only as fallback.")
-
+    if one_time_init_adapter:
+        print("Verified Android initializes the LÖVE window once, then skips redundant Android resizes.")
+    else:
+        print("Verified legacy Android setMode adapter uses logical drawable dimensions with getMode fallback.")
 
 def main() -> None:
     patch_game_setup()
