@@ -70,6 +70,7 @@ jobs:
       - name: Checkout game repository
         uses: actions/checkout@v4
 
+# The Android adapter must create the LÖVE window once before graphics APIs are used.
       - name: Test Android LÖVE window API patch
         run: python3 tests/test_patch_android_window_api.py -v
 
