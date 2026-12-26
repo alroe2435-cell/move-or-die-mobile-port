@@ -1261,7 +1261,19 @@ jobs:
                           local createWidth, createHeight = width, height
                           if type(createWidth) ~= "number" or createWidth <= 0
                               or type(createHeight) ~= "number" or createHeight <= 0 then
-                              local sizeOk, currentWidth, currentHeight = pcall(love.graphics.getDimensions)
+                              -- On Android the GameActivity surface already exists before
+                              -- GameSetup:init. Query the display mode first: graphics/window
+                              -- dimensions are still zero until this first setMode completes.
+                              -- Passing the legacy 800x600 fallback asks SDL to resize/reorient
+                              -- an already-created Android surface and can stall startup.
+                              local sizeOk, currentWidth, currentHeight = false, nil, nil
+                              if love.window.getDesktopDimensions then
+                                  sizeOk, currentWidth, currentHeight = pcall(love.window.getDesktopDimensions)
+                              end
+                              if not sizeOk or type(currentWidth) ~= "number" or type(currentHeight) ~= "number"
+                                  or currentWidth <= 0 or currentHeight <= 0 then
+                                  sizeOk, currentWidth, currentHeight = pcall(love.graphics.getDimensions)
+                              end
                               if (not sizeOk or type(currentWidth) ~= "number" or type(currentHeight) ~= "number"
                                   or currentWidth <= 0 or currentHeight <= 0) and love.window.getMode then
                                   sizeOk, currentWidth, currentHeight = pcall(love.window.getMode)
@@ -1275,11 +1287,18 @@ jobs:
                               .. "; request=" .. tostring(width) .. "x" .. tostring(height)
                               .. "; create=" .. tostring(createWidth) .. "x" .. tostring(createHeight)
                               .. "; call=" .. tostring(androidSetModeCalls))
-                          local modeOk, modeError = originalSetMode(createWidth, createHeight, flags)
+                          local modeCallOk, modeOk, modeError = pcall(originalSetMode, createWidth, createHeight, flags)
+                          if not modeCallOk then
+                              print("[AndroidCompatibility] Initial LÖVE setMode raised an error: " .. tostring(modeOk))
+                              return false, modeOk
+                          end
                           if not modeOk then
                               print("[AndroidCompatibility] Initial LÖVE setMode failed: " .. tostring(modeError))
                               return modeOk, modeError
                           end
+                          print("[AndroidCompatibility] Initial LÖVE setMode completed; window="
+                              .. tostring(love.window.isCreated and love.window.isCreated())
+                              .. "; drawable=" .. tostring(love.graphics.getDimensions()))
                           androidWindowInitialized = true
                       else
                           print("[AndroidCompatibility] Reusing initialized LÖVE window; skipped redundant Android setMode"
