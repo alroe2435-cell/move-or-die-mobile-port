@@ -79,20 +79,39 @@ PHYSICAL_BLOCK = """  -- Android getMode() is DPI-scaled on LÖVE 11.5, so it is
 """
 COMPAT_ORIGINAL = """local love = love
 local originalSetMode = love.window.setMode
+local androidSetModeCalls = 0
+local androidWindowInitialized = false
 love.window.setMode = function(width, height, flags)
-  local sizeOk, actualWidth, actualHeight = pcall(love.graphics.getDimensions)
-  if (not sizeOk or type(actualWidth) ~= "number" or type(actualHeight) ~= "number"
-      or actualWidth <= 0 or actualHeight <= 0) and love.window.getMode then
-    sizeOk, actualWidth, actualHeight = pcall(love.window.getMode)
+  local isAndroid = love.system and type(love.system.getOS) == "function"
+      and love.system.getOS() == "Android"
+  if isAndroid then
+    androidSetModeCalls = androidSetModeCalls + 1
+    if not androidWindowInitialized then
+      local createWidth, createHeight = width, height
+      if type(createWidth) ~= "number" or createWidth <= 0
+          or type(createHeight) ~= "number" or createHeight <= 0 then
+        local sizeOk, currentWidth, currentHeight = pcall(love.graphics.getDimensions)
+        if (not sizeOk or type(currentWidth) ~= "number" or type(currentHeight) ~= "number"
+            or currentWidth <= 0 or currentHeight <= 0) and love.window.getMode then
+          sizeOk, currentWidth, currentHeight = pcall(love.window.getMode)
+        end
+      end
+      local modeOk, modeError = originalSetMode(createWidth, createHeight, flags)
+      androidWindowInitialized = true
+    else
+      print("skipped redundant Android setMode")
+    end
+    local sizeOk, actualWidth, actualHeight = pcall(love.graphics.getDimensions)
+    if (not sizeOk or type(actualWidth) ~= "number" or type(actualHeight) ~= "number"
+        or actualWidth <= 0 or actualHeight <= 0) and love.window.getMode then
+      sizeOk, actualWidth, actualHeight = pcall(love.window.getMode)
+    end
+    if sizeOk and _G._Screen then
+      _Screen.width = actualWidth
+      _Screen.height = actualHeight
+    end
+    return true
   end
-  if sizeOk and _G._Screen then
-    _Screen.width = actualWidth
-    _Screen.height = actualHeight
-  end
-  print("[AndroidCompatibility] Reusing existing GameActivity EGL surface; skipped native setMode")
-  return true
-end
-if love.system.getOS() ~= "Android" then
   return originalSetMode(width, height, flags)
 end
 """
@@ -125,8 +144,8 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
             self.assertLess(patched.index("w, h = logicalWidth, logicalHeight"), patched.index("_Screen.width = w"))
             self.assertLess(patched.index("_Screen.width = w"), patched.index("r:RefreshBuffer()"))
             adapter = compat.read_text(encoding="utf-8")
-            self.assertEqual(adapter.count("pcall(love.graphics.getDimensions)"), 1)
-            self.assertEqual(adapter.count("pcall(love.window.getMode)"), 1)
+            self.assertEqual(adapter.count("pcall(love.graphics.getDimensions)"), 2)
+            self.assertEqual(adapter.count("pcall(love.window.getMode)"), 2)
 
     def test_replaces_the_previous_incorrect_physical_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -173,7 +192,7 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
             compat.write_text(COMPAT_ORIGINAL.replace("pcall(love.graphics.getDimensions)", "pcall(love.graphics.getMode)"), encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Unexpected AndroidCompatibility viewport adapter", result.stdout)
+            self.assertIn("Unexpected AndroidCompatibility viewport/window adapter", result.stdout)
 
     def test_missing_anchor_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
