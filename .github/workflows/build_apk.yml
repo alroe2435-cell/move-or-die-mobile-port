@@ -1579,7 +1579,7 @@ jobs:
           -- before the adapter skips a second native resize.
           _Screen.width, _Screen.height = 5046, 2507
           assert(love.window.setMode(5046, 2507, repeatedAndroidFlags), "Android repeated setMode wrapper failed")
-          assert(modeCallCount == 1, "repeated Android setMode must not recreate the initialized SDL window")
+          assert(modeCallCount == 0, "repeated Android setMode must not recreate the initialized SDL window")
           assert(_Screen.width == 800 and _Screen.height == 450,
               "skipped Android resize must restore actual logical dimensions, not requested desktop dimensions")
           assert(repeatedAndroidFlags.msaa == 8 and repeatedAndroidFlags.fsaa == nil,
