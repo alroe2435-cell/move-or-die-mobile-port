@@ -77,14 +77,19 @@ class WindowApiPatchTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), original)
 
 
-    def test_android_setmode_reuses_gameactivity_surface_without_native_recreation(self) -> None:
+    def test_android_setmode_initializes_love_window_once_then_skips_redundant_resize(self) -> None:
         workflow = (REPO_ROOT / ".github" / "workflows" / "build_apk.yml").read_text(encoding="utf-8")
-        self.assertIn("Reusing existing GameActivity EGL surface; skipped native setMode", workflow)
         self.assertIn("local androidSetModeCalls = 0", workflow)
+        self.assertIn("local androidWindowInitialized = false", workflow)
+        self.assertIn("if not androidWindowInitialized then", workflow)
+        self.assertIn("local modeOk, modeError = originalSetMode(createWidth, createHeight, flags)", workflow)
+        self.assertIn("androidWindowInitialized = true", workflow)
+        self.assertIn("skipped redundant Android setMode", workflow)
         self.assertIn("pcall(love.graphics.getDimensions)", workflow)
         self.assertIn("desktop setMode must still call the native LÖVE implementation", workflow)
         self.assertIn("return originalSetMode(width, height, flags)", workflow)
         self.assertIn("local isAndroid = love.system", workflow)
+        self.assertNotIn("Reusing existing GameActivity EGL surface; skipped native setMode", workflow)
 
     def test_build_workflow_records_original_source_inventory(self) -> None:
         workflow = (REPO_ROOT / ".github" / "workflows" / "build_apk.yml").read_text(encoding="utf-8")
