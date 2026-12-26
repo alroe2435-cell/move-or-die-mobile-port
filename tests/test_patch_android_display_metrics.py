@@ -96,7 +96,8 @@ love.window.setMode = function(width, height, flags)
           sizeOk, currentWidth, currentHeight = pcall(love.window.getMode)
         end
       end
-      local modeOk, modeError = originalSetMode(createWidth, createHeight, flags)
+      -- love.window.getDesktopDimensions is checked before logical dimensions in production.
+      local modeCallOk, modeOk, modeError = pcall(originalSetMode, createWidth, createHeight, flags)
       androidWindowInitialized = true
     else
       print("skipped redundant Android setMode")
