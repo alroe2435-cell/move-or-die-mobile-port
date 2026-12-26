@@ -78,16 +78,24 @@ PHYSICAL_BLOCK = """  -- Android getMode() is DPI-scaled on LÖVE 11.5, so it is
   end
 """
 COMPAT_ORIGINAL = """local love = love
+local originalSetMode = love.window.setMode
 love.window.setMode = function(width, height, flags)
-  local actualWidth, actualHeight = love.window.getMode()
-  _Screen.width = actualWidth
-  _Screen.height = actualHeight
-  local actualWidth, actualHeight = love.window.getMode()
-  _Screen.width = actualWidth
-  _Screen.height = actualHeight
+  local sizeOk, actualWidth, actualHeight = pcall(love.graphics.getDimensions)
+  if (not sizeOk or type(actualWidth) ~= "number" or type(actualHeight) ~= "number"
+      or actualWidth <= 0 or actualHeight <= 0) and love.window.getMode then
+    sizeOk, actualWidth, actualHeight = pcall(love.window.getMode)
+  end
+  if sizeOk and _G._Screen then
+    _Screen.width = actualWidth
+    _Screen.height = actualHeight
+  end
+  print("[AndroidCompatibility] Reusing existing GameActivity EGL surface; skipped native setMode")
+  return true
+end
+if love.system.getOS() ~= "Android" then
+  return originalSetMode(width, height, flags)
 end
 """
-LOGICAL_READ = "local actualWidth, actualHeight = love.graphics.getDimensions()"
 
 class AndroidDisplayMetricsPatchTests(unittest.TestCase):
     def run_patch(self, root: Path) -> subprocess.CompletedProcess[str]:
@@ -117,8 +125,8 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
             self.assertLess(patched.index("w, h = logicalWidth, logicalHeight"), patched.index("_Screen.width = w"))
             self.assertLess(patched.index("_Screen.width = w"), patched.index("r:RefreshBuffer()"))
             adapter = compat.read_text(encoding="utf-8")
-            self.assertEqual(adapter.count(LOGICAL_READ), 2)
-            self.assertNotIn("local actualWidth, actualHeight = love.window.getMode()", adapter)
+            self.assertEqual(adapter.count("pcall(love.graphics.getDimensions)"), 1)
+            self.assertEqual(adapter.count("pcall(love.window.getMode)"), 1)
 
     def test_replaces_the_previous_incorrect_physical_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,7 +170,7 @@ class AndroidDisplayMetricsPatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             game, compat = self.files(root)
-            compat.write_text(COMPAT_ORIGINAL.replace("local actualWidth, actualHeight = love.window.getMode()", "local width, height = love.window.getMode()", 1), encoding="utf-8")
+            compat.write_text(COMPAT_ORIGINAL.replace("pcall(love.graphics.getDimensions)", "pcall(love.graphics.getMode)"), encoding="utf-8")
             result = self.run_patch(root)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Unexpected AndroidCompatibility viewport adapter", result.stdout)
