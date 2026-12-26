@@ -72,17 +72,59 @@ LOGICAL_BLOCK = """  -- Android getMode() is DPI-scaled on LÖVE 11.5, so it is 
   end
 """
 
-# The Android setMode wrapper must read the already-created logical drawable first.
-# getMode is only a defensive fallback; it must never be treated as physical pixels.
-LOGICAL_DRAW_READ = "pcall(love.graphics.getDimensions)"
-MODE_FALLBACK_READ = "pcall(love.window.getMode)"
+PHYSICAL_MODE_READ = "local actualWidth, actualHeight = love.window.getMode()"
+LOGICAL_MODE_READ = "local actualWidth, actualHeight = love.graphics.getDimensions()"
+
+def patch_game_setup() -> None:
+    if not TARGET.is_file() or TARGET.is_symlink():
+        raise SystemExit(f"Missing or unsafe GameSetup source: {TARGET}")
+    source = TARGET.read_text(encoding="utf-8")
+    current_count = source.count(LOGICAL_BLOCK)
+    previous_count = source.count(PREVIOUS_LOGICAL_BLOCK)
+    legacy_count = source.count(LEGACY_LOGICAL_BLOCK)
+
+    if current_count == 1 and previous_count == 0 and legacy_count == 0:
+        print("GameSetup DPI-aware physical/logical viewport mapping already present.")
+    elif current_count == 0 and previous_count == 1 and legacy_count == 0:
+        source = source.replace(PREVIOUS_LOGICAL_BLOCK, LOGICAL_BLOCK, 1)
+        TARGET.write_text(source, encoding="utf-8")
+        print("Corrected GameSetup physical viewport capture to use LÖVE DPI conversion.")
+    elif current_count == 0 and previous_count == 0 and legacy_count == 1:
+        source = source.replace(LEGACY_LOGICAL_BLOCK, LOGICAL_BLOCK, 1)
+        TARGET.write_text(source, encoding="utf-8")
+        print("Updated legacy GameSetup viewport patch with DPI-aware physical dimensions.")
+    elif current_count == 0 and previous_count == 0 and legacy_count == 0:
+        if "love.graphics.getDimensions()" in source or "logicalWidth" in source or "surfaceWidth" in source:
+            raise SystemExit("Unrecognized GameSetup viewport override; refusing unsafe edit.")
+        if source.count(ANCHOR) != 1:
+            raise SystemExit(f"Expected exactly one GameSetup window-size anchor, found {source.count(ANCHOR)}")
+        source = source.replace(ANCHOR, ANCHOR + LOGICAL_BLOCK, 1)
+        TARGET.write_text(source, encoding="utf-8")
+        print("Applied DPI-aware Android logical/physical viewport mapping.")
+    else:
+        raise SystemExit(
+            "Ambiguous GameSetup viewport patch state; refusing unsafe edit: "
+            f"current={current_count}, previous={previous_count}, legacy={legacy_count}"
+        )
+
+    verified = TARGET.read_text(encoding="utf-8")
+    if verified.count(LOGICAL_BLOCK) != 1:
+        raise SystemExit("GameSetup DPI-aware viewport block verification failed.")
+    if verified.index(LOGICAL_BLOCK) < verified.index(ANCHOR):
+        raise SystemExit("Logical viewport block is not after the original getMode call.")
+    if verified.index("w, h = logicalWidth, logicalHeight") > verified.index("_Screen.width = w"):
+        raise SystemExit("Logical dimensions are not applied before _Screen is updated.")
+    if "love._androidPhysicalWidth = pixelWidth" not in verified:
+        raise SystemExit("Physical viewport is not derived from pixel dimensions.")
+    if "love._androidPhysicalWidth = w" in verified:
+        raise SystemExit("Unsafe getMode() value is still being stored as physical width.")
 
 def patch_android_compatibility() -> None:
     if not COMPAT.is_file() or COMPAT.is_symlink():
         raise SystemExit(f"Missing or unsafe Android compatibility source: {COMPAT}")
     source = COMPAT.read_text(encoding="utf-8")
-    logical_reads = source.count(LOGICAL_DRAW_READ)
-    fallback_reads = source.count(MODE_FALLBACK_READ)
+    logical_reads = source.count("pcall(love.graphics.getDimensions)")
+    fallback_reads = source.count("pcall(love.window.getMode)")
     unsafe_physical_reads = source.count("local actualWidth, actualHeight = love.window.getMode()")
     if logical_reads != 1 or fallback_reads != 1 or unsafe_physical_reads != 0:
         raise SystemExit(
