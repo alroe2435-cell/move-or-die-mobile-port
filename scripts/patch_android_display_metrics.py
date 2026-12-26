@@ -137,7 +137,8 @@ def patch_android_compatibility() -> None:
         logical_reads == 2 and fallback_reads == 2
         and "local androidWindowInitialized = false" in source
         and "if not androidWindowInitialized then" in source
-        and "local modeOk, modeError = originalSetMode(createWidth, createHeight, flags)" in source
+        and "local modeCallOk, modeOk, modeError = pcall(originalSetMode, createWidth, createHeight, flags)" in source
+        and "love.window.getDesktopDimensions" in source
         and "androidWindowInitialized = true" in source
         and "skipped redundant Android setMode" in source
         and "local isAndroid = love.system" in source
