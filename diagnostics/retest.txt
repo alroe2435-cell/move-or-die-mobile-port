@@ -57,3 +57,8 @@ APK_SHA256=
 BUILD_RUN_ID=51786152081
 BUILD_SOURCE_SHA=2e7e1d6f0a9cd8110bb9591ddc77745085ccfd13
 APK_SHA256=
+
+# Exact retest target: Build #618, latest successful release APK after Android EGL-surface reuse patch.
+BUILD_RUN_ID=51977378387
+BUILD_SOURCE_SHA=8fbc4d570cd42ff33dbf401b5fedbc4fec4ed6b0
+APK_SHA256=
