@@ -198,6 +198,8 @@ jobs:
                 INTRO_WAIT_MAX=180
                 INTRO_WAIT_ELAPSED=0
                 MENU_OBJECTS_READY=NO
+                PERF_SAMPLE=0
+                mkdir -p diagnostics/performance
                 while [[ "$INTRO_WAIT_ELAPSED" -lt "$INTRO_WAIT_MAX" ]]; do
                   if adb logcat -d -v threadtime 2>/dev/null | grep -qE '\[AndroidRender\] object-created; kind=ui; id=[1-9]'; then
                     MENU_OBJECTS_READY=YES
@@ -205,7 +207,25 @@ jobs:
                   fi
                   sleep 3
                   INTRO_WAIT_ELAPSED=$((INTRO_WAIT_ELAPSED + 3))
+                  if (( INTRO_WAIT_ELAPSED % 15 == 0 )); then
+                    PERF_SAMPLE=$((PERF_SAMPLE + 1))
+                    PERF_PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\\r')"
+                    {
+                      echo "SAMPLE=$PERF_SAMPLE"
+                      echo "ELAPSED_SECONDS=$INTRO_WAIT_ELAPSED"
+                      echo "PID=$PERF_PID"
+                      echo "TIMESTAMP=$(date -u +%FT%TZ)"
+                      adb shell dumpsys gfxinfo "$PACKAGE" framestats 2>&1
+                    } > "diagnostics/performance/gfxinfo-$PERF_SAMPLE.txt"
+                    adb shell dumpsys meminfo "$PACKAGE" > "diagnostics/performance/meminfo-$PERF_SAMPLE.txt" 2>&1 || true
+                    if [[ -n "$PERF_PID" ]]; then
+                      adb shell top -b -n 1 -p "$PERF_PID" > "diagnostics/performance/cpu-$PERF_SAMPLE.txt" 2>&1 || true
+                    fi
+                    adb shell dumpsys SurfaceFlinger --latency > "diagnostics/performance/surface-latency-$PERF_SAMPLE.txt" 2>&1 || true
+                    adb logcat -d -v threadtime 2>/dev/null | grep -E '\[AndroidPerf\]|\[AndroidRender\] (frame-state|canvas-pixel-probe|post-menu-draw|deferred-ui-flush)|\[AndroidVideo\]' | tail -n 240 > "diagnostics/performance/game-render-$PERF_SAMPLE.txt" || true
+                  fi
                 done
+                echo "PERFORMANCE_SAMPLES=$PERF_SAMPLE" > diagnostics/performance/summary.txt
                 {
                   echo "INTRO_MENU_OBJECTS_READY=$MENU_OBJECTS_READY"
                   echo "INTRO_WAIT_SECONDS=$INTRO_WAIT_ELAPSED"
