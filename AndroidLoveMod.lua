@@ -834,7 +834,7 @@ function AndroidLoveMod.install(love)
         -- The entire "above" pass is screen-space UI, even when an
         -- overlay object was not tagged _isUI by the original game.
         -- Applying the world camera here sends design-space overlays off-screen.
-        if item.value._isUI or pass == "above" then
+        if item.value._isUI then
           parentTransform = uiPositionTransform
         elseif cameraTransform then
           parentTransform = cameraTransform
@@ -879,7 +879,7 @@ function AndroidLoveMod.install(love)
         local object = objects[i]
         if not object._parent and objectMatchesPass(object, pass) and loggedObjects < 8 then
           loggedObjects = loggedObjects + 1
-          local diagnosticParentTransform = (object._isUI or pass == "above")
+          local diagnosticParentTransform = object._isUI
             and uiPositionTransform or cameraTransform
           local transform = worldTransform(object, diagnosticParentTransform)
           local width, height = imageDimensions(object)
