@@ -2474,3 +2474,4 @@ jobs:
 # Rebuild after enabling runtime diagnostics for this workflow's exact APK artifact.
 
 # Android final canvas blit scaling is applied by scripts/patch_android_render_path.py.
+# Re-run release validation after fixing the render-path patcher and its regression fixture.
