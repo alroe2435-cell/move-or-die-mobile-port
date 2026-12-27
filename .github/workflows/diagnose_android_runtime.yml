@@ -6,7 +6,6 @@ on:
       - "fix/android-logical-vs-physical-display"
     paths:
       - "diagnostics/retest.txt"
-      - ".github/workflows/diagnose_android_runtime.yml"
   workflow_dispatch:
 
 concurrency:
@@ -381,7 +380,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           disable-linux-hw-accel: auto
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 4096 -partition-size 12288
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 5120 -partition-size 12288
           script: bash diagnostics/test.sh
 
       - name: Publish focused Android renderer evidence
