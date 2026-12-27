@@ -41,23 +41,6 @@ def main() -> None:
         raise SystemExit(f"Required Android render diagnostic source is missing: {missing[0]}")
 
     patch(
-        "AndroidLoveMod.lua",
-        "        if item.value._isUI then\n"
-        "          parentTransform = uiPositionTransform\n"
-        "        elseif cameraTransform then\n"
-        "          parentTransform = cameraTransform\n"
-        "        end",
-        "        -- The entire above pass is screen-space UI, even when an\n"
-        "        -- overlay was not tagged _isUI by the original game.\n"
-        "        if item.value._isUI or pass == \"above\" then\n"
-        "          parentTransform = uiPositionTransform\n"
-        "        elseif cameraTransform then\n"
-        "          parentTransform = cameraTransform\n"
-        "        end",
-        'if item.value._isUI or pass == "above" then',
-        "Keep Android above-pass overlays in the original design viewport",
-    )
-    patch(
         "main.lua",
         "local cap = (_FPSCap == 0) and 0 or (1/_FPScap);",
         "local cap = (_FPScap == 0) and 0 or (1/_FPScap);",
