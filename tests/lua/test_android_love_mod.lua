@@ -5,12 +5,13 @@
 local AndroidLoveMod = dofile("AndroidLoveMod.lua")
 
 local drawCalls = {}
+local colorCalls = {}
 local love = {
   graphics = {
     draw = function(...)
       drawCalls[#drawCalls + 1] = {...}
     end,
-    setColor = function() end,
+    setColor = function(r, g, b, a) colorCalls[#colorCalls + 1] = {r, g, b, a} end,
     getColor = function() return 1, 1, 1, 1 end,
     setShader = function() end,
     getShader = function() return nil end,
@@ -113,6 +114,10 @@ world:pulsate(0.1)
 world:render()
 world:update(0.01)
 assert(preDrawCount == 1 and postDrawCount == 1 and maskCount == 1, "pre/post draw and mask callbacks run")
+local lastColor = colorCalls[#colorCalls]
+assert(lastColor and lastColor[1] == 1 and lastColor[2] == 1
+  and lastColor[3] == 1 and lastColor[4] == 1,
+  "legacy 0..255 default sprite color is normalized for LÖVE 11.x")
 
 local dynamic = mod.newDynamicObject(5, 6, "dynamic", image)
 local ui = mod.newUIObject(7, 8, "ui", image)
@@ -320,13 +325,13 @@ local colorShader = {
 mod.setStdShader("ColorTransform", colorShader)
 world:setAlpha(0.5)
 world:setColorTransform({
-  1, 0, 0, 0, 0,
+  0.5, 0, 0, 0, 0,
   0, 1, 0, 0, 0,
   0, 0, 1, 0, 0,
   0, 0, 0, 1, 0,
 })
 world:render()
-assert(colorShaderCalls.array and colorShaderCalls.array[1] == 1, "ColorTransform shader receives the object matrix")
+assert(colorShaderCalls.array and colorShaderCalls.array[1] == 0.5, "non-identity ColorTransform shader receives the object matrix")
 assert(colorShaderCalls.Alpha == 0.5, "ColorTransform shader receives object alpha")
 world:overwriteColor({1, 0, 0, 0.5})
 world:render()
