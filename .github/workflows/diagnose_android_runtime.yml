@@ -268,7 +268,7 @@ jobs:
                     sleep 6
                     adb exec-out screencap -p > diagnostics/screen-after-language-tap-1.png 2>/dev/null
                     adb logcat -d -v threadtime 2>/dev/null | grep -E 'SwitchMode|LanguageScreenState|MainMenuState' | tail -n 120 > diagnostics/language-state-after-tap-1.txt || true
-                    if ! grep -qE 'SwitchMode from LanguageScreen to MainMenu|MainMenuState.*(initialize|open)' diagnostics/language-state-after-tap-1.txt; then
+                    if ! grep -q 'SwitchMode from LanguageScreen to ' diagnostics/language-state-after-tap-1.txt; then
                       echo "TAP_2=960,700" >> diagnostics/language-input-test.txt
                       adb shell input tap 960 700
                       sleep 6
