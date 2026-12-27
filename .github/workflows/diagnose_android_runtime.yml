@@ -218,6 +218,7 @@ jobs:
                 MENU_OBJECTS_READY=NO
                 PERF_SAMPLE=0
                 mkdir -p diagnostics/performance
+                adb shell dumpsys gfxinfo "$PACKAGE" reset >/dev/null 2>&1 || true
                 while [[ "$INTRO_WAIT_ELAPSED" -lt "$INTRO_WAIT_MAX" ]]; do
                   if adb logcat -d -v threadtime 2>/dev/null | grep -qE '\[AndroidRender\] object-created; kind=ui; id=[1-9]'; then
                     MENU_OBJECTS_READY=YES
