@@ -808,7 +808,12 @@ jobs:
           REPORT="$OUT/object-api-report.txt"
           {
             echo "BUILD_COMMIT=$GITHUB_SHA"
-            for rel in Engine/GameObject.lua Engine/GameObject.luac Engine/GameObject.el Engine/UIObject.lua Engine/UIObject.luac Engine/UIObject.el Engine/RenderingSystem.lua Src/Menu/init.lua Src/Menu/MainMenuState.lua; do
+            for rel in \
+              Engine/GameObject.lua Engine/GameObject.luac Engine/GameObject.el \
+              Engine/UIObject.lua Engine/UIObject.luac Engine/UIObject.el \
+              Engine/RenderingSystem.lua Engine/VideoPlayer.lua Engine/AspectRatioFix.lua Engine/BlurTransition.lua \
+              Engine/GameSetup.lua Src/Menu/init.lua Src/Menu/MainMenuState.lua \
+              Src/Menu/LanguageScreenState.lua Src/Menu/LoadingState.lua Src/Menu/State.lua; do
               file="$ROOT/$rel"
               if [ -f "$file" ]; then
                 mkdir -p "$OUT/game_root/$(dirname "$rel")"
@@ -1186,7 +1191,28 @@ jobs:
           python3 scripts/prepare_android_splash_video.py "$GITHUB_WORKSPACE/work/game_root"
           luajit -b "$GITHUB_WORKSPACE/work/game_root/Engine/VideoPlayer.lua" /dev/null
           echo "Original SplashPUB and SplashDEV frame sequences are ready."
-          find work/game_root/Lib/UI/Menu -maxdepth 2 -type f -path '*.frames/frame_*.jpg' | wc -l
+          MENU_ROOT="work/game_root/Lib/UI/Menu"
+          TOTAL_FRAMES=0
+          VIDEO_COUNT=0
+          while IFS= read -r -d '' video; do
+            VIDEO_COUNT=$((VIDEO_COUNT + 1))
+            frame_dir="${video%.webm}.frames"
+            if [ ! -d "$frame_dir" ]; then
+              echo "::error::Missing Android frame directory for $video"
+              exit 1
+            fi
+            frame_count="$(find "$frame_dir" -maxdepth 1 -type f \( -name 'frame_*.png' -o -name 'frame_*.jpg' \) | wc -l)"
+            if [ "$frame_count" -le 0 ]; then
+              echo "::error::No lossless Android frames found for $video"
+              exit 1
+            fi
+            echo "VIDEO_FRAMES $video=$frame_count"
+            TOTAL_FRAMES=$((TOTAL_FRAMES + frame_count))
+          done < <(find "$MENU_ROOT" -type f -name '*.webm' -print0)
+          echo "ANDROID_MENU_VIDEO_COUNT=$VIDEO_COUNT"
+          echo "ANDROID_MENU_FRAME_COUNT=$TOTAL_FRAMES"
+          test "$VIDEO_COUNT" -gt 0
+          test "$TOTAL_FRAMES" -gt 0
 
       - name: Install centralized LÖVE 0.9 to 11.5 Android compatibility layer
         shell: bash
@@ -1740,6 +1766,16 @@ jobs:
           python3 scripts/patch_android_window_api.py "$ROOT"
           python3 -m py_compile scripts/patch_android_render_path.py
           python3 scripts/patch_android_render_path.py "$ROOT"
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("work/game_root/AndroidLoveMod.lua").read_text(encoding="utf-8")
+          assert "if item.value._isUI then" in source, "staged AndroidLoveMod lost per-object UI transform selection"
+          assert 'if item.value._isUI or pass == "above" then' not in source, "staged AndroidLoveMod rewrites world renderAbove objects into UI space"
+          assert "local diagnosticParentTransform = object._isUI" in source, "staged render diagnostics use the wrong parent transform"
+          assert "local diagnosticParentTransform = (object._isUI or pass == \"above\")" not in source, "staged diagnostic transform hides world overlays"
+          print("STAGED_RENDER_TRANSFORM_CONTRACT=PASS")
+          PY
+          luajit -b "$ROOT/AndroidLoveMod.lua" /dev/null
 
           # Keep the original game viewport in logical window coordinates; scale the final blit separately.
           # Regression guard: never feed physical drawable pixels into _Screen or canvas allocation.
