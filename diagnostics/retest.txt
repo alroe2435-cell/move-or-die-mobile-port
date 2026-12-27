@@ -67,3 +67,8 @@ APK_SHA256=
 BUILD_RUN_ID=51998867412
 BUILD_SOURCE_SHA=acf6c14b425970d25c16be07ce7c7fde6873bb84
 APK_SHA256=
+
+# Exact retest target: Build #628, successful Android release APK after first-window initialization adapter and regression-test corrections.
+BUILD_RUN_ID=52007278584
+BUILD_SOURCE_SHA=bd1c2c65b23d0318ea28351c52b428d7699f2cc9
+APK_SHA256=
