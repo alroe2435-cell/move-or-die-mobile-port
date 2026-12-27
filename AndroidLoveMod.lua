@@ -879,7 +879,9 @@ function AndroidLoveMod.install(love)
         local object = objects[i]
         if not object._parent and objectMatchesPass(object, pass) and loggedObjects < 8 then
           loggedObjects = loggedObjects + 1
-          local transform = worldTransform(object, cameraTransform and not object._isUI and cameraTransform or nil)
+          local diagnosticParentTransform = (object._isUI or pass == "above")
+            and uiPositionTransform or cameraTransform
+          local transform = worldTransform(object, diagnosticParentTransform)
           local width, height = imageDimensions(object)
           local image = object.image or object.sprite
           local imageWidth = image and type(image.getWidth) == "function" and image:getWidth() or "?"
