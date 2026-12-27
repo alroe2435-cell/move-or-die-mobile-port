@@ -49,7 +49,7 @@ def main() -> None:
         "        end",
         "        -- The entire above pass is screen-space UI, even when an\\n"
         "        -- overlay was not tagged _isUI by the original game.\\n"
-        "        if item.value._isUI or pass == \\"above\\" then\\n"
+        "        if item.value._isUI or pass == \"above\" then\\n"
         "          parentTransform = uiPositionTransform\\n"
         "        elseif cameraTransform then\\n"
         "          parentTransform = cameraTransform\\n"
