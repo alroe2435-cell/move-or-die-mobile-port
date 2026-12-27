@@ -236,3 +236,5 @@ jobs:
           retention-days: 14
 
 # Re-run source recovery against the current Android renderer regression; capture exact original Canvas binding and final-screen blit order.
+
+# Triggered source recovery to inspect the exact renderer before applying a minimal Android-only repair.
