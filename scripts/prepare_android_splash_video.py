@@ -228,13 +228,25 @@ end"""
       if nextIndex ~= self.frameIndex then
         self.frameIndex = nextIndex
         -- Reuse one GPU texture; decode/release only the current PNG frame.
+        local decodeStarted = love.timer.getTime()
         local nextFrameData = love.image.newImageData(
           self.frameDir .. "/" .. self.frameFiles[self.frameIndex]
         )
+        local decodeFinished = love.timer.getTime()
         if self.frameImage then
           self.frameImage:replacePixels(nextFrameData)
         end
+        local uploadFinished = love.timer.getTime()
         nextFrameData:release()
+        self._androidVideoTimingSamples = (self._androidVideoTimingSamples or 0) + 1
+        if self._androidVideoTimingSamples <= 6 then
+          print("[AndroidVideo] frame-cost; file=" .. tostring(self.videoFilename)
+            .. "; frame=" .. tostring(self.frameIndex)
+            .. "; decodeMs=" .. tostring((decodeFinished - decodeStarted) * 1000)
+            .. "; uploadMs=" .. tostring((uploadFinished - decodeFinished) * 1000)
+            .. "; frameSize=" .. tostring(self.frameImage:getWidth()) .. "x"
+            .. tostring(self.frameImage:getHeight()))
+        end
       end
     end
     return
