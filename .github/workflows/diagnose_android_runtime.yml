@@ -244,8 +244,26 @@ jobs:
                   echo "INTRO_WAIT_SECONDS=$INTRO_WAIT_ELAPSED"
                 } > diagnostics/intro_readiness.txt
                 if [[ "$MENU_OBJECTS_READY" == YES ]]; then
-                  # Give the original game several frames to draw the menu after object creation.
+                  # Preserve the untouched first-run screen before interacting.
                   sleep 8
+                  adb exec-out screencap -p > diagnostics/screen-before-language-tap.png 2>/dev/null
+                  if adb logcat -d -v threadtime 2>/dev/null | grep -q 'LanguageScreenState'; then
+                    echo "LANGUAGE_SCREEN_DETECTED=YES" > diagnostics/language-input-test.txt
+                    echo "TAP_1=960,250" >> diagnostics/language-input-test.txt
+                    adb shell input tap 960 250
+                    sleep 6
+                    adb exec-out screencap -p > diagnostics/screen-after-language-tap-1.png 2>/dev/null
+                    adb logcat -d -v threadtime 2>/dev/null | grep -E 'SwitchMode|LanguageScreenState|MainMenuState' | tail -n 120 > diagnostics/language-state-after-tap-1.txt || true
+                    if ! grep -qE 'SwitchMode from LanguageScreen to MainMenu|MainMenuState.*(initialize|open)' diagnostics/language-state-after-tap-1.txt; then
+                      echo "TAP_2=960,700" >> diagnostics/language-input-test.txt
+                      adb shell input tap 960 700
+                      sleep 6
+                      adb exec-out screencap -p > diagnostics/screen-after-language-tap-2.png 2>/dev/null
+                      adb logcat -d -v threadtime 2>/dev/null | grep -E 'SwitchMode|LanguageScreenState|MainMenuState' | tail -n 120 > diagnostics/language-state-after-tap-2.txt || true
+                    fi
+                  else
+                    echo "LANGUAGE_SCREEN_DETECTED=NO" > diagnostics/language-input-test.txt
+                  fi
                 fi
                 adb exec-out screencap -p > diagnostics/screen-start.png 2> diagnostics/screenshot_start_error.txt
                 SCREENSHOT_VISIBLE=NO
