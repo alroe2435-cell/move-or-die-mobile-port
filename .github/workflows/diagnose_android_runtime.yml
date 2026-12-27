@@ -225,7 +225,16 @@ jobs:
                     if [[ -n "$PERF_PID" ]]; then
                       adb shell top -b -n 1 -p "$PERF_PID" > "diagnostics/performance/cpu-$PERF_SAMPLE.txt" 2>&1 || true
                     fi
-                    adb shell dumpsys SurfaceFlinger --latency > "diagnostics/performance/surface-latency-$PERF_SAMPLE.txt" 2>&1 || true
+                    adb shell dumpsys SurfaceFlinger --list > "diagnostics/performance/surface-layers-$PERF_SAMPLE.txt" 2>&1 || true
+                    SURFACE_LAYER="$(grep -E 'SurfaceView\\[.*GameActivity' "diagnostics/performance/surface-layers-$PERF_SAMPLE.txt" | tail -n 1)"
+                    {
+                      echo "SURFACE_LAYER=$SURFACE_LAYER"
+                      if [[ -n "$SURFACE_LAYER" ]]; then
+                        adb shell dumpsys SurfaceFlinger --latency "$SURFACE_LAYER" 2>&1
+                      else
+                        echo "SURFACE_LAYER_NOT_FOUND"
+                      fi
+                    } > "diagnostics/performance/surface-latency-$PERF_SAMPLE.txt"
                     adb logcat -d -v threadtime 2>/dev/null | grep -E '\[AndroidPerf\]|\[AndroidRender\] (frame-state|canvas-pixel-probe|post-menu-draw|deferred-ui-flush)|\[AndroidVideo\]' | tail -n 240 > "diagnostics/performance/game-render-$PERF_SAMPLE.txt" || true
                   fi
                 done
