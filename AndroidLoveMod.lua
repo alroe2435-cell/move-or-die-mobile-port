@@ -445,20 +445,37 @@ function AndroidLoveMod.install(love)
     return matrix
   end
 
+  local function isIdentityColorMatrix(matrix)
+    for i = 1, 20 do
+      if matrix[i] ~= identityColorMatrix[i] then
+        return false
+      end
+    end
+    return true
+  end
+
+  local function normalizeLoveColor(r, g, b, a)
+    -- The original game stores colors in 0..255, while LÖVE 11.x expects
+    -- normalized 0..1 values. Convert only legacy byte-range colors.
+    if math.max(math.abs(r), math.abs(g), math.abs(b), math.abs(a)) > 1 then
+      return r / 255, g / 255, b / 255, a / 255
+    end
+    return r, g, b, a
+  end
+
   local function applyColorShader(object)
     local shader = standardShaders.ColorTransform
     if not shader or type(graphics.setShader) ~= "function" then
       return false, nil
     end
-    local previousShader = type(graphics.getShader) == "function" and graphics.getShader() or nil
     local matrix = matrixForObject(object)
     local alpha = number(object._alpha, 1)
     if alpha > 1 then alpha = alpha / 255 end
-    local overwrite = {0, 0, 0, 0}
     local overwriteSource = object._overwriteColor
     if overwriteSource == nil and number(object._whiten) > 0 then
       overwriteSource = {1, 1, 1, number(object._whiteAlpha, 1)}
     end
+    local overwrite = {0, 0, 0, 0}
     if type(overwriteSource) == "table" then
       local r, g, b, a = colorValues(overwriteSource, 0)
       local maxValue = math.max(math.abs(r), math.abs(g), math.abs(b), math.abs(a))
@@ -468,6 +485,14 @@ function AndroidLoveMod.install(love)
         overwrite = {r, g, b, a}
       end
     end
+    -- Most original sprites use the identity transform. Drawing those through
+    -- the custom matrix shader is unnecessary and can produce a blank frame
+    -- on GLES drivers; preserve the native LÖVE texture/color path instead.
+    if isIdentityColorMatrix(matrix) and alpha >= 0.9999
+        and overwrite[4] == 0 then
+      return false, nil
+    end
+    local previousShader = type(graphics.getShader) == "function" and graphics.getShader() or nil
     if type(shader.send) == "function" then
       pcall(shader.send, shader, "array", matrix)
       pcall(shader.send, shader, "Alpha", alpha)
@@ -493,6 +518,7 @@ function AndroidLoveMod.install(love)
         a = alpha
       end
     end
+    r, g, b, a = normalizeLoveColor(r, g, b, a)
     graphics.setColor(r, g, b, a)
   end
 
@@ -653,7 +679,7 @@ function AndroidLoveMod.install(love)
             graphics.setShader(previousShader)
           end
           if type(graphics.setColor) == "function" then
-            graphics.setColor(255, 255, 255, 255)
+            graphics.setColor(1, 1, 1, 1)
           end
         end
       end
@@ -1986,7 +2012,10 @@ function AndroidLoveMod.install(love)
           local previousShader = type(graphics.getShader) == "function" and graphics.getShader() or nil
           graphics.setShader(outlineShader)
           local r, g, b, a = colorValues(object._outlineColor, 255)
-          if type(graphics.setColor) == "function" then graphics.setColor(r, g, b, a) end
+          if type(graphics.setColor) == "function" then
+            r, g, b, a = normalizeLoveColor(r, g, b, a)
+            graphics.setColor(r, g, b, a)
+          end
           local width, height = imageDimensions(object)
           local offsetX = object._offsetX
           local offsetY = object._offsetY
@@ -2008,7 +2037,10 @@ function AndroidLoveMod.install(love)
           local height = object:getHeight()
           local cameraScale = object._isUI and 1 or camera.zoom
           local r, g, b, a = colorValues(object._outlineColor, 255)
-          if type(graphics.setColor) == "function" then graphics.setColor(r, g, b, a) end
+          if type(graphics.setColor) == "function" then
+            r, g, b, a = normalizeLoveColor(r, g, b, a)
+            graphics.setColor(r, g, b, a)
+          end
           if type(graphics.setLineWidth) == "function" then
             graphics.setLineWidth(math.max(1, object._outlineThickness))
           end
@@ -2018,7 +2050,7 @@ function AndroidLoveMod.install(love)
       end
     end
     if type(graphics.setColor) == "function" then
-      graphics.setColor(255, 255, 255, 255)
+      graphics.setColor(1, 1, 1, 1)
     end
   end
 
