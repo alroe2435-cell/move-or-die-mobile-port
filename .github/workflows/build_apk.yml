@@ -2286,6 +2286,47 @@ jobs:
           echo "Checking archive entry point:"
           unzip -l "$EMBED/game.love" | grep -E 'main.lua|conf.lua'
 
+      - name: Prevent startup Activity recreation during landscape initialization
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDL_ACTIVITY="love-android/love/src/jni/SDL2/android-project/app/src/main/java/org/libsdl/app/SDLActivity.java"
+          test -s "$SDL_ACTIVITY"
+          python3 - "$SDL_ACTIVITY" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          old = """        Log.v(TAG, "setOrientation() requestedOrientation=" + req + " width=" + w +" height="+ h +" resizable=" + resizable + " hint=" + hint);
+          mSingleton.setRequestedOrientation(req);
+          """
+          new = """        Log.v(TAG, "setOrientation() requestedOrientation=" + req + " width=" + w +" height="+ h +" resizable=" + resizable + " hint=" + hint);
+          // Move or Die is a landscape-only game. The manifest establishes landscape
+          // before GameActivity copies its 1.98 GB game.love asset. Re-requesting a
+          // sensor-landscape policy after startup can trigger an Activity relaunch
+          // while SDL's native thread is still initializing the game and destroy its
+          // Surface. Keep the already-established landscape Activity alive.
+          boolean alreadyLandscape = mSingleton.getResources().getConfiguration().orientation
+                  == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+          boolean requestedLandscape = req == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                  || req == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                  || req == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+          if (alreadyLandscape && requestedLandscape) {
+              Log.v(TAG, "setOrientation(): keeping existing landscape Activity; no relaunch");
+              return;
+          }
+          mSingleton.setRequestedOrientation(req);
+          """
+          if old not in source:
+              raise SystemExit("SDLActivity.setOrientationBis patch anchor not found; refusing to modify an unexpected SDL source.")
+          source = source.replace(old, new, 1)
+          if "keeping existing landscape Activity; no relaunch" not in source:
+              raise SystemExit("Landscape lifecycle guard was not installed.")
+          path.write_text(source)
+          print("Installed guarded landscape orientation handling in SDLActivity.")
+          PY
+
       - name: Configure Move or Die Android identity
         shell: bash
         working-directory: love-android
@@ -2325,10 +2366,10 @@ jobs:
           cat >> "$FILE" <<'EOF'
 
           app.name=Move or Die
-          # Match SDL's runtime SCREEN_ORIENTATION_SENSOR_LANDSCAPE request from
-          # the first Activity frame. A fixed "landscape" manifest value forces
-          # Android to relaunch GameActivity during LÖVE startup on rotation.
-          app.orientation=sensorLandscape
+          # Establish the game's fixed landscape orientation before GameActivity
+          # starts copying the large embedded game.love asset. SDL's Java orientation
+          # bridge is patched above to preserve this already-landscape Activity.
+          app.orientation=landscape
           EOF
 
           echo "Configured Android package:"
