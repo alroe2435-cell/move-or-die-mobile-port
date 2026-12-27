@@ -19,9 +19,13 @@ permissions:
 jobs:
   android-runtime-simulation:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
-    name: Install, launch, and stress-test the exact Android APK
+    name: Android runtime test (${{ matrix.gpu }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swiftshader_indirect, host]
     steps:
       - name: Check out the exact source revision for diagnostics
         uses: actions/checkout@v4
@@ -400,7 +404,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300
           disable-linux-hw-accel: auto
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 5120 -partition-size 12288
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics -memory 5120 -partition-size 12288
           script: bash diagnostics/test.sh
 
       - name: Publish focused Android renderer evidence
@@ -571,7 +575,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MoveOrDie-Android-Diagnostics
+          name: MoveOrDie-Android-Diagnostics-${{ matrix.gpu }}
           path: |
             diagnostics/*.txt
             diagnostics/*.png
