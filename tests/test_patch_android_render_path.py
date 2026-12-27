@@ -52,7 +52,7 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             '          parentTransform = uiPositionTransform\n'
             '        elseif cameraTransform then\n'
             '          parentTransform = cameraTransform\n'
-            '  end\n'
+            '        end\n'
             '  function mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
             '    renderPass("ui")',
             encoding="utf-8",
