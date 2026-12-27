@@ -2298,26 +2298,20 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text()
-          old = """        Log.v(TAG, "setOrientation() requestedOrientation=" + req + " width=" + w +" height="+ h +" resizable=" + resizable + " hint=" + hint);
-          mSingleton.setRequestedOrientation(req);
-          """
-          new = """        Log.v(TAG, "setOrientation() requestedOrientation=" + req + " width=" + w +" height="+ h +" resizable=" + resizable + " hint=" + hint);
-          // Move or Die is a landscape-only game. The manifest establishes landscape
-          // before GameActivity copies its 1.98 GB game.love asset. Re-requesting a
-          // sensor-landscape policy after startup can trigger an Activity relaunch
-          // while SDL's native thread is still initializing the game and destroy its
-          // Surface. Keep the already-established landscape Activity alive.
+          old = "        mSingleton.setRequestedOrientation(req);"
+          new = """        // The manifest establishes fixed landscape before GameActivity startup.
+          // Avoid re-applying a landscape policy to an Activity that is already
+          // landscape: Android can recreate its SDL Surface during native boot.
           boolean alreadyLandscape = mSingleton.getResources().getConfiguration().orientation
                   == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-          boolean requestedLandscape = req == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                  || req == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-                  || req == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+          boolean requestedLandscape = req == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                  || req == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                  || req == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
           if (alreadyLandscape && requestedLandscape) {
               Log.v(TAG, "setOrientation(): keeping existing landscape Activity; no relaunch");
               return;
           }
-          mSingleton.setRequestedOrientation(req);
-          """
+          mSingleton.setRequestedOrientation(req);"""
           if old not in source:
               raise SystemExit("SDLActivity.setOrientationBis patch anchor not found; refusing to modify an unexpected SDL source.")
           source = source.replace(old, new, 1)
