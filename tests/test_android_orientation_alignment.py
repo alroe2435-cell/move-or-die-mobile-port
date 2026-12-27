@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ensure Android's manifest orientation matches SDL's runtime request."""
+"""Ensure landscape is established before SDL starts and remains stable."""
 from pathlib import Path
 import unittest
 
@@ -8,15 +8,21 @@ WORKFLOW = ROOT / ".github" / "workflows" / "build_apk.yml"
 
 
 class AndroidOrientationAlignmentTests(unittest.TestCase):
-    def test_build_sets_sensor_landscape_for_the_manifest(self):
+    def test_manifest_establishes_fixed_landscape_before_gameactivity_startup(self):
         source = WORKFLOW.read_text(encoding="utf-8")
-        self.assertEqual(source.count("app.orientation=sensorLandscape"), 1)
-        self.assertIn("SCREEN_ORIENTATION_SENSOR_LANDSCAPE request", source)
+        self.assertEqual(source.count("app.orientation=landscape"), 1)
+        self.assertIn("Establish the game's fixed landscape orientation", source)
 
-    def test_orientation_is_configured_before_gradle_build(self):
+    def test_sdl_does_not_re_request_landscape_from_an_already_landscape_activity(self):
+        source = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("alreadyLandscape", source)
+        self.assertIn("requestedLandscape", source)
+        self.assertIn("keeping existing landscape Activity; no relaunch", source)
+
+    def test_orientation_guard_is_installed_before_gradle_build(self):
         source = WORKFLOW.read_text(encoding="utf-8")
         self.assertLess(
-            source.index("app.orientation=sensorLandscape"),
+            source.index("Prevent startup Activity recreation during landscape initialization"),
             source.index("./gradlew"),
         )
 
