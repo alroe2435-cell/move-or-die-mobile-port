@@ -360,6 +360,25 @@ jobs:
                       fi
                     fi
                     SAMPLES_COMPLETED=$sample
+                    if (( sample % 3 == 0 )); then
+                      {
+                        echo "STABILITY_SAMPLE=$sample"
+                        echo "ELAPSED_SECONDS=$((sample * STABILITY_SAMPLE_INTERVAL))"
+                        echo "PID=$SAMPLE_PID"
+                        adb shell dumpsys gfxinfo "$PACKAGE" framestats 2>&1
+                      } > "diagnostics/performance/stability-gfxinfo-$sample.txt"
+                      adb shell dumpsys meminfo "$PACKAGE" > "diagnostics/performance/stability-meminfo-$sample.txt" 2>&1 || true
+                      adb shell top -b -n 1 -p "$SAMPLE_PID" > "diagnostics/performance/stability-cpu-$sample.txt" 2>&1 || true
+                      SURFACE_LAYER="$(adb shell dumpsys SurfaceFlinger --list 2>/dev/null | grep -E 'SurfaceView\\[.*GameActivity' | tail -n 1)"
+                      {
+                        echo "SURFACE_LAYER=$SURFACE_LAYER"
+                        if [[ -n "$SURFACE_LAYER" ]]; then
+                          adb shell dumpsys SurfaceFlinger --latency "$SURFACE_LAYER" 2>&1
+                        else
+                          echo "SURFACE_LAYER_NOT_FOUND"
+                        fi
+                      } > "diagnostics/performance/stability-surface-latency-$sample.txt"
+                    fi
                   done
                   echo "STABILITY_SAMPLES=$STABILITY_SAMPLE_COUNT" >> diagnostics/stability_check.txt
                   echo "STABILITY_SAMPLES_COMPLETED=$SAMPLES_COMPLETED" >> diagnostics/stability_check.txt
