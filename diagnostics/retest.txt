@@ -76,4 +76,4 @@ APK_SHA256=
 # Exact retest target: Build #648, successful release APK with staged render-transform contract and complete original menu-video frame audit.
 BUILD_RUN_ID=52087844165
 BUILD_SOURCE_SHA=c838a43829a09dcb015acc7686875cc01895fc5b
-APK_SHA256=
+APK_SHA256=2e77d037d7e5c97b17c3b4bf51d276fdefbafe0ee5464243d0c1ea76904d42a1
