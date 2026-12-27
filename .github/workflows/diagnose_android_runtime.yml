@@ -576,6 +576,7 @@ jobs:
             diagnostics/*.txt
             diagnostics/*.png
             diagnostics/gameplay/**
+            diagnostics/performance/**
           if-no-files-found: warn
           retention-days: 14
 
