@@ -35,3 +35,24 @@ check = target.read_text(encoding="utf-8")
 if guard not in check:
     raise SystemExit("Android private-IP fallback verification failed.")
 print("Verified Android GetPrivateIP returns loopback without starting LuaSocket.")
+
+# Performance: updateRendering() rebuilt the spatial hash on practically every
+# frame, although the Lua renderer never reads it. getSpatialHash() already
+# rebuilds it lazily when the game asks for it.
+love_mod = root / "AndroidLoveMod.lua"
+if love_mod.is_file():
+    mod_source = love_mod.read_text(encoding="utf-8")
+    eager = """    if spatialDirty then
+      buildSpatialHash()
+    end
+    processPendingDestroy()
+"""
+    lazy = """    processPendingDestroy()
+"""
+    if eager in mod_source:
+        if mod_source.count(eager) != 1:
+            raise SystemExit("Spatial-hash anchor is ambiguous in AndroidLoveMod.lua; refusing to patch.")
+        love_mod.write_text(mod_source.replace(eager, lazy, 1), encoding="utf-8")
+        print("Removed the per-frame spatial-hash rebuild from updateRendering().")
+    else:
+        print("WARNING: per-frame spatial-hash rebuild not found; AndroidLoveMod.lua left unchanged.")
