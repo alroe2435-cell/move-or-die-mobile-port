@@ -56,3 +56,56 @@ if love_mod.is_file():
         print("Removed the per-frame spatial-hash rebuild from updateRendering().")
     else:
         print("WARNING: per-frame spatial-hash rebuild not found; AndroidLoveMod.lua left unchanged.")
+
+# Temporary phone-only diagnostics: draw the latest [Android...] log lines over
+# the game just before each frame is presented, so a screenshot captures them.
+overlay = r"""-- ANDROID_SCREEN_LOG
+do
+  if love.system and love.system.getOS() == "Android" and love.graphics then
+    local order, latest, font = {}, {}, nil
+    local originalPrint = print
+    local originalPresent = love.graphics.present
+    print = function(...)
+      originalPrint(...)
+      local parts = {}
+      for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+      local line = table.concat(parts, " ")
+      local key = line:match("^%[Android[%w]*%]%s*[%a%-_%. ]+")
+      if key then
+        if not latest[key] then order[#order + 1] = key end
+        latest[key] = line:sub(1, 260)
+      end
+    end
+    love.graphics.present = function(...)
+      love.graphics.push("all")
+      pcall(function()
+        love.graphics.setCanvas()
+        love.graphics.origin()
+        love.graphics.setShader()
+        love.graphics.setScissor()
+        love.graphics.setStencilTest()
+        love.graphics.setBlendMode("alpha", "alphamultiply")
+        font = font or love.graphics.newFont(10)
+        love.graphics.setFont(font)
+        local lines = {"FPS " .. tostring(love.timer.getFPS())}
+        for i = math.max(1, #order - 11), #order do lines[#lines + 1] = latest[order[i]] end
+        local text = table.concat(lines, "\n")
+        local width = love.graphics.getWidth() - 8
+        local _, wrapped = font:getWrap(text, width)
+        love.graphics.setColor(0, 0, 0, 0.75)
+        love.graphics.rectangle("fill", 0, 0, width + 8, #wrapped * font:getHeight() + 8)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.printf(text, 4, 4, width)
+      end)
+      love.graphics.pop()
+      return originalPresent(...)
+    end
+  end
+end
+"""
+main_lua = root / "main.lua"
+if main_lua.is_file():
+    main_source = main_lua.read_text(encoding="utf-8").lstrip("\ufeff")
+    if "-- ANDROID_SCREEN_LOG" not in main_source:
+        main_lua.write_text(overlay + main_source, encoding="utf-8")
+        print("Installed temporary on-screen Android diagnostics in main.lua.")
