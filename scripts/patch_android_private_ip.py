@@ -74,6 +74,20 @@ if love_mod.is_file():
       end
 """, "replace crashing update-priority sort")
 
+# An in-process restart fails on Android ("Failed to initialize filesystem:
+# already initialized"). No quit event precedes it, so neutralise literal
+# `return "restart"` statements in the game's Lua sources.
+restart_return = re.compile(r"""\breturn[ \t]+(["'])restart\1""")
+for lua_file in sorted(root.rglob("*.lua")):
+    try:
+        text = lua_file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        continue
+    text, count = restart_return.subn('print("[AndroidRestart] suppressed restart return")', text)
+    if count:
+        lua_file.write_text(text, encoding="utf-8")
+        print(f"Suppressed {count} restart return(s) in {lua_file.relative_to(root)}")
+
 # Android fixes and temporary diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
@@ -92,6 +106,20 @@ do
         latest[key] = line:sub(1, 260)
       end
     end
+    -- Log every main.lua line that mentions a restart or leaves the main loop.
+    pcall(function()
+      local number, shown = 0, 0
+      for line in love.filesystem.lines("main.lua") do
+        number = number + 1
+        local lower = line:lower()
+        if shown < 80 and not line:find("ANDROID", 1, true) and not line:find("originalPrint", 1, true)
+            and (lower:find("restart", 1, true) or lower:find("love.run", 1, true)
+              or (number > 560 and lower:find("return", 1, true))) then
+          shown = shown + 1
+          originalPrint("[AndroidSource] main.lua:" .. number .. ": " .. line)
+        end
+      end
+    end)
     local lastPresent = love.timer.getTime()
     local slowFrames, crashHooked = 0, false
     love.graphics.present = function(...)
@@ -139,9 +167,7 @@ do
 end
 """
 
-# Appended so it wraps whichever love.run main.lua ends up defining. An
-# in-process restart fails on Android ("Failed to initialize filesystem:
-# already initialized") and closes the game, so ignore that return value.
+# Appended so it wraps whichever love.run main.lua ends up defining.
 restart_guard = r"""
 
 -- ANDROID_RESTART_GUARD
@@ -150,6 +176,7 @@ do
     local originalRun = love.run
     love.run = function(...)
       local step = originalRun(...)
+      print("[AndroidRestart] love.run returned " .. type(step))
       if type(step) ~= "function" then return step end
       return function()
         local result, extra = step()
