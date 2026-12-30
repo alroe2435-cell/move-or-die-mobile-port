@@ -57,8 +57,8 @@ if love_mod.is_file():
     else:
         print("WARNING: per-frame spatial-hash rebuild not found; AndroidLoveMod.lua left unchanged.")
 
-# Temporary phone-only diagnostics: draw the latest [Android...] log lines over
-# the game just before each frame is presented, so a screenshot captures them.
+# Temporary diagnostics: draw the latest [Android...] log lines over the game,
+# log slow frames, and print a Lua traceback when no frame completes for 5s.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
   if love.system and love.system.getOS() == "Android" and love.graphics then
@@ -76,6 +76,19 @@ do
         latest[key] = line:sub(1, 260)
       end
     end
+    local lastPresent = love.timer.getTime()
+    local lastReport, slowFrames = 0, 0
+    -- Debug hooks do not fire inside JIT-compiled loops, so disable the JIT
+    -- while this hang diagnostic is installed.
+    if jit then jit.off(); jit.flush() end
+    debug.sethook(function()
+      local now = love.timer.getTime()
+      if now - lastPresent > 5 and now - lastReport > 5 then
+        lastReport = now
+        print("[AndroidHang] seconds=" .. math.floor(now - lastPresent) .. " "
+          .. debug.traceback("", 2):gsub("\n", " | "))
+      end
+    end, "", 100000)
     love.graphics.present = function(...)
       love.graphics.push("all")
       pcall(function()
@@ -98,7 +111,13 @@ do
         love.graphics.printf(text, 4, 4, width)
       end)
       love.graphics.pop()
-      return originalPresent(...)
+      originalPresent(...)
+      local now = love.timer.getTime()
+      if now - lastPresent > 0.5 and slowFrames < 60 then
+        slowFrames = slowFrames + 1
+        print("[AndroidFrame] slow frame seconds=" .. string.format("%.2f", now - lastPresent))
+      end
+      lastPresent = now
     end
   end
 end
