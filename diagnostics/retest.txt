@@ -1,5 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit de7515c (update-priority sort crash fix).
-BUILD_RUN_ID=52722961535
-BUILD_SOURCE_SHA=de7515c56fe688a4b5677f6a15bd35268f2f4b00
+# Target: build of commit 322501a (block in-process restart).
+BUILD_RUN_ID=52727426181
+BUILD_SOURCE_SHA=322501a8885b1f345d0376a4cb0330f46c9da849
 APK_SHA256=
