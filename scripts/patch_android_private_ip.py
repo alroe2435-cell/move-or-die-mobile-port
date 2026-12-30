@@ -36,29 +36,46 @@ if guard not in check:
     raise SystemExit("Android private-IP fallback verification failed.")
 print("Verified Android GetPrivateIP returns loopback without starting LuaSocket.")
 
-# Performance: updateRendering() rebuilt the spatial hash on practically every
-# frame, although the Lua renderer never reads it. getSpatialHash() already
-# rebuilds it lazily when the game asks for it.
+
+def replace_once(path, old, new, label):
+    text = path.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        print(f"WARNING: {label}: anchor found {text.count(old)} times; left unchanged.")
+        return
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    print(f"Applied: {label}")
+
+
 love_mod = root / "AndroidLoveMod.lua"
 if love_mod.is_file():
-    mod_source = love_mod.read_text(encoding="utf-8")
-    eager = """    if spatialDirty then
+    # updateRendering() rebuilt the spatial hash on practically every frame;
+    # getSpatialHash() already rebuilds it lazily when the game asks for it.
+    replace_once(love_mod, """    if spatialDirty then
       buildSpatialHash()
     end
     processPendingDestroy()
-"""
-    lazy = """    processPendingDestroy()
-"""
-    if eager in mod_source:
-        if mod_source.count(eager) != 1:
-            raise SystemExit("Spatial-hash anchor is ambiguous in AndroidLoveMod.lua; refusing to patch.")
-        love_mod.write_text(mod_source.replace(eager, lazy, 1), encoding="utf-8")
-        print("Removed the per-frame spatial-hash rebuild from updateRendering().")
-    else:
-        print("WARNING: per-frame spatial-hash rebuild not found; AndroidLoveMod.lua left unchanged.")
+""", """    processPendingDestroy()
+""", "remove per-frame spatial-hash rebuild")
+
+    # The game crashed inside this table.sort after the menu loaded. A stable
+    # insertion sort cannot raise "invalid order function" and keeps the
+    # registration order of equal priorities.
+    replace_once(love_mod, """      table.sort(object._updates, function(a, b)
+        return a.priority < b.priority
+      end)
+""", """      local list = object._updates
+      for i = 2, #list do
+        local item, j = list[i], i - 1
+        while j >= 1 and list[j].priority > item.priority do
+          list[j + 1] = list[j]
+          j = j - 1
+        end
+        list[j + 1] = item
+      end
+""", "replace crashing update-priority sort")
 
 # Temporary diagnostics: draw the latest [Android...] log lines over the game,
-# log slow frames, and print a Lua traceback when no frame completes for 5s.
+# log slow frames, and print the Lua error before the game's crash handler runs.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
   if love.system and love.system.getOS() == "Android" and love.graphics then
@@ -77,19 +94,19 @@ do
       end
     end
     local lastPresent = love.timer.getTime()
-    local lastReport, slowFrames = 0, 0
-    -- Debug hooks do not fire inside JIT-compiled loops, so disable the JIT
-    -- while this hang diagnostic is installed.
-    if jit then jit.off(); jit.flush() end
-    debug.sethook(function()
-      local now = love.timer.getTime()
-      if now - lastPresent > 5 and now - lastReport > 5 then
-        lastReport = now
-        print("[AndroidHang] seconds=" .. math.floor(now - lastPresent) .. " "
-          .. debug.traceback("", 2):gsub("\n", " | "))
-      end
-    end, "", 100000)
+    local slowFrames, crashHooked = 0, false
     love.graphics.present = function(...)
+      if not crashHooked then
+        local handler = love.errorhandler or love.errhand
+        if handler then
+          crashHooked = true
+          love.errorhandler = function(message)
+            print("[AndroidCrash] " .. tostring(message) .. " "
+              .. debug.traceback("", 2):gsub("\n", " | "))
+            return handler(message)
+          end
+        end
+      end
       love.graphics.push("all")
       pcall(function()
         love.graphics.setCanvas()
