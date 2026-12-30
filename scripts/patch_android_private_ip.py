@@ -74,8 +74,7 @@ if love_mod.is_file():
       end
 """, "replace crashing update-priority sort")
 
-# Temporary diagnostics: draw the latest [Android...] log lines over the game,
-# log slow frames, and print the Lua error before the game's crash handler runs.
+# Android fixes and temporary diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
   if love.system and love.system.getOS() == "Android" and love.graphics then
@@ -91,6 +90,23 @@ do
       if key then
         if not latest[key] then order[#order + 1] = key end
         latest[key] = line:sub(1, 260)
+      end
+    end
+    -- An in-process restart fails on Android ("Failed to initialize
+    -- filesystem: already initialized") and closes the game. Keep running.
+    if love.event then
+      local originalQuit, originalPush = love.event.quit, love.event.push
+      local function blocked()
+        print("[AndroidRestart] blocked in-process restart "
+          .. debug.traceback("", 3):gsub("\n", " | "))
+      end
+      love.event.quit = function(status, ...)
+        if status == "restart" then return blocked() end
+        return originalQuit(status, ...)
+      end
+      love.event.push = function(name, status, ...)
+        if name == "quit" and status == "restart" then return blocked() end
+        return originalPush(name, status, ...)
       end
     end
     local lastPresent = love.timer.getTime()
