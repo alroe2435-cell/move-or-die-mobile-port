@@ -92,23 +92,6 @@ do
         latest[key] = line:sub(1, 260)
       end
     end
-    -- An in-process restart fails on Android ("Failed to initialize
-    -- filesystem: already initialized") and closes the game. Keep running.
-    if love.event then
-      local originalQuit, originalPush = love.event.quit, love.event.push
-      local function blocked()
-        print("[AndroidRestart] blocked in-process restart "
-          .. debug.traceback("", 3):gsub("\n", " | "))
-      end
-      love.event.quit = function(status, ...)
-        if status == "restart" then return blocked() end
-        return originalQuit(status, ...)
-      end
-      love.event.push = function(name, status, ...)
-        if name == "quit" and status == "restart" then return blocked() end
-        return originalPush(name, status, ...)
-      end
-    end
     local lastPresent = love.timer.getTime()
     local slowFrames, crashHooked = 0, false
     love.graphics.present = function(...)
@@ -155,9 +138,42 @@ do
   end
 end
 """
+
+# Appended so it wraps whichever love.run main.lua ends up defining. An
+# in-process restart fails on Android ("Failed to initialize filesystem:
+# already initialized") and closes the game, so ignore that return value.
+restart_guard = r"""
+
+-- ANDROID_RESTART_GUARD
+do
+  if love.system and love.system.getOS() == "Android" and love.run then
+    local originalRun = love.run
+    love.run = function(...)
+      local step = originalRun(...)
+      if type(step) ~= "function" then return step end
+      return function()
+        local result, extra = step()
+        if result == "restart" then
+          print("[AndroidRestart] ignored in-process restart request")
+          return nil
+        end
+        return result, extra
+      end
+    end
+  end
+end
+"""
+
 main_lua = root / "main.lua"
 if main_lua.is_file():
     main_source = main_lua.read_text(encoding="utf-8").lstrip("\ufeff")
     if "-- ANDROID_SCREEN_LOG" not in main_source:
-        main_lua.write_text(overlay + main_source, encoding="utf-8")
+        main_source = overlay + main_source
         print("Installed temporary on-screen Android diagnostics in main.lua.")
+    if "-- ANDROID_RESTART_GUARD" not in main_source:
+        last_line = main_source.rstrip().splitlines()[-1]
+        if last_line.startswith("return"):
+            raise SystemExit("main.lua ends with a top-level return; cannot append the restart guard.")
+        main_source = main_source + restart_guard
+        print("Installed Android in-process restart guard around love.run.")
+    main_lua.write_text(main_source, encoding="utf-8")
