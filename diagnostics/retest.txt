@@ -1,5 +1,6 @@
 # Emulator diagnosis request for Build #663 (no rebuild). Older requests are in this file's git history.
 # Previous target: Build #654, run 52120895326.
+# Rerun: the first attempt stalled in setMode after the emulator relaunched the Activity during startup.
 BUILD_RUN_ID=52702294156
 BUILD_SOURCE_SHA=15fa365a50749d7eb8a6a766ad4e17bb0cd463b7
-APK_SHA256=
+APK_SHA256=e01c1f64076d3b80e4395b1bc03ade0ae9d1fa14d52ca1bdee843b034b3cc2a2
