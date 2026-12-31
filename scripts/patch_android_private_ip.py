@@ -111,24 +111,31 @@ if love_mod.is_file():
     end
 """, "keep swapChildren from creating a self-child")
 
-# Android diagnostics, prepended to main.lua.
+# Android fixes and diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
   if love.system and love.system.getOS() == "Android" and love.graphics then
-    local order, latest, font = {}, {}, nil
-    local originalPrint = print
-    local originalPresent = love.graphics.present
-    print = function(...)
-      originalPrint(...)
-      local parts = {}
-      for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
-      local line = table.concat(parts, " ")
-      local key = line:match("^%[Android[%w]*%]%s*[%a%-_%. ]+")
-      if key then
-        if not latest[key] then order[#order + 1] = key end
-        latest[key] = line:sub(1, 260)
+    -- LOVE 11 refuses stencil drawing on a Canvas unless a stencil buffer was
+    -- requested when the Canvas was activated. Request one for every Canvas.
+    local originalSetCanvas = love.graphics.setCanvas
+    love.graphics.setCanvas = function(first, ...)
+      if first == nil then return originalSetCanvas() end
+      if type(first) == "table" then
+        if first.stencil ~= nil or first.depthstencil ~= nil then
+          return originalSetCanvas(first, ...)
+        end
+        local setup = {}
+        for key, value in pairs(first) do setup[key] = value end
+        setup.stencil = true
+        return originalSetCanvas(setup)
       end
+      if type((...)) == "number" then return originalSetCanvas(first, ...) end
+      local setup = {first, ...}
+      setup.stencil = true
+      return originalSetCanvas(setup)
     end
+    local originalPresent = love.graphics.present
+    local font = nil
     local lastPresent = love.timer.getTime()
     local slowFrames = 0
     love.graphics.present = function(...)
@@ -142,15 +149,8 @@ do
         love.graphics.setBlendMode("alpha", "alphamultiply")
         font = font or love.graphics.newFont(10)
         love.graphics.setFont(font)
-        local lines = {"FPS " .. tostring(love.timer.getFPS())}
-        for i = math.max(1, #order - 11), #order do lines[#lines + 1] = latest[order[i]] end
-        local text = table.concat(lines, "\n")
-        local width = love.graphics.getWidth() - 8
-        local _, wrapped = font:getWrap(text, width)
-        love.graphics.setColor(0, 0, 0, 0.75)
-        love.graphics.rectangle("fill", 0, 0, width + 8, #wrapped * font:getHeight() + 8)
         love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.printf(text, 4, 4, width)
+        love.graphics.print("FPS " .. tostring(love.timer.getFPS()), 4, 4)
       end)
       love.graphics.pop()
       originalPresent(...)
@@ -201,7 +201,7 @@ if main_lua.is_file():
     main_source = main_lua.read_text(encoding="utf-8").lstrip("\ufeff")
     if "-- ANDROID_SCREEN_LOG" not in main_source:
         main_source = overlay + main_source
-        print("Installed temporary on-screen Android diagnostics in main.lua.")
+        print("Installed Android canvas fix and FPS counter in main.lua.")
     if "-- ANDROID_RUN_GUARD" not in main_source:
         last_line = main_source.rstrip().splitlines()[-1]
         if last_line.startswith("return"):
