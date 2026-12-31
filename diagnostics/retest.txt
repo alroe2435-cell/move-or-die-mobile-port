@@ -1,5 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit 1a98c82 (suppress restart returns, log main loop lines).
-BUILD_RUN_ID=52830002880
-BUILD_SOURCE_SHA=1a98c82587a2e8d46e83822112e0188e3a64c500
+# Target: build of commit c77ac9e (report the hidden love.run failure).
+BUILD_RUN_ID=52939514549
+BUILD_SOURCE_SHA=c77ac9edc3fa2fc69d71c11e720a8e62a0a49172
 APK_SHA256=
