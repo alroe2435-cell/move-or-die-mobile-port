@@ -1,5 +1,6 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
 # Target: build of commit c77ac9e (report the hidden love.run failure).
+# Rerun: the first attempt stalled in setMode after an Activity relaunch during startup.
 BUILD_RUN_ID=52939514549
 BUILD_SOURCE_SHA=c77ac9edc3fa2fc69d71c11e720a8e62a0a49172
-APK_SHA256=
+APK_SHA256=60cb780fd2da2b3da672ab5147b1778b46a900e1eb38d7184b1e1a3318b2e673
