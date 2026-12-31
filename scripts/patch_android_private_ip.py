@@ -57,9 +57,7 @@ if love_mod.is_file():
 """, """    processPendingDestroy()
 """, "remove per-frame spatial-hash rebuild")
 
-    # The game crashed inside this table.sort after the menu loaded. A stable
-    # insertion sort cannot raise "invalid order function" and keeps the
-    # registration order of equal priorities.
+    # A stable insertion sort keeps the registration order of equal priorities.
     replace_once(love_mod, """      table.sort(object._updates, function(a, b)
         return a.priority < b.priority
       end)
@@ -72,7 +70,46 @@ if love_mod.is_file():
         end
         list[j + 1] = item
       end
-""", "replace crashing update-priority sort")
+""", "stable update-priority sort")
+
+    # updateObject() recursed until "stack overflow" after the menu loaded.
+    # Drop any child link that leads back to an object already being updated,
+    # which also protects the drawing recursion that runs afterwards.
+    replace_once(love_mod, """    for i = 1, #object._children do
+      updateObject(object._children[i], dt, pauseNonUI)
+    end
+  end
+""", """    object._visiting = true
+    local index = 1
+    while index <= #object._children do
+      local child = object._children[index]
+      if child._visiting then
+        print("[AndroidCycle] removed child link; parent=" .. tostring(object._id)
+          .. " image=" .. tostring(object._imageName) .. " child=" .. tostring(child._id)
+          .. " childImage=" .. tostring(child._imageName))
+        table.remove(object._children, index)
+      else
+        updateObject(child, dt, pauseNonUI)
+        index = index + 1
+      end
+    end
+    object._visiting = false
+  end
+""", "break child cycles in updateObject")
+
+    # Swapping children between an object and its own child made that child its
+    # own descendant.
+    replace_once(love_mod, """    for i = 1, #other._children do other._children[i]._parent = other end
+""", """    for i = 1, #other._children do other._children[i]._parent = other end
+    for _, owner in ipairs({self, other}) do
+      for i = #owner._children, 1, -1 do
+        if owner._children[i] == owner then
+          print("[AndroidCycle] swapChildren made object " .. tostring(owner._id) .. " its own child")
+          table.remove(owner._children, i)
+        end
+      end
+    end
+""", "keep swapChildren from creating a self-child")
 
 # Android diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
