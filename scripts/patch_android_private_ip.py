@@ -74,21 +74,7 @@ if love_mod.is_file():
       end
 """, "replace crashing update-priority sort")
 
-# An in-process restart fails on Android ("Failed to initialize filesystem:
-# already initialized"). No quit event precedes it, so neutralise literal
-# `return "restart"` statements in the game's Lua sources.
-restart_return = re.compile(r"""\breturn[ \t]+(["'])restart\1""")
-for lua_file in sorted(root.rglob("*.lua")):
-    try:
-        text = lua_file.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        continue
-    text, count = restart_return.subn('print("[AndroidRestart] suppressed restart return")', text)
-    if count:
-        lua_file.write_text(text, encoding="utf-8")
-        print(f"Suppressed {count} restart return(s) in {lua_file.relative_to(root)}")
-
-# Android fixes and temporary diagnostics, prepended to main.lua.
+# Android diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
   if love.system and love.system.getOS() == "Android" and love.graphics then
@@ -106,34 +92,9 @@ do
         latest[key] = line:sub(1, 260)
       end
     end
-    -- Log every main.lua line that mentions a restart or leaves the main loop.
-    pcall(function()
-      local number, shown = 0, 0
-      for line in love.filesystem.lines("main.lua") do
-        number = number + 1
-        local lower = line:lower()
-        if shown < 80 and not line:find("ANDROID", 1, true) and not line:find("originalPrint", 1, true)
-            and (lower:find("restart", 1, true) or lower:find("love.run", 1, true)
-              or (number > 560 and lower:find("return", 1, true))) then
-          shown = shown + 1
-          originalPrint("[AndroidSource] main.lua:" .. number .. ": " .. line)
-        end
-      end
-    end)
     local lastPresent = love.timer.getTime()
-    local slowFrames, crashHooked = 0, false
+    local slowFrames = 0
     love.graphics.present = function(...)
-      if not crashHooked then
-        local handler = love.errorhandler or love.errhand
-        if handler then
-          crashHooked = true
-          love.errorhandler = function(message)
-            print("[AndroidCrash] " .. tostring(message) .. " "
-              .. debug.traceback("", 2):gsub("\n", " | "))
-            return handler(message)
-          end
-        end
-      end
       love.graphics.push("all")
       pcall(function()
         love.graphics.setCanvas()
@@ -159,7 +120,8 @@ do
       local now = love.timer.getTime()
       if now - lastPresent > 0.5 and slowFrames < 60 then
         slowFrames = slowFrames + 1
-        print("[AndroidFrame] slow frame seconds=" .. string.format("%.2f", now - lastPresent))
+        print("[AndroidFrame] slow frame seconds=" .. string.format("%.2f", now - lastPresent)
+          .. " luaKB=" .. math.floor(collectgarbage("count")))
       end
       lastPresent = now
     end
@@ -167,25 +129,31 @@ do
 end
 """
 
-# Appended so it wraps whichever love.run main.lua ends up defining.
-restart_guard = r"""
+# Appended so it wraps whichever love.run main.lua ends up defining. The game's
+# love.run is a blocking main loop. When it fails without reaching an error
+# handler, LOVE boots again in the same process and only reports "Failed to
+# initialize filesystem". Catch the failure here so the real error is logged.
+run_guard = r"""
 
--- ANDROID_RESTART_GUARD
+-- ANDROID_RUN_GUARD
 do
   if love.system and love.system.getOS() == "Android" and love.run then
     local originalRun = love.run
-    love.run = function(...)
-      local step = originalRun(...)
-      print("[AndroidRestart] love.run returned " .. type(step))
-      if type(step) ~= "function" then return step end
-      return function()
-        local result, extra = step()
-        if result == "restart" then
-          print("[AndroidRestart] ignored in-process restart request")
-          return nil
-        end
-        return result, extra
+    local report = print
+    love.run = function()
+      local trace = "no traceback (error handler was not invoked)"
+      local ok, result = xpcall(originalRun, function(message)
+        trace = debug.traceback(tostring(message), 2)
+        return message
+      end)
+      if ok then
+        report("[AndroidRun] love.run returned " .. tostring(result))
+        return result
       end
+      report("[AndroidRun] love.run failed: " .. tostring(result))
+      report("[AndroidRun] luaKB=" .. math.floor(collectgarbage("count")))
+      report("[AndroidRun] " .. trace)
+      return function() return 1 end
     end
   end
 end
@@ -197,10 +165,10 @@ if main_lua.is_file():
     if "-- ANDROID_SCREEN_LOG" not in main_source:
         main_source = overlay + main_source
         print("Installed temporary on-screen Android diagnostics in main.lua.")
-    if "-- ANDROID_RESTART_GUARD" not in main_source:
+    if "-- ANDROID_RUN_GUARD" not in main_source:
         last_line = main_source.rstrip().splitlines()[-1]
         if last_line.startswith("return"):
-            raise SystemExit("main.lua ends with a top-level return; cannot append the restart guard.")
-        main_source = main_source + restart_guard
-        print("Installed Android in-process restart guard around love.run.")
+            raise SystemExit("main.lua ends with a top-level return; cannot append the run guard.")
+        main_source = main_source + run_guard
+        print("Installed Android love.run error reporter.")
     main_lua.write_text(main_source, encoding="utf-8")
