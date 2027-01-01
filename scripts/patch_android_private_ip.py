@@ -120,6 +120,65 @@ if love_mod.is_file():
 """, """      androidPostMenuPassProbeLogged[pass] = love.timer.getTime()
 """, "time-stamp the menu audit")
 
+    # Diagnostic only: every 20 seconds, list the UI objects that are enabled for
+    # rendering (and what hides them), so missing buttons can be located.
+    replace_once(love_mod, """  function mod.updateRendering(""", """  local androidUIDumpAt, androidUIDumps = 0, 0
+  local function androidDumpUI()
+    local now = love.timer.getTime()
+    if androidUIDumps >= 8 or now - androidUIDumpAt < 20 then return end
+    androidUIDumpAt, androidUIDumps = now, androidUIDumps + 1
+    local lines, seen = 0, {}
+    local totals = {ui = 0, enabled = 0, children = 0, custom = 0}
+    local function walk(object, depth, hiddenBy)
+      if seen[object] or depth > 12 then return end
+      seen[object] = true
+      local enabled = object._renderEnabled ~= false
+      if object._isUI or object._renderAbove then
+        totals.ui = totals.ui + 1
+        if depth > 0 then totals.children = totals.children + 1 end
+        if object._customRender then totals.custom = totals.custom + 1 end
+        if enabled then totals.enabled = totals.enabled + 1 end
+        if enabled and lines < 45 then
+          lines = lines + 1
+          local width, height = imageDimensions(object)
+          print("[AndroidUI] #" .. androidUIDumps .. " id=" .. tostring(object._id)
+            .. " parent=" .. tostring(object._parent and object._parent._id)
+            .. " hiddenBy=" .. tostring(hiddenBy)
+            .. " vis=" .. tostring(object._visible) .. " a=" .. tostring(object._alpha)
+            .. " x=" .. tostring(object._x) .. " y=" .. tostring(object._y)
+            .. " s=" .. tostring(object._scaleX) .. " size=" .. tostring(width) .. "x" .. tostring(height)
+            .. " img=" .. tostring(object._imageName) .. " custom=" .. tostring(object._customRender ~= nil)
+            .. " above=" .. tostring(object._renderAbove) .. " layer=" .. tostring(object._layer)
+            .. " kids=" .. tostring(#object._children))
+        end
+      end
+      local blocker = hiddenBy
+      if not enabled or object._visible == false then blocker = blocker or object._id end
+      for i = 1, #object._children do walk(object._children[i], depth + 1, blocker) end
+    end
+    for i = 1, #objects do
+      if not objects[i]._parent then walk(objects[i], 0, nil) end
+    end
+    print("[AndroidUI] #" .. androidUIDumps .. " total=" .. totals.ui .. " enabled=" .. totals.enabled
+      .. " children=" .. totals.children .. " custom=" .. totals.custom)
+    for i = 1, #luaRenderables do
+      local item = luaRenderables[i]
+      print("[AndroidUI] lua#" .. i .. " isUI=" .. tostring(item.isUI) .. " above=" .. tostring(item.renderAbove)
+        .. " visible=" .. tostring(item.visible) .. " layer=" .. tostring(item.layer)
+        .. " name=" .. tostring(item.name))
+    end
+  end
+
+  function mod.updateRendering(""", "add the UI dump")
+    replace_once(love_mod, """    processPendingDestroy()
+  end
+
+  function mod.renderGame(""", """    processPendingDestroy()
+    androidDumpUI()
+  end
+
+  function mod.renderGame(""", "run the UI dump")
+
 # love.steam is a desktop-only module. Skip optional Steam UI calls when it is
 # absent (closing a popup crashed on one of them).
 condition = re.compile(r"(?m)^([ \t]*(?:if|elseif)[ \t]+)love\.steam\.")
