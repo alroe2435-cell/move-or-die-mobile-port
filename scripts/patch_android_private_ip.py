@@ -120,12 +120,13 @@ if love_mod.is_file():
 """, """      androidPostMenuPassProbeLogged[pass] = love.timer.getTime()
 """, "time-stamp the menu audit")
 
-    # Diagnostic only: every 20 seconds, list the UI objects that are enabled for
-    # rendering (and what hides them), so missing buttons can be located.
+    # Diagnostic only: every 45 seconds, list the UI objects that are enabled for
+    # rendering (and what hides them), so missing buttons can be located. It runs
+    # for the whole session because the saved log only keeps its last part.
     replace_once(love_mod, """  function mod.updateRendering(""", """  local androidUIDumpAt, androidUIDumps = 0, 0
   local function androidDumpUI()
     local now = love.timer.getTime()
-    if androidUIDumps >= 8 or now - androidUIDumpAt < 20 then return end
+    if now - androidUIDumpAt < 45 then return end
     androidUIDumpAt, androidUIDumps = now, androidUIDumps + 1
     local lines, seen = 0, {}
     local totals = {ui = 0, enabled = 0, children = 0, custom = 0}
