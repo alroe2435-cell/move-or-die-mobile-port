@@ -1,5 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit dc67bb5 (missing Steam table when a popup closes).
-BUILD_RUN_ID=53103693222
-BUILD_SOURCE_SHA=dc67bb5e56b5624e58e3095a63810f7efe620fc2
+# Target: build of commit 522c3aa (optional Steam calls, repeated menu audit).
+BUILD_RUN_ID=53107777342
+BUILD_SOURCE_SHA=522c3aa18588f2a2743c73a1b915b47b6b2b7e90
 APK_SHA256=
