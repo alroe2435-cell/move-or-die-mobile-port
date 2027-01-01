@@ -1,5 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit 01dfd23 (break the updateObject child cycle).
-BUILD_RUN_ID=52959724813
-BUILD_SOURCE_SHA=01dfd23cbd6b8959bcf05445914bd812c9246de0
+# Target: build of commit 3532daa (canvas stencil buffer).
+BUILD_RUN_ID=53016063784
+BUILD_SOURCE_SHA=3532daadea745150895dadbad5aa7e0c4eebc514
 APK_SHA256=
