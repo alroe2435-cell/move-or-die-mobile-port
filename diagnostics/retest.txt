@@ -1,5 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit 522c3aa (optional Steam calls, repeated menu audit).
-BUILD_RUN_ID=53107777342
-BUILD_SOURCE_SHA=522c3aa18588f2a2743c73a1b915b47b6b2b7e90
+# Target: build of commit 3edbfee (dump enabled UI objects).
+BUILD_RUN_ID=53131533176
+BUILD_SOURCE_SHA=3edbfee8c80ec1fffeaf5276d465af146c96bf54
 APK_SHA256=
