@@ -111,33 +111,41 @@ if love_mod.is_file():
     end
 """, "keep swapChildren from creating a self-child")
 
-# Closing a popup crashed at Src/Popup.lua:1101 because a desktop-only "steam"
-# table does not exist on Android. Skip that one call when the table is absent.
-# If the line has another shape, log its surroundings so it can be fixed exactly.
-popup_dump = ""
-popup = root / "Src" / "Popup.lua"
-if popup.is_file():
-    raw = popup.read_bytes()
-    if raw.startswith(b"\x1bLJ"):
-        popup_dump = '\nprint("[AndroidSource] Src/Popup.lua is LuaJIT bytecode")\n'
-    else:
-        lines = raw.decode("utf-8", errors="replace").split("\n")
-        match = None
-        if len(lines) > 1100:
-            match = re.match(
-                r"^(\s*)((?:if\s+)?)(([A-Za-z_]\w*(?:\.\w+)*?)\.steam[.:]\w+(?:[.:]\w+)*\s*\(.*\))\s*;?\s*$",
-                lines[1100].rstrip("\r"))
-        if match and not match.group(2):
-            indent, _, statement, owner = match.groups()
-            lines[1100] = f"{indent}if {owner} and {owner}.steam then {statement} end"
-            popup.write_bytes("\n".join(lines).encode("utf-8"))
-            print("Guarded the Steam call at Src/Popup.lua:1101.")
-        else:
-            print("WARNING: Src/Popup.lua:1101 is not a plain Steam call; logging its context.")
-            for number in range(1085, min(1111, len(lines))):
-                text = lines[number].rstrip("\r").replace("]==]", "] ==]")
-                print(f"  {number + 1}: {text}")
-                popup_dump += f'print([==[[AndroidSource] Popup.lua:{number + 1}: {text}]==])\n'
+    # The menu audit only ran on the first menu frame, before anything had faded
+    # in. Repeat it every 15 seconds so the log shows why buttons stay hidden.
+    replace_once(love_mod, """roots > 0 and not androidPostMenuPassProbeLogged[pass]""",
+                 """roots > 0 and love.timer.getTime() - (androidPostMenuPassProbeLogged[pass] or -100) > 15""",
+                 "repeat the menu audit")
+    replace_once(love_mod, """      androidPostMenuPassProbeLogged[pass] = true
+""", """      androidPostMenuPassProbeLogged[pass] = love.timer.getTime()
+""", "time-stamp the menu audit")
+
+# love.steam is a desktop-only module. Skip optional Steam UI calls when it is
+# absent (closing a popup crashed on one of them).
+condition = re.compile(r"(?m)^([ \t]*(?:if|elseif)[ \t]+)love\.steam\.")
+statement = re.compile(r"(?m)^([ \t]*)(love\.steam\.\w+\([^\r\n]*\))[ \t]*(\r?)$")
+
+
+def guard_statement(match):
+    indent, call, ending = match.groups()
+    if call.count("(") != call.count(")"):
+        return match.group(0)
+    return f"{indent}if love.steam then {call} end{ending}"
+
+
+for lua_file in sorted(root.rglob("*.lua")):
+    raw = lua_file.read_bytes()
+    if raw.startswith(b"\x1bLJ") or b"love.steam." not in raw:
+        continue
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        continue
+    patched = condition.sub(r"\1love.steam and love.steam.", text)
+    patched = statement.sub(guard_statement, patched)
+    if patched != text:
+        lua_file.write_bytes(patched.encode("utf-8"))
+        print(f"Guarded optional love.steam calls in {lua_file.relative_to(root)}")
 
 # Android fixes and diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
@@ -228,7 +236,7 @@ main_lua = root / "main.lua"
 if main_lua.is_file():
     main_source = main_lua.read_text(encoding="utf-8").lstrip("\ufeff")
     if "-- ANDROID_SCREEN_LOG" not in main_source:
-        main_source = overlay + popup_dump + main_source
+        main_source = overlay + main_source
         print("Installed Android canvas fix and FPS counter in main.lua.")
     if "-- ANDROID_RUN_GUARD" not in main_source:
         last_line = main_source.rstrip().splitlines()[-1]
