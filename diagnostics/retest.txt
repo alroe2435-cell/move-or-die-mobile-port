@@ -1,5 +1,6 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
 # Target: build of commit 3edbfee (dump enabled UI objects).
+# Rerun: the first attempt stalled in setMode after an Activity relaunch during startup.
 BUILD_RUN_ID=53131533176
 BUILD_SOURCE_SHA=3edbfee8c80ec1fffeaf5276d465af146c96bf54
-APK_SHA256=
+APK_SHA256=67eaf0feef5d52ec04801f87e7f9a1cd3b4d515dbdca2e0f62e619f6f0fc3b49
