@@ -111,6 +111,34 @@ if love_mod.is_file():
     end
 """, "keep swapChildren from creating a self-child")
 
+# Closing a popup crashed at Src/Popup.lua:1101 because a desktop-only "steam"
+# table does not exist on Android. Skip that one call when the table is absent.
+# If the line has another shape, log its surroundings so it can be fixed exactly.
+popup_dump = ""
+popup = root / "Src" / "Popup.lua"
+if popup.is_file():
+    raw = popup.read_bytes()
+    if raw.startswith(b"\x1bLJ"):
+        popup_dump = '\nprint("[AndroidSource] Src/Popup.lua is LuaJIT bytecode")\n'
+    else:
+        lines = raw.decode("utf-8", errors="replace").split("\n")
+        match = None
+        if len(lines) > 1100:
+            match = re.match(
+                r"^(\s*)((?:if\s+)?)(([A-Za-z_]\w*(?:\.\w+)*?)\.steam[.:]\w+(?:[.:]\w+)*\s*\(.*\))\s*;?\s*$",
+                lines[1100].rstrip("\r"))
+        if match and not match.group(2):
+            indent, _, statement, owner = match.groups()
+            lines[1100] = f"{indent}if {owner} and {owner}.steam then {statement} end"
+            popup.write_bytes("\n".join(lines).encode("utf-8"))
+            print("Guarded the Steam call at Src/Popup.lua:1101.")
+        else:
+            print("WARNING: Src/Popup.lua:1101 is not a plain Steam call; logging its context.")
+            for number in range(1085, min(1111, len(lines))):
+                text = lines[number].rstrip("\r").replace("]==]", "] ==]")
+                print(f"  {number + 1}: {text}")
+                popup_dump += f'print([==[[AndroidSource] Popup.lua:{number + 1}: {text}]==])\n'
+
 # Android fixes and diagnostics, prepended to main.lua.
 overlay = r"""-- ANDROID_SCREEN_LOG
 do
@@ -200,7 +228,7 @@ main_lua = root / "main.lua"
 if main_lua.is_file():
     main_source = main_lua.read_text(encoding="utf-8").lstrip("\ufeff")
     if "-- ANDROID_SCREEN_LOG" not in main_source:
-        main_source = overlay + main_source
+        main_source = overlay + popup_dump + main_source
         print("Installed Android canvas fix and FPS counter in main.lua.")
     if "-- ANDROID_RUN_GUARD" not in main_source:
         last_line = main_source.rstrip().splitlines()[-1]
