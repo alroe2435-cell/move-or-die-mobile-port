@@ -1,6 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit 3532daa (canvas stencil buffer).
-# Rerun: the first attempt stalled in setMode after an Activity relaunch during startup.
-BUILD_RUN_ID=53016063784
-BUILD_SOURCE_SHA=3532daadea745150895dadbad5aa7e0c4eebc514
-APK_SHA256=c21503454f05ceecda3c67d018442ae685290b663984e37c9916af4b7dcda9f4
+# Target: build of commit dc67bb5 (missing Steam table when a popup closes).
+BUILD_RUN_ID=53103693222
+BUILD_SOURCE_SHA=dc67bb5e56b5624e58e3095a63810f7efe620fc2
+APK_SHA256=
