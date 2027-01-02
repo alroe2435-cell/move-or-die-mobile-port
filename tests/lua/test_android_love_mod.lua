@@ -365,3 +365,41 @@ mod.renderGame(1, 1, 0, 0, 0)
 assert(#drawCalls == 0, "resetRendering clears registered render objects")
 
 print("Android love.mod contract tests passed.")
+
+-- Android touch bridge: the original menu gates clicks on love.mouse.isVisible()
+-- and touch input arrives through love.handlers. Verify both contracts.
+do
+  local AndroidInputMod = dofile("AndroidLoveMod.lua")
+  local calls = {}
+  local fakeLove = {
+    graphics = {
+      draw = function() end, setColor = function() end, getColor = function() return 1, 1, 1, 1 end,
+      setShader = function() end, getShader = function() return nil end,
+      getWidth = function() return 800 end, getHeight = function() return 600 end,
+      push = function() end, pop = function() end, translate = function() end,
+      rotate = function() end, scale = function() end, rectangle = function() end, setLineWidth = function() end,
+    },
+    timer = { getDelta = function() return 1 / 60 end },
+    system = { getOS = function() return "Android" end },
+    mouse = {
+      isVisible = function() return false end,
+      setVisible = function(value) calls[#calls + 1] = "setVisible:" .. tostring(value) end,
+    },
+    handlers = {
+      mousepressed = function(x, y, b) calls[#calls + 1] = "pressed:" .. tostring(x) .. "," .. tostring(y) .. "," .. tostring(b) end,
+      mousereleased = function() end,
+      mousemoved = function() end,
+      touchpressed = function() end,
+      touchreleased = function() end,
+      joystickadded = function() end,
+    },
+  }
+  AndroidInputMod.install(fakeLove)
+  assert(fakeLove.mouse.isVisible() == true, "Android mouse must report visible for the original menu gates")
+  fakeLove.mouse.setVisible(false)
+  assert(fakeLove.mouse.isVisible() == true, "Android mouse must stay visible after setVisible(false)")
+  fakeLove.handlers.mousepressed(365.5, 235.3, 1, true, 1)
+  assert(calls[#calls] == "pressed:365.5,235.3,1", "mousepressed handler must still reach the game callback")
+  assert(type(fakeLove.handlers.touchpressed) == "function", "touchpressed handler must be wrapped")
+  print("Android input bridge tests passed.")
+end

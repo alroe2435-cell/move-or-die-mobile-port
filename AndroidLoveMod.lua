@@ -2118,6 +2118,154 @@ function AndroidLoveMod.install(love)
     return standardShaders
   end
 
+  -- Android input bridge. Touch screens have no hover cursor, and the original
+  -- game gates every menu button on love.mouse.isVisible(). Report a visible
+  -- pointer on Android and log input events so touch problems are visible in
+  -- the runtime diagnostics.
+  local function installAndroidInput()
+    if not (love.system and type(love.system.getOS) == "function"
+        and love.system.getOS() == "Android") then
+      return
+    end
+    if love.__androidInputInstalled then
+      return
+    end
+    love.__androidInputInstalled = true
+
+    local mouse = love.mouse
+    if type(mouse) == "table" then
+      local originalIsVisible = mouse.isVisible
+      mouse.isVisible = function()
+        if type(originalIsVisible) == "function" then
+          local ok, value = pcall(originalIsVisible)
+          if ok and value == true then
+            return true
+          end
+        end
+        return true
+      end
+      local originalSetVisible = mouse.setVisible
+      mouse.setVisible = function()
+        if type(originalSetVisible) == "function" then
+          pcall(originalSetVisible, true)
+        end
+        return true
+      end
+    end
+
+    local probeCount = 0
+
+    local function inputState()
+      local parts = {}
+      local _mouse = rawget(_G, "_Mouse")
+      if type(_mouse) == "table" then
+        parts[#parts + 1] = "_Mouse=" .. tostring(_mouse.x) .. "," .. tostring(_mouse.y)
+      end
+      local screen = rawget(_G, "_Screen")
+      if type(screen) == "table" then
+        parts[#parts + 1] = "_Screen=" .. tostring(screen.width) .. "x" .. tostring(screen.height)
+      end
+      if type(mouse) == "table" and type(mouse.isVisible) == "function" then
+        local ok, visible = pcall(mouse.isVisible)
+        if ok then
+          parts[#parts + 1] = "isVisible=" .. tostring(visible)
+        end
+      end
+      if type(_mouse) == "table" then
+        local ok, fixer = pcall(require, "Engine/AspectRatioFix")
+        if ok and type(fixer) == "table" and type(fixer.screenToUI) == "function" then
+          local ok2, ux, uy = pcall(fixer.screenToUI, fixer, _mouse.x, _mouse.y)
+          if ok2 then
+            parts[#parts + 1] = "ui=" .. tostring(ux) .. "," .. tostring(uy)
+          end
+        end
+      end
+      local loveframes = rawget(_G, "loveframes")
+      if type(loveframes) == "table" then
+        parts[#parts + 1] = "modal=" .. tostring(loveframes.modalobject)
+          .. "; collisions=" .. tostring(loveframes.collisioncount)
+      end
+      local setup = rawget(_G, "gamesetup")
+      if type(setup) == "table" and type(setup.getCurrentMode) == "function" then
+        local okMode, mode = pcall(setup.getCurrentMode, setup)
+        if okMode and type(mode) == "table" and type(mode.getMenu) == "function" then
+          local okMenu, menu = pcall(mode.getMenu, mode)
+          if okMenu and type(menu) == "table" then
+            local current = rawget(menu, "currentState")
+            if type(current) == "table" then
+              current = rawget(current, "name") or tostring(current)
+            end
+            parts[#parts + 1] = "activeInput=" .. tostring(rawget(menu, "activeInput"))
+              .. "; state=" .. tostring(current)
+              .. "; selectedNum=" .. tostring(rawget(menu, "selectedNum"))
+          end
+        end
+      end
+      return table.concat(parts, "; ")
+    end
+
+    local handlers = love.handlers
+    if type(handlers) == "table" then
+      local function wrap(name, describeArgs)
+        local original = handlers[name]
+        handlers[name] = function(...)
+          probeCount = probeCount + 1
+          if probeCount <= 80 then
+            local ok, args = pcall(describeArgs, ...)
+            if not ok then
+              args = "probe-error:" .. tostring(args)
+            end
+            local okState, state = pcall(inputState)
+            print("[AndroidInput] #" .. tostring(probeCount) .. " " .. name
+              .. "; " .. tostring(args) .. "; " .. (okState and state or "state-error:" .. tostring(state)))
+          end
+          if type(original) == "function" then
+            return original(...)
+          end
+        end
+      end
+      wrap("mousepressed", function(x, y, b, istouch, presses)
+        return "x=" .. tostring(x) .. " y=" .. tostring(y) .. " button=" .. tostring(b)
+          .. " istouch=" .. tostring(istouch) .. " presses=" .. tostring(presses)
+      end)
+      wrap("mousereleased", function(x, y, b, istouch, presses)
+        return "x=" .. tostring(x) .. " y=" .. tostring(y) .. " button=" .. tostring(b)
+          .. " istouch=" .. tostring(istouch) .. " presses=" .. tostring(presses)
+      end)
+      wrap("mousemoved", function(x, y, dx, dy, istouch)
+        return "x=" .. tostring(x) .. " y=" .. tostring(y) .. " istouch=" .. tostring(istouch)
+      end)
+      wrap("touchpressed", function(id, x, y, dx, dy, pressure)
+        return "id=" .. tostring(id) .. " x=" .. tostring(x) .. " y=" .. tostring(y)
+          .. " pressure=" .. tostring(pressure)
+      end)
+      wrap("touchreleased", function(id, x, y, dx, dy, pressure)
+        return "id=" .. tostring(id) .. " x=" .. tostring(x) .. " y=" .. tostring(y)
+          .. " pressure=" .. tostring(pressure)
+      end)
+      wrap("joystickadded", function(joystick)
+        local name, guid, isGamepad = "?", "?", "?"
+        if type(joystick) == "userdata" or type(joystick) == "table" then
+          if type(joystick.getName) == "function" then
+            local ok, value = pcall(joystick.getName, joystick)
+            if ok then name = tostring(value) end
+          end
+          if type(joystick.getGUID) == "function" then
+            local ok, value = pcall(joystick.getGUID, joystick)
+            if ok then guid = tostring(value) end
+          end
+          if type(joystick.isGamepad) == "function" then
+            local ok, value = pcall(joystick.isGamepad, joystick)
+            if ok then isGamepad = tostring(value) end
+          end
+        end
+        return "name=" .. name .. " guid=" .. guid .. " isGamepad=" .. isGamepad
+      end)
+    end
+  end
+
+  installAndroidInput()
+
   love.mod = mod
   return mod
 end
