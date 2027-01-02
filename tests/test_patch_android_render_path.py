@@ -28,6 +28,9 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             "  love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
             "  love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
             "  love.mod.renderUIAbove(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)\n"
+            "  _cam2:attach()\n"
+            "  loveframes.draw()\n"
+            "  _cam2:detach()\n"
             "  local _v4 = _cam\n"
             "  _cam.y = camy\n"
             "  _v4.x = camx\n"
@@ -96,18 +99,21 @@ class AndroidRenderPathPatchTests(unittest.TestCase):
             self.assertIn("drawRenderCanvas(finalScreen)", render_source)
             self.assertIn("drawRenderCanvas(postFinalScreen)", render_source)
             self.assertIn("local function renderAndroidUI(zoom, localZoom, cameraX, cameraY, cameraRotation)", render_source)
+            self.assertIn("love.mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)", render_source)
             self.assertIn("pending[#pending + 1] = {zoom, localZoom, cameraX, cameraY, cameraRotation}", render_source)
             self.assertIn("makeUIPositionTransform already maps original 1920x1080 coordinates", render_source)
             self.assertNotIn("love.graphics.scale(windowWidth / screenWidth, windowHeight / screenHeight)", render_source)
             self.assertEqual(render_source.count("renderAndroidUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)"), 2)
             self.assertIn("renderAndroidUIAbove(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)", render_source)
-            self.assertIn("RenderingSystem._androidPendingUI = {}", render_source)
+            self.assertNotIn("RenderingSystem._androidPendingUI = {}", render_source)
             self.assertIn("RenderingSystem._androidPendingUIAbove = {}", render_source)
             self.assertIn("[AndroidRender] deferred-ui-flush", render_source)
+            self.assertLess(render_source.index("love.mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)"), render_source.index("local function renderAndroidUIAbove"))
+            self.assertLess(render_source.index("renderAndroidUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)"), render_source.index("loveframes.draw()"))
             self.assertNotIn("[AndroidRender] default-framebuffer marker drawn", render_source)
             self.assertNotIn('love.graphics.setColor(1, 0, 1, 1)', render_source)
             self.assertNotIn('love.graphics.rectangle("fill", 8, 8, 32, 32)', render_source)
-            self.assertLess(render_source.index("for i = 1, #pendingUI do"), render_source.index("local _v4 = _cam"))
+            self.assertNotIn("for i = 1, #pendingUI do", render_source)
             self.assertLess(render_source.index("for i = 1, #pendingAbove do"), render_source.index("local _v4 = _cam"))
             self.assertNotIn("love.mod.renderUI(_cam.zoom, _cam.localZoom, _cam.x, _cam.y, _cam.rot)", render_source)
             self.assertNotIn("love.graphics.draw(finalScreen)", render_source)

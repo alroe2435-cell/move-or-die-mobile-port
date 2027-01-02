@@ -170,10 +170,20 @@ def main() -> None:
         "function RenderingSystem:render(postRenderCallback)\n",
         'local function renderAndroidUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
         '  if love.system and love.system.getOS and love.system.getOS() == "Android" then\n'
-        '    local pending = RenderingSystem._androidPendingUI\n'
-        '    if type(pending) == "table" then\n'
-        '      pending[#pending + 1] = {zoom, localZoom, cameraX, cameraY, cameraRotation}\n'
-        '    end\n'
+        '    -- Draw the UI pass in its original place, before the LoveFrames pass.\n'
+        '    -- Background menu videos are Lua UI renderables in this pass; drawing\n'
+        '    -- the pass later covered the menu UI (for example\n'
+        '    -- the language selection rows and buttons) with the background video.\n'
+        '    love.graphics.push("all")\n'
+        '    love.graphics.setCanvas()\n'
+        '    love.graphics.origin()\n'
+        '    love.graphics.setShader()\n'
+        '    if love.graphics.setScissor then love.graphics.setScissor() end\n'
+        '    if love.graphics.setStencilTest then love.graphics.setStencilTest() end\n'
+        '    love.graphics.setBlendMode("alpha", "alphamultiply")\n'
+        '    love.graphics.setColor(1, 1, 1, 1)\n'
+        '    love.mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
+        '    love.graphics.pop()\n'
         '    return\n'
         '  end\n'
         '  love.mod.renderUI(zoom, localZoom, cameraX, cameraY, cameraRotation)\n'
@@ -190,7 +200,7 @@ def main() -> None:
         'end\n'
         "function RenderingSystem:render(postRenderCallback)\n",
         "local function renderAndroidUI(",
-        "Defer original Android UI and above-UI passes until final composition",
+        "Draw the original Android UI pass in order and defer only the above-UI pass",
     )
     patch_all(
         "Engine/RenderingSystem.lua",
@@ -211,7 +221,6 @@ def main() -> None:
         "function RenderingSystem:render(postRenderCallback)\n",
         'function RenderingSystem:render(postRenderCallback)\n'
         '  if love.system and love.system.getOS and love.system.getOS() == "Android" then\n'
-        '    RenderingSystem._androidPendingUI = {}\n'
         '    RenderingSystem._androidPendingUIAbove = {}\n'
         '  end\n'
         '  if (love.system and love.system.getOS and love.system.getOS() == "Android") and not RenderingSystem._androidRenderProbeLogged then\n'
@@ -238,11 +247,9 @@ def main() -> None:
         '      .. "; drawcalls=" .. tostring(stats.drawcalls) .. "; canvases=" .. tostring(stats.canvases))\n'
         '  end\n'
         '  if love.system and love.system.getOS and love.system.getOS() == "Android" then\n'
-        '    local pendingUI = RenderingSystem._androidPendingUI or {}\n'
         '    local pendingAbove = RenderingSystem._androidPendingUIAbove or {}\n'
-        '    RenderingSystem._androidPendingUI = nil\n'
         '    RenderingSystem._androidPendingUIAbove = nil\n'
-        '    if #pendingUI > 0 or #pendingAbove > 0 then\n'
+        '    if #pendingAbove > 0 then\n'
         '      local beforeStats = love.graphics.getStats and love.graphics.getStats() or {}\n'
         '      local before = beforeStats.drawcalls or 0\n'
         '      love.graphics.push("all")\n'
@@ -257,10 +264,6 @@ def main() -> None:
         '      -- makeUIPositionTransform already maps original 1920x1080 coordinates\n'
         '      -- into LÖVE logical pixels; applying a second window scale here\n'
         '      -- would shrink and displace the original UI a second time.\n'
-        '      for i = 1, #pendingUI do\n'
-        '        local args = pendingUI[i]\n'
-        '        love.mod.renderUI(args[1], args[2], args[3], args[4], args[5])\n'
-        '      end\n'
         '      for i = 1, #pendingAbove do\n'
         '        local args = pendingAbove[i]\n'
         '        love.mod.renderUIAbove(args[1], args[2], args[3], args[4], args[5])\n'
@@ -268,7 +271,7 @@ def main() -> None:
         '      love.graphics.pop()\n'
         '      local afterStats = love.graphics.getStats and love.graphics.getStats() or {}\n'
         '      local after = afterStats.drawcalls or 0\n'
-        '      print("[AndroidRender] deferred-ui-flush; uiPasses=" .. tostring(#pendingUI)\n'
+        '      print("[AndroidRender] deferred-ui-flush; uiPasses=0"\n'
         '        .. "; abovePasses=" .. tostring(#pendingAbove)\n'
         '        .. "; drawcallDelta=" .. tostring(after - before)\n'
         '        .. "; window=" .. tostring(windowWidth) .. "x" .. tostring(windowHeight))\n'
