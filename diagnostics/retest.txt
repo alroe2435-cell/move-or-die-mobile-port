@@ -1,5 +1,5 @@
 # Emulator diagnosis request (no rebuild). Older requests are in this file's git history.
-# Target: build of commit b5d5cdf (UI object dump for the whole session).
-BUILD_RUN_ID=53138522447
-BUILD_SOURCE_SHA=b5d5cdffdd768498de3ebc5f7e8ab5821a4dd2a8
-APK_SHA256=
+# Target: build of commit a080923 (renderUI drawn before LoveFrames so the language menu is visible).
+BUILD_RUN_ID=53320463422
+BUILD_SOURCE_SHA=a080923cf3fc2402264fb27458344703f555f2d3
+APK_SHA256=5ef3e0b35d5228727d37711e332e62a56d7f66d609dcecdcfd8cacc13038923b
